@@ -7,6 +7,20 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class DocumentRelation extends Model
 {
+    public const RELATION_TYPES = [
+        'parent' => 'Üst Doküman (Ana Prosedür)',
+        'child' => 'Alt Doküman (Bağlı Talimat / Form)',
+        'reference' => 'Atıf Yapılan / Referans Doküman',
+        'related' => 'İlgili / İlişkili Doküman',
+    ];
+
+    public const INVERSE_RELATION_TYPES = [
+        'parent' => 'Alt Doküman (Bu Dokümana Bağlı)',
+        'child' => 'Üst Doküman (Ana Prosedür)',
+        'reference' => 'Bu Dokümana Atıf Yapan',
+        'related' => 'İlgili / İlişkili Doküman',
+    ];
+
     protected $fillable = [
         'source_document_id',
         'target_document_id',
@@ -30,13 +44,18 @@ class DocumentRelation extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function getRelationTypeLabelAttribute(): string
+    {
+        return self::RELATION_TYPES[$this->relation_type] ?? 'İlgili / İlişkili Doküman';
+    }
+
     public function getRelationTypeTextAttribute(): string
     {
-        return match ($this->relation_type) {
-            'parent' => 'Üst Belge (Ana Prosedür/Doküman)',
-            'child' => 'Alt Belge (Bağlı Talimat/Form)',
-            'reference' => 'Referans / Atıf Yapılan Belge',
-            default => 'İlişkili / İlgili Belge',
-        };
+        return $this->getRelationTypeLabelAttribute();
+    }
+
+    public function getInverseRelationTypeLabelAttribute(): string
+    {
+        return self::INVERSE_RELATION_TYPES[$this->relation_type] ?? 'İlgili / İlişkili Doküman';
     }
 }

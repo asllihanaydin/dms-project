@@ -65,7 +65,7 @@ class SavedFilterController extends Controller
             'user_id' => Auth::id(),
             'name' => trim($validated['name']),
             'module' => $validated['module'] ?? 'documents',
-            'filters_json' => $filters,
+            'filters' => $filters,
         ]);
 
         return back()->with('success', "'{$validated['name']}' filtresi hızlı erişim listenize kaydedildi.");

@@ -12,6 +12,7 @@ class SavedFilter extends Model
         'name',
         'module',
         'filters',
+        'filters_json',
     ];
 
     protected $casts = [
@@ -21,5 +22,17 @@ class SavedFilter extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function getFiltersJsonAttribute(): array
+    {
+        return is_array($this->filters) ? $this->filters : [];
+    }
+
+    public function setFiltersJsonAttribute($value): void
+    {
+        $this->attributes['filters'] = is_string($value)
+            ? $value
+            : json_encode($value ?: [], JSON_UNESCAPED_UNICODE);
     }
 }

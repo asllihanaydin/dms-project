@@ -51,8 +51,18 @@
                         <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #475569; margin-bottom: 5px;">
                             {{ __('İLİŞKİ TİPİ') }} <span class="text-danger">*</span>
                         </label>
+                        @php
+                            $relationTypesMap = defined('\App\Models\DocumentRelation::RELATION_TYPES')
+                                ? \App\Models\DocumentRelation::RELATION_TYPES
+                                : [
+                                    'parent' => 'Üst Doküman (Ana Prosedür)',
+                                    'child' => 'Alt Doküman (Bağlı Talimat / Form)',
+                                    'reference' => 'Atıf Yapılan / Referans Doküman',
+                                    'related' => 'İlgili / İlişkili Doküman',
+                                ];
+                        @endphp
                         <select name="relation_type" class="form-control" style="height: 40px;" required>
-                            @foreach (\App\Models\DocumentRelation::RELATION_TYPES as $typeKey => $typeLabel)
+                            @foreach ($relationTypesMap as $typeKey => $typeLabel)
                                 <option value="{{ $typeKey }}">{{ $typeLabel }}</option>
                             @endforeach
                         </select>
