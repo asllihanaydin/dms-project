@@ -21,6 +21,8 @@ class DocumentPhysicalController extends Controller
      */
     public function store(DocumentPhysicalRequest $request, Document $document)
     {
+        Gate::authorize('initiatePhysical', $document);
+
         try {
             // İş mantığı tamamen Servise devredildi.
             // Servis işlemi yapar ve kullanıcıya gösterilecek doğru mesajı ($msg) döner.

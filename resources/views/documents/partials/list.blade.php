@@ -27,8 +27,11 @@
                                         title="{{ __('Kasa Korumalı') }}"></i>
                                 @endif
                                 @if ($doc->is_locked)
-                                    <i data-lucide="lock" style="width: 14px; color: var(--danger-color);"
-                                        title="{{ __('Revizyon İçin Kilitli') }}"></i>
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; padding: 2px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: 700;"
+                                        title="{{ __('Kilit Sahibi: :user', ['user' => $doc->lockedBy?->name ?? __('Bilinmiyor')]) }}">
+                                        <i data-lucide="lock" style="width: 11px;"></i>
+                                        {{ $doc->lockedBy?->name ?? __('Kilitli') }}{{ $doc->locked_at ? ' (' . $doc->locked_at->diffForHumans() . ')' : '' }}
+                                    </span>
                                 @endif
                             </div>
                             <div
@@ -109,6 +112,17 @@
                                 <i data-lucide="calendar" style="width: 14px;"></i>
                                 {{ $doc->created_at->format('d M Y') }}
                             </div>
+                            @if ($doc->review_at)
+                                @php
+                                    $revDate = \Carbon\Carbon::parse($doc->review_at);
+                                    $isOverdue = $revDate->isPast() && !$revDate->isToday();
+                                @endphp
+                                <div style="margin-top: 4px; font-size: 0.72rem; font-weight: 700; color: {{ $isOverdue ? '#dc2626' : '#1d4ed8' }}; display: flex; align-items: center; gap: 3px;"
+                                    title="{{ __('Periyodik Gözden Geçirme Tarihi') }}">
+                                    <i data-lucide="calendar-clock" style="width: 12px;"></i>
+                                    {{ __('G.Geçirme:') }} {{ $revDate->format('d.m.Y') }}
+                                </div>
+                            @endif
                         </td>
 
                         {{-- 6. İŞLEMLER --}}

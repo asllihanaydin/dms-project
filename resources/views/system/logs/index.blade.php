@@ -1,63 +1,87 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="page-header"
-        style="background: var(--surface-color); padding: 25px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 25px; display: flex; align-items: center; gap: 15px;">
-        <div style="background: #fef2f2; color: var(--danger-color); padding: 15px; border-radius: 12px;">
-            <i data-lucide="shield-alert" style="width: 32px; height: 32px;"></i>
+    <div class="page-header flex-between"
+        style="background: var(--surface-color); padding: 25px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 25px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 15px;">
+        <div style="display: flex; align-items: center; gap: 15px;">
+            <div style="background: #fef2f2; color: var(--danger-color); padding: 15px; border-radius: 12px;">
+                <i data-lucide="shield-alert" style="width: 32px; height: 32px;"></i>
+            </div>
+            <div>
+                <h1 class="page-title" style="margin-bottom: 5px; font-size: 1.5rem; color: var(--danger-color);">
+                    {{ __('Global Kanıt ve Log Merkezi (Immutable Audit Trail)') }}</h1>
+                <p class="text-muted" style="margin: 0;">
+                    {{ __('ISO 27001 / ISO 9001 uyumlu değiştirilemez ve silinemez denetim izleri.') }}
+                </p>
+            </div>
         </div>
-        <div>
-            <h1 class="page-title" style="margin-bottom: 5px; font-size: 1.5rem; color: var(--danger-color);">
-                {{ __('Global Kanıt ve Log Merkezi') }}</h1>
-            <p class="text-muted" style="margin: 0;">
-                {{ __('Bu alanda sistemdeki tüm doküman erişimleri ve bilgilendirme kanıtları değiştirilemez olarak tutulmaktadır.') }}
-            </p>
-        </div>
+        <a href="{{ route('system.logs.export', request()->query()) }}" class="btn btn-success"
+            style="display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; font-weight: 600;">
+            <i data-lucide="download" style="width: 18px;"></i> {{ __('Filtrelenen Logları CSV (Excel) İndir') }}
+        </a>
     </div>
 
     {{-- FİLTRELEME BARI --}}
     <div class="card glass-card"
         style="margin-bottom: 25px; border-radius: var(--border-radius); border: 1px solid var(--border-color); background: var(--surface-color); padding: 20px;">
         <form action="{{ route('system.logs.index') }}" method="GET"
-            style="display: flex; gap: 15px; flex-wrap: wrap; align-items: flex-end;">
-            <div style="flex: 1; min-width: 200px;">
-                <label
-                    style="font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Kullanıcı Adı') }}</label>
+            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; align-items: flex-end;">
+            <div>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Kullanıcı Adı') }}</label>
                 <input type="text" name="user_name" value="{{ $userName }}" class="form-control"
                     placeholder="Örn: Aslıhan"
-                    style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
-            </div>
-            <div style="flex: 1; min-width: 200px;">
-                <label
-                    style="font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Belge Adı') }}</label>
-                <input type="text" name="document_name" value="{{ $docName }}" class="form-control"
-                    placeholder="Örn: Bütçe"
-                    style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
-            </div>
-            <div style="flex: 1; min-width: 150px;">
-                <label
-                    style="font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Başlangıç Tarihi') }}</label>
-                <input type="date" name="start_date" value="{{ $startDate }}" class="form-control"
-                    style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
-            </div>
-            <div style="flex: 1; min-width: 150px;">
-                <label
-                    style="font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Bitiş Tarihi') }}</label>
-                <input type="date" name="end_date" value="{{ $endDate }}" class="form-control"
-                    style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
+                    style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
             </div>
             <div>
-                <button type="submit" class="btn btn-primary"
-                    style="padding: 10px 25px; height: 42px; display: flex; align-items: center; gap: 8px;">
-                    <i data-lucide="filter" style="width: 16px;"></i> Filtrele
-                </button>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Belge Kod / Başlık / Klasör') }}</label>
+                <input type="text" name="document_name" value="{{ $docName }}" class="form-control"
+                    placeholder="Örn: PR-OPX-001 veya Bütçe"
+                    style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
             </div>
-            @if (request()->hasAny(['user_name', 'document_name', 'start_date', 'end_date']))
-                <div>
+            <div>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('İşlem Tipi (Event)') }}</label>
+                <select name="event" class="form-control" style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
+                    <option value="">{{ __('Tüm İşlemler') }}</option>
+                    @foreach ($availableEvents ?? [] as $ev)
+                        <option value="{{ $ev }}" {{ ($event ?? '') === $ev ? 'selected' : '' }}>{{ $ev }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Departman') }}</label>
+                <select name="department_id" class="form-control" style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
+                    <option value="">{{ __('Tüm Departmanlar') }}</option>
+                    @foreach ($departments ?? [] as $dept)
+                        <option value="{{ $dept->id }}" {{ (string) ($departmentId ?? '') === (string) $dept->id ? 'selected' : '' }}>{{ $dept->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('IP Adresi') }}</label>
+                <input type="text" name="ip_address" value="{{ $ipAddress ?? '' }}" class="form-control"
+                    placeholder="Örn: 127.0.0.1"
+                    style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
+            </div>
+            <div>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Başlangıç Tarihi') }}</label>
+                <input type="date" name="start_date" value="{{ $startDate }}" class="form-control"
+                    style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
+            </div>
+            <div>
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Bitiş Tarihi') }}</label>
+                <input type="date" name="end_date" value="{{ $endDate }}" class="form-control"
+                    style="width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color);">
+            </div>
+            <div style="display: flex; gap: 8px;">
+                <button type="submit" class="btn btn-primary"
+                    style="padding: 9px 18px; height: 40px; display: flex; align-items: center; gap: 6px; flex: 1; justify-content: center;">
+                    <i data-lucide="filter" style="width: 16px;"></i> {{ __('Filtrele') }}
+                </button>
+                @if (request()->hasAny(['user_name', 'document_name', 'start_date', 'end_date', 'event', 'department_id', 'ip_address']))
                     <a href="{{ route('system.logs.index') }}" class="btn btn-outline-secondary"
-                        style="padding: 10px 15px; height: 42px;">Temizle</a>
-                </div>
-            @endif
+                        style="padding: 9px 14px; height: 40px; display: inline-flex; align-items: center;">{{ __('Temizle') }}</a>
+                @endif
+            </div>
         </form>
     </div>
 

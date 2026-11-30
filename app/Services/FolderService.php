@@ -28,24 +28,30 @@ class FolderService
      */
     public function getFlatFolderList(): array
     {
+        /** @var \App\Models\User|null $user */
         $user = \Illuminate\Support\Facades\Auth::user();
+        if (!$user) {
+            return [];
+        }
 
-        // 1. YENİ ZIRH: Sadece Departman İzolasyonu scope'unu (visibleTo) geçenleri çek.
-        // Opex klasörü burada elenir!
-        $folders = Folder::visibleTo($user)->with('parent')->get();
+        // Tüm klasörlerin id -> [name, parent_id] haritasını tek sorguda belleğe al (Rekürsif parent N+1 sorgularını sıfırlar)
+        $allFoldersMap = Folder::select(['id', 'name', 'parent_id'])->get()->keyBy('id');
+
+        // Sadece Departman İzolasyonu scope'unu (visibleTo) geçenleri gerekli ilişkileriyle tek sorguda çek
+        $folders = Folder::visibleTo($user)
+            ->with(['departments', 'specificUsers', 'rolePermissions'])
+            ->get();
+
+        $isAdmin = $user->id === 1 || $user->hasAnyRole(['Super Admin', 'Admin']);
         $flatList = [];
 
-        // IDE'ye bu döngüdeki elemanların Folder modeli olduğunu açıkça söylüyoruz
         /** @var \App\Models\Folder $folder */
         foreach ($folders as $folder) {
-
-            // 2. YENİ ZIRH: Eğer Admin/Süper Admin değilse, klasör policy'sinde UPLOAD yetkisi de aranmalı!
-            if ($user->hasAnyRole(['Super Admin', 'Admin']) || $user->can('uploadDocument', $folder) || $user->can('update', $folder)) {
-                $flatList[$folder->id] = $this->generateBreadcrumb($folder);
+            if ($isAdmin || $user->can('uploadDocument', $folder) || $user->can('update', $folder)) {
+                $flatList[$folder->id] = $this->generateBreadcrumbFromMap($folder->id, $allFoldersMap);
             }
         }
 
-        // Alfabetik sıralama yapıyoruz ki formlarda düzgün görünsün
         asort($flatList);
         return $flatList;
     }
@@ -70,13 +76,21 @@ class FolderService
     }
 
     /**
-     * Rekürsif Breadcrumb Üretici (Özel Yardımcı Metot)
+     * Bellek İçi (In-Memory) Breadcrumb Üretici (Sıfır N+1 Sorgu ve Döngü Korumalı)
      */
-    private function generateBreadcrumb(Folder $folder): string
+    private function generateBreadcrumbFromMap(int $folderId, Collection $allFoldersMap): string
     {
-        if ($folder->parent) {
-            return $this->generateBreadcrumb($folder->parent) . ' > ' . $folder->name;
+        $segments = [];
+        $currentId = $folderId;
+        $visited = [];
+
+        while ($currentId && isset($allFoldersMap[$currentId]) && !isset($visited[$currentId])) {
+            $visited[$currentId] = true;
+            $node = $allFoldersMap[$currentId];
+            array_unshift($segments, $node->name);
+            $currentId = $node->parent_id;
         }
-        return $folder->name;
+
+        return implode(' > ', $segments);
     }
 }

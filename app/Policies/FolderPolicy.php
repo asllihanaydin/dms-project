@@ -72,7 +72,7 @@ class FolderPolicy
         $accessLevelMap = [
             'can_view' => ['read', 'upload', 'manage'],
             'can_upload' => ['upload', 'manage'],
-            'can_create_subfolder' => ['manage'],
+            'can_create_subfolder' => ['upload', 'manage'],
             'can_manage' => ['manage']
         ];
 
@@ -110,7 +110,7 @@ class FolderPolicy
         $isMyDepartment = $folder->departments()->whereIn('departments.id', $allDeptIds)->exists();
 
         if ($isGlobalFolder || $isMyDepartment) {
-            if (in_array($permissionColumn, ['can_view', 'can_upload'])) {
+            if (in_array($permissionColumn, ['can_view', 'can_upload', 'can_create_subfolder'])) {
                 return true;
             }
         }

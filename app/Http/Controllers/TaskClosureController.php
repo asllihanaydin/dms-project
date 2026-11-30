@@ -6,6 +6,7 @@ use App\Models\Task;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 
 
 class TaskClosureController extends Controller
@@ -15,6 +16,8 @@ class TaskClosureController extends Controller
      */
     public function requestClosure(Request $request, Task $task)
     {
+        Gate::authorize('requestClosure', $task);
+
         $rules = ['closure_note' => 'nullable|string|max:1000'];
 
         // Şablonda "Belge Zorunlu" işaretlendiyse Validasyon kurallarını dinamik olarak sıkılaştır!
@@ -89,7 +92,9 @@ class TaskClosureController extends Controller
      */
     public function downloadDocument(Task $task)
     {
-        // Yetki: İşi görebilenler indirebilir (İleride Policy bağlanabilir)
+        // Yetki: İşi görebilenler indirebilir (Policy kalkanı)
+        Gate::authorize('view', $task);
+
         if (!$task->closure_document_path || !Storage::disk('local')->exists($task->closure_document_path)) {
             abort(404, 'Belge sunucuda bulunamadı.');
         }
@@ -125,7 +130,8 @@ class TaskClosureController extends Controller
         $oldStatus = $task->status;
         $firstStage = $task->template->stages()->orderBy('sort_order', 'asc')->first();
 
-        $task->update([
+        // TaskObserver ile mükerrer log oluşmaması için updateQuietly kullanılır; task_reopened logu aşağıda yazılır
+        $task->updateQuietly([
             'status' => 'active',
             'current_stage_id' => $firstStage ? $firstStage->id : $task->current_stage_id,
         ]);

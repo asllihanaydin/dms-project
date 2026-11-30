@@ -47,13 +47,65 @@
         <span class="current font-bold" style="color: var(--primary-color);">{{ $document->document_number }}</span>
     </div>
 
-    @if ($document->status_text === 'archived')
+    @if ($document->status === 'archived')
         <div class="alert alert-danger flex-between"
             style="background-color: #fef2f2; border-left: 4px solid var(--danger-color); margin-bottom: 20px; padding: 15px;">
             <div style="display: flex; align-items: center; gap: 10px; color: #991b1b;">
                 <i data-lucide="archive" style="color: var(--danger-color);"></i>
-                <span><strong>{{ __('SİSTEM ARŞİVİ:') }}</strong>
-                    {{ __('BU BELGE SAKLAMA SÜRESİNİ DOLDURDUĞU İÇİN ARŞİVLENMİŞTİR (SALT OKUNUR). ÜZERİNDE DEĞİŞİKLİK YAPILAMAZ.') }}</span>
+                <span><strong>{{ __('SİSTEM ARŞİVİ (OBSOLETE):') }}</strong>
+                    {{ __('BU BELGE YÜRÜRLÜKTEN KALDIRILARAK ARŞİVLENMİŞTİR (SALT OKUNUR). ÜZERİNDE DEĞİŞİKLİK YAPILAMAZ.') }}</span>
+            </div>
+        </div>
+    @endif
+
+    @if ($document->status === 'approved')
+        <div class="alert alert-success flex-between"
+            style="background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #16a34a; padding: 15px; margin-bottom: 20px; border-radius: 8px;">
+            <div style="display: flex; align-items: center; gap: 10px; color: #166534;">
+                <i data-lucide="check-circle-2" style="color: #16a34a;"></i>
+                <span><strong>{{ __('Onay Tamamlandı:') }}</strong>
+                    {{ __('Bu belgenin tüm kontrol ve onay adımları tamamlanmıştır. Yayına (Published) alınmayı bekliyor.') }}</span>
+            </div>
+            @can('checkout', $document)
+                <form action="{{ route('documents.publish', $document->id) }}" method="POST" style="margin: 0;">
+                    @csrf
+                    <button type="submit" class="btn btn-sm btn-success" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                        <i data-lucide="rocket" style="width: 15px;"></i> {{ __('Şimdi Yayına Al (Publish)') }}
+                    </button>
+                </form>
+            @endcan
+        </div>
+    @endif
+
+    @if (!empty($pendingVersion) && !empty($canViewPendingVersion))
+        <div class="alert flex-between"
+            style="background: {{ !empty($isPreviewingPending) ? '#eff6ff' : '#fffbeb' }}; border: 1px solid {{ !empty($isPreviewingPending) ? '#93c5fd' : '#fcd34d' }}; border-left: 4px solid {{ !empty($isPreviewingPending) ? '#2563eb' : '#d97706' }}; padding: 14px 18px; margin-bottom: 20px; border-radius: 8px;">
+            <div style="display: flex; align-items: center; gap: 10px; color: {{ !empty($isPreviewingPending) ? '#1e3a8a' : '#92400e' }}; font-size: 0.9rem;">
+                <i data-lucide="{{ !empty($isPreviewingPending) ? 'eye' : 'clock' }}" style="width: 20px; flex-shrink: 0;"></i>
+                @if (!empty($isPreviewingPending))
+                    <span>
+                        <strong>{{ __('Onay Bekleyen Sürüm Önizleme Modu:') }}</strong>
+                        {{ __('Şu anda henüz yayına girmemiş olan') }} <strong>v{{ $pendingVersion->version_number }}</strong>
+                        {{ __('taslak revizyonunu inceliyorsunuz. (Standart okuyucular yayındaki aktif v:active sürümünü görmeye devam eder.)', ['active' => $activeVersion?->version_number ?? '1.0']) }}
+                    </span>
+                @else
+                    <span>
+                        <strong>{{ __('Onay Bekleyen Yeni Revizyon:') }}</strong>
+                        {{ __('Bu belge için yüklenmiş ve onay/kontrol bekleyen') }} <strong>v{{ $pendingVersion->version_number }}</strong>
+                        {{ __('sürümü mevcuttur. Şu anda yayındaki aktif sürümü (v:active) görüntülüyorsunuz.', ['active' => $activeVersion?->version_number ?? '1.0']) }}
+                    </span>
+                @endif
+            </div>
+            <div>
+                @if (!empty($isPreviewingPending))
+                    <a href="{{ route('documents.show', $document->id) }}" class="btn btn-sm btn-outline-primary" style="background: #fff; font-weight: 600;">
+                        ↩️ {{ __('Aktif Sürüme (v:active) Dön', ['active' => $activeVersion?->version_number ?? '1.0']) }}
+                    </a>
+                @else
+                    <a href="{{ route('documents.show', ['document' => $document->id, 'preview_pending' => 1]) }}" class="btn btn-sm btn-warning" style="color: #fff; font-weight: 600;">
+                        👁️ {{ __('Bekleyen Sürümü (v:pending) İncele', ['pending' => $pendingVersion->version_number]) }}
+                    </a>
+                @endif
             </div>
         </div>
     @endif
@@ -65,18 +117,20 @@
                 <i data-lucide="lock" style="color: var(--warning-color);"></i>
                 <span><strong>{{ __('Dikkat:') }}</strong> {{ __('Bu belge şu anda') }}
                     <strong>{{ $document->lockedBy?->name ?? __('Bilinmeyen Kullanıcı') }}</strong>
+                    @if ($document->locked_at)
+                        <span style="font-size: 0.84rem; background: #fef3c7; padding: 2px 8px; border-radius: 999px; border: 1px solid #fde68a;">
+                            ⏱️ {{ $document->locked_at->diffForHumans() }} ({{ $document->locked_at->format('d.m.Y H:i') }})
+                        </span>
+                    @endif
                     {{ __('tarafından revize edilmek üzere kilitlenmiştir. İşlem bitene kadar salt-okunurdur.') }}</span>
             </div>
 
-            @if ($document->status_text !== 'archived')
+            @if ($document->status !== 'archived')
                 @can('forceUnlock', $document)
-                    <form action="{{ route('documents.force-unlock', $document->id) }}" method="POST" class="inline-form"
-                        onsubmit="return confirm('{{ __('Kullanıcının kaydedilmemiş değişiklikleri olabilir. Kilidi zorla açmak istediğinize emin misiniz?') }}');">
-                        @csrf
-                        <button type="submit" class="btn btn-sm btn-outline-danger" style="background: #fff;">
-                            <i data-lucide="unlock" style="width: 14px;"></i> {{ __('Kilidi Zorla Aç') }}
-                        </button>
-                    </form>
+                    <button type="button" class="btn btn-sm btn-outline-danger" style="background: #fff;"
+                        onclick="document.getElementById('forceUnlockModal').style.display='flex'">
+                        <i data-lucide="unlock" style="width: 14px;"></i> {{ __('Kilidi Zorla Aç') }}
+                    </button>
                 @endcan
             @endif
         </div>
@@ -124,7 +178,7 @@
 
             {{-- 1. BİRİNCİL VE ACİL AKSİYONLAR (Her Zaman Görünür) --}}
 
-            @if ($document->status_text !== 'archived' && $canApprove)
+            @if ($document->status !== 'archived' && $canApprove)
                 <button id="openApprovalModal" class="btn btn-warning pulse-animation"
                     style="background: var(--warning-color); color: #fff; border: none; box-shadow: 0 4px 6px -1px rgba(245, 158, 11, 0.3);">
                     <i data-lucide="zap" style="width: 18px;"></i> {{ __('İşlem Yap (Sıra Sizde)') }}
@@ -177,7 +231,7 @@
                 <div id="docActionsMenu" class="dropdown-menu"
                     style="display: none; position: absolute; right: 0; top: 110%; width: 220px; background: #fff; border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); z-index: 50; overflow: hidden;">
 
-                    @if (!$document->is_locked && $document->status_text !== 'archived')
+                    @if (!$document->is_locked && $document->status !== 'archived')
                         {{-- 1. Yalnızca Sahibine/Admine Özel (Metadata Düzenleme) --}}
                         @can('update', $document)
                             <a href="{{ route('documents.edit', $document->id) }}" class="dropdown-item">
@@ -198,7 +252,7 @@
                     @endif
 
                     {{-- 3. Onay Akışını Başlat --}}
-                    @if (in_array($document->status_text, ['draft', 'rejected', 'published', 'pending']))
+                    @if (in_array($document->status, ['draft', 'rejected', 'published', 'pending', 'pending_approval', 'approved']))
                         {{-- Onay akışını başlatmayı sadece belge sahibine, adminlere veya matriste düzenleme yetkisi olanlara açıyoruz --}}
                         @can('checkout', $document)
                             <button type="button" id="openStartWorkflowModal" class="dropdown-item w-100 text-left">
@@ -207,8 +261,28 @@
                         @endcan
                     @endif
 
+                    @if (in_array($document->status, ['approved', 'draft']))
+                        @can('checkout', $document)
+                            <form action="{{ route('documents.publish', $document->id) }}" method="POST" style="margin: 0;">
+                                @csrf
+                                <button type="submit" class="dropdown-item w-100 text-left" style="color: var(--success-color); font-weight: 600;">
+                                    <i data-lucide="rocket"></i> {{ __('Yayına Al (Publish)') }}
+                                </button>
+                            </form>
+                        @endcan
+                    @endif
+
+                    @if ($document->status !== 'archived')
+                        @can('update', $document)
+                            <button type="button" class="dropdown-item w-100 text-left"
+                                onclick="document.getElementById('archiveDocumentModal').style.display='flex'">
+                                <i data-lucide="archive"></i> {{ __('İptal / Arşive Al (Obsolete)') }}
+                            </button>
+                        @endcan
+                    @endif
+
                     {{-- 4. Fiziksel Zimmetleme --}}
-                    @if (in_array($document->category, ['Sözleşme', 'Vekaletname', 'İpotek/Rehin']))
+                    @if (in_array($document->documentType?->name, ['Sözleşme', 'Vekaletname', 'İpotek/Rehin']) || !empty($document->delivered_to_user_id) || !empty($document->physical_location))
                         {{-- Zimmetleme işlemini sadece Admin ve belge sahibine bırakıyoruz --}}
                         @can('update', $document)
                             <button type="button" id="openAssignPhysicalModal" class="dropdown-item w-100 text-left">
@@ -277,6 +351,19 @@
                     @if ($document->attachments->count() > 0)
                         <span class="badge badge-secondary"
                             style="font-size: 0.7rem; background: #e2e8f0; color: #475569;">{{ $document->attachments->count() }}</span>
+                    @endif
+                </li>
+                @php
+                    $totalRelationsCount = ($document->outgoingRelations?->count() ?? 0) + ($document->incomingRelations?->count() ?? 0);
+                @endphp
+                <li class="tab-item" data-target="tab-relations"
+                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <i data-lucide="git-branch" style="width: 18px;"></i> {{ __('İlişkili Dokümanlar') }}
+                    </div>
+                    @if ($totalRelationsCount > 0)
+                        <span class="badge badge-secondary"
+                            style="font-size: 0.7rem; background: #e2e8f0; color: #475569;">{{ $totalRelationsCount }}</span>
                     @endif
                 </li>
                 <li class="tab-item" data-target="tab-approvals"
@@ -551,6 +638,25 @@
                             </div>
                             <div style="background: #fff; padding: 15px; border-radius: 6px; border: 1px solid #e5e7eb;">
                                 <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px;">
+                                    {{ __('Periyodik Gözden Geçirme') }}
+                                </div>
+                                <div style="font-size: 1.1rem; font-weight: bold; color: var(--text-color);">
+                                    @if ($document->review_at)
+                                        @php
+                                            $reviewDate = \Carbon\Carbon::parse($document->review_at);
+                                            $isReviewOverdue = $reviewDate->isPast() && !$reviewDate->isToday();
+                                        @endphp
+                                        <span style="color: {{ $isReviewOverdue ? 'var(--danger-color)' : 'var(--primary-color)' }}; display: inline-flex; align-items: center; gap: 4px;">
+                                            <i data-lucide="calendar-clock" style="width: 17px;"></i>
+                                            {{ $reviewDate->format('d.m.Y') }}
+                                        </span>
+                                    @else
+                                        <span style="color: var(--text-muted); font-size: 0.9rem; font-weight: 500;">{{ __('Belirtilmedi') }}</span>
+                                    @endif
+                                </div>
+                            </div>
+                            <div style="background: #fff; padding: 15px; border-radius: 6px; border: 1px solid #e5e7eb;">
+                                <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px;">
                                     {{ __('İlk Kayıt Tarihi') }}
                                 </div>
                                 <div style="font-size: 1.1rem; font-weight: bold; color: var(--text-color);">
@@ -605,7 +711,7 @@
                     @endif
 
                     {{-- 5. FİZİKSEL ARŞİV VE ZİMMET DURUMU (KOPYASI TEMİZLENDİ, TEK BİR TANE KALDI) --}}
-                    @if (in_array($document->category, ['Sözleşme', 'Vekaletname', 'İpotek/Rehin']))
+                    @if (in_array($document->documentType?->name, ['Sözleşme', 'Vekaletname', 'İpotek/Rehin']) || !empty($document->delivered_to_user_id) || !empty($document->physical_location))
                         <div
                             style="border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; grid-column: span 2; background: #f8fafc;">
                             <h3
@@ -648,9 +754,15 @@
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 15px;">
-                    @foreach ($document->versions->sortByDesc('created_at') as $version)
+                    @foreach ($document->versions->sortByDesc('id') as $version)
+                        @php
+                            $isPendingRevision = !empty($pendingVersion) && $version->id === $pendingVersion->id && !$version->is_current;
+                        @endphp
+                        @if ($isPendingRevision && empty($canViewPendingVersion))
+                            @continue
+                        @endif
                         <div
-                            style="border: 1px solid {{ $version->is_current ? 'var(--success-color)' : 'var(--border-color)' }}; border-left-width: 4px; border-radius: 8px; padding: 15px; background: {{ $version->is_current ? '#f0fdf4' : '#fff' }};">
+                            style="border: 1px solid {{ $version->is_current ? 'var(--success-color)' : ($isPendingRevision ? '#f59e0b' : 'var(--border-color)') }}; border-left-width: 4px; border-radius: 8px; padding: 15px; background: {{ $version->is_current ? '#f0fdf4' : ($isPendingRevision ? '#fffbeb' : '#fff') }};">
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
                                 <div style="display: flex; align-items: center; gap: 10px;">
@@ -659,6 +771,9 @@
                                     @if ($version->is_current)
                                         <span class="badge badge-success"
                                             style="font-size: 0.7rem;">{{ __('Aktif Sürüm') }}</span>
+                                    @elseif ($isPendingRevision)
+                                        <span class="badge badge-warning"
+                                            style="font-size: 0.7rem;">⏳ {{ __('Onay Bekleyen Sürüm') }}</span>
                                     @endif
                                 </div>
                                 <div
@@ -727,6 +842,16 @@
                                     <i data-lucide="download" style="width: 14px;"></i> {{ __('Bu Sürümü Yazdır') }}
                                 </a>
 
+                                {{-- ISO 9001 ROLLBACK (ÖNCEKİ SÜRÜME GERİ DÖN) --}}
+                                @if (!$version->is_current && !$isPendingRevision && !$document->is_locked && !in_array($document->status, ['pending_approval', 'pending', 'archived']))
+                                    @can('rollbackVersion', [$document, $version])
+                                        <button type="button" class="btn btn-sm btn-outline-success" style="font-size: 0.8rem; font-weight: 600;"
+                                            onclick="openRollbackVersionModal('{{ route('documents.versions.rollback', [$document->id, $version->id]) }}', 'v{{ $version->version_number }}')">
+                                            <i data-lucide="rotate-ccw" style="width: 14px;"></i> {{ __('Bu Sürüme Geri Dön') }}
+                                        </button>
+                                    @endcan
+                                @endif
+
                                 {{-- GÜVENLİK KALKANI: GÜNCELLEME YETKİSİ --}}
                                 @can('updateVersion', [$document, $version])
                                     <button type="button" class="btn btn-sm btn-outline-warning" style="font-size: 0.8rem;"
@@ -777,9 +902,14 @@
                                         {{ __('ADIM') }} {{ $stepOrder }}</div>
                                     @foreach ($approvers as $app)
                                         <div
-                                            style="font-size: 0.85rem; font-weight: 600; color: var(--text-color); display: flex; align-items: center; gap: 5px;">
-                                            <i data-lucide="user" style="width: 12px; opacity: 0.6;"></i>
-                                            {{ $app->user?->name }}
+                                            style="font-size: 0.85rem; font-weight: 600; color: var(--text-color); display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px;">
+                                            <span style="display: inline-flex; align-items: center; gap: 4px;">
+                                                <i data-lucide="user" style="width: 12px; opacity: 0.6;"></i>
+                                                {{ $app->user?->name }}
+                                            </span>
+                                            <span style="font-size: 0.65rem; padding: 1px 6px; border-radius: 4px; background: {{ $app->role_type === 'reviewer' ? '#e0f2fe' : '#ede9fe' }}; color: {{ $app->role_type === 'reviewer' ? '#0369a1' : '#6d28d9' }};">
+                                                {{ $app->role_type_text }}
+                                            </span>
                                         </div>
                                     @endforeach
                                 </div>
@@ -863,8 +993,12 @@
                                                 </div>
                                                 <div>
                                                     <div
-                                                        style="font-weight: 600; color: var(--text-color); font-size: 0.95rem;">
-                                                        {{ $approval->user?->name }}</div>
+                                                        style="font-weight: 600; color: var(--text-color); font-size: 0.95rem; display: flex; align-items: center; gap: 8px;">
+                                                        <span>{{ $approval->user?->name }}</span>
+                                                        <span style="font-size: 0.7rem; padding: 2px 7px; border-radius: 999px; background: {{ $approval->role_type === 'reviewer' ? '#e0f2fe' : '#ede9fe' }}; color: {{ $approval->role_type === 'reviewer' ? '#0369a1' : '#6d28d9' }}; font-weight: 700;">
+                                                            {{ $approval->role_type_text }}
+                                                        </span>
+                                                    </div>
                                                     <div style="font-size: 0.75rem; color: var(--text-muted);">
                                                         {{ $approval->user?->roles->pluck('name')->first() }}</div>
                                                 </div>
@@ -1143,7 +1277,7 @@
                                 <i data-lucide="user-check" style="width: 16px; color: var(--accent-color);"></i>
                                 {{ __('Doküman Sahibi') }} ({{ $document->currentVersion?->createdBy?->name ?? '-' }})
                             </li>
-                            @if ($document->privacy_level_text !== 'strictly_confidential')
+                            @if ($document->privacy_level !== 'strictly_confidential')
                                 <li
                                     style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 6px;">
                                     <i data-lucide="git-merge" style="width: 16px; color: var(--success-color);"></i>
@@ -1721,6 +1855,9 @@
                     </div>
                 @endif
             </div>
+
+            {{-- FAZ 4: İLİŞKİLİ DOKÜMANLAR VE ISO HİYERARŞİSİ PANELİ --}}
+            @include('documents.partials.relations-panel')
         </main>
     </div>
 
@@ -1818,12 +1955,35 @@
                     </div>
                 </div>
 
+                <div style="margin-bottom: 18px;">
+                    @php
+                        $lastVerStr = (string) ($document->versions->sortByDesc('id')->first()?->version_number ?? '1.0');
+                        $docSvc = app(\App\Services\DocumentService::class);
+                        $nextMinorVer = $docSvc->calculateNextVersion($lastVerStr, 'minor');
+                        $nextMajorVer = $docSvc->calculateNextVersion($lastVerStr, 'major');
+                    @endphp
+                    <label style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">
+                        {{ __('Versiyon Artış Tipi') }} <span style="color: var(--danger-color);">*</span>
+                    </label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                        <label style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 7px; background: #f8fafc; cursor: pointer; font-size: 0.85rem; font-weight: 600;">
+                            <input type="radio" name="revision_type" value="minor" checked>
+                            <span>Minor (v{{ $lastVerStr }} → v{{ $nextMinorVer }})</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 7px; background: #f8fafc; cursor: pointer; font-size: 0.85rem; font-weight: 600;">
+                            <input type="radio" name="revision_type" value="major">
+                            <span>Major (v{{ $lastVerStr }} → v{{ $nextMajorVer }})</span>
+                        </label>
+                    </div>
+                </div>
+
                 <div style="margin-bottom: 25px;">
                     <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">{{ __('Revizyon Nedeni / Değişiklikler (Opsiyonel)') }}</label>
-                    <textarea name="revision_reason" rows="3"
+                        style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">{{ __('Revizyon Nedeni / Değişiklikler (Zorunlu)') }}
+                        <span style="color: var(--danger-color);">*</span></label>
+                    <textarea name="revision_reason" rows="3" required minlength="5"
                         style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit;"
-                        placeholder="{{ __('Örn: Madde 4 düzeltildi...') }}"></textarea>
+                        placeholder="{{ __('ISO 9001 gereği bu revizyonda yapılan değişiklikleri kısaca açıklayın (en az 5 karakter)...') }}"></textarea>
                 </div>
 
                 <button type="submit" id="checkinSubmitBtn" class="btn btn-success"
@@ -1907,72 +2067,8 @@
         </div>
     </div>
 
-    <div id="startWorkflowModal" class="modal-overlay"
-        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;">
-        <div class="modal-content"
-            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 600px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 1.25rem;">{{ __('Onay Akışını Başlat') }}</h2>
-                <button type="button" class="close-modal" id="closeStartWorkflowModal"
-                    style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
-            </div>
-            <form action="{{ route('documents.workflow.start', $document->id) }}" method="POST">
-                @csrf
-                <div
-                    style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 15px; border-radius: 8px; margin-bottom: 20px; font-size: 0.85rem;">
-                    {!! __(
-                        'Bu belgeyi yayınlamadan önce onaylaması gereken kişileri (hiyerarşik sırayla) seçin. Aynı sırayı verdiğiniz kişiler <strong>\"Paralel Onaycı\"</strong> olur.',
-                    ) !!}
-                </div>
-
-                <div id="approversContainer" style="display: flex; flex-direction: column; gap: 15px;">
-                    <div class="approver-row"
-                        style="display: flex; gap: 15px; align-items: flex-end; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0;">
-                        <div style="flex: 2;">
-                            <label style="display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 5px;">1.
-                                {{ __('Onaycı') }} <span style="color: var(--danger-color);">*</span></label>
-                            @php
-                                $allUsersWf = \App\Models\User::where('is_active', true)
-                                    ->where('id', '!=', auth()->id())
-                                    ->orderBy('name')
-                                    ->get();
-                            @endphp
-                            <select name="approvers[0][user_id]" class="form-control"
-                                style="width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;"
-                                required>
-                                <option value="">{{ __('-- Kullanıcı Seçin --') }}</option>
-                                @foreach ($allUsersWf as $u)
-                                    <option value="{{ $u->id }}">{{ $u->name }}
-                                        ({{ $u->roles->pluck('name')->first() ?? __('Personel') }})
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div style="flex: 1;">
-                            <label
-                                style="display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 5px;">{{ __('Sıra (Adım)') }}
-                                <span style="color: var(--danger-color);">*</span></label>
-                            <input type="number" name="approvers[0][step_order]" value="1" min="1"
-                                class="form-control"
-                                style="width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;"
-                                required>
-                        </div>
-                    </div>
-                </div>
-
-                <button type="button" id="addApproverBtn" class="btn btn-sm btn-outline-secondary"
-                    style="margin-top: 15px; width: 100%; border-style: dashed;">
-                    <i data-lucide="plus" style="width: 14px;"></i> {{ __('Yeni Onaycı Ekle') }}
-                </button>
-
-                <div style="margin-top: 25px; text-align: right;">
-                    <button type="submit" class="btn btn-success" style="padding: 12px 25px; font-size: 1.05rem;">
-                        <i data-lucide="rocket" style="width: 18px;"></i> {{ __('Akışı Başlat') }}
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
+    {{-- FAZ 3: YAŞAM DÖNGÜSÜ MODALLARI (Force Unlock, ISO Rollback, Obsolete/Arşiv, Çok Adımlı Onay Akışı) --}}
+    @include('documents.partials.lifecycle-modals')
 
     {{-- YENİ EKLER İÇİN DOSYA YÜKLEME MODALI --}}
     <div id="uploadAttachmentModal" class="modal-overlay"
@@ -2760,25 +2856,32 @@
                     const newRow = document.createElement('div');
                     newRow.className = 'approver-row';
                     newRow.style.cssText =
-                        'display: flex; gap: 15px; align-items: flex-end; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; margin-top: 15px;';
+                        'display: flex; gap: 10px; align-items: flex-end; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; flex-wrap: wrap;';
                     newRow.innerHTML = `
-                        <div style="flex: 2;">
-                            <label style="display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 5px;">${nextStepOrder}. Onaycı <span style="color: var(--danger-color);">*</span></label>
-                            <select name="approvers[${approverIndex}][user_id]" class="form-control" style="width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;" required>
+                        <div style="flex: 2; min-width: 210px;">
+                            <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">${nextStepOrder}. Personel <span style="color: var(--danger-color);">*</span></label>
+                            <select name="approvers[${approverIndex}][user_id]" class="form-control wf-user-select" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px;" required>
                                 ${selectOptions}
                             </select>
                         </div>
-                        <div style="flex: 1;">
-                            <label style="display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 5px;">Sıra (Adım) <span style="color: var(--danger-color);">*</span></label>
-                            <input type="number" name="approvers[${approverIndex}][step_order]" value="${nextStepOrder}" min="1" class="form-control" style="width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;" required>
+                        <div style="flex: 1; min-width: 140px;">
+                            <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">Görev / Rol</label>
+                            <select name="approvers[${approverIndex}][role_type]" class="form-control" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.85rem;">
+                                <option value="reviewer">Kontrol Eden</option>
+                                <option value="approver" selected>Onaylayan</option>
+                            </select>
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-danger remove-approver-btn" style="padding: 10px 15px; height: 42px;">
+                        <div style="width: 85px;">
+                            <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">Adım <span style="color: var(--danger-color);">*</span></label>
+                            <input type="number" name="approvers[${approverIndex}][step_order]" value="${nextStepOrder}" min="1" class="form-control" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; text-align: center;" required>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-danger remove-approver-btn" style="padding: 9px 12px; height: 40px;">
                             <i data-lucide="trash-2" style="width: 16px;"></i>
                         </button>
                     `;
                     approversContainer.appendChild(newRow);
                     lucide.createIcons(); // Yeni eklenen ikonları çiz
-                    new TomSelect(newRow.querySelector('select'), {
+                    new TomSelect(newRow.querySelector('.wf-user-select'), {
                         create: false,
                         sortField: {
                             field: "text",
@@ -2841,53 +2944,6 @@
                 }
             });
 
-            // --- DİNAMİK FİZİKSEL MODAL KONTROLÜ ---
-            function openPhysicalModal(actionType, movementId = null) {
-                const modal = document.getElementById('dynamicPhysicalModal');
-                const form = document.getElementById('physicalForm');
-                const title = document.getElementById('physicalModalTitle');
-                const actionInput = document.getElementById('physicalAction');
-                const methodInput = document.getElementById('physicalMethod');
-                const receiverSection = document.getElementById('receiverSelection');
-                const submitBtn = document.getElementById('physicalSubmitBtn');
-                const locationField = document.getElementById('locationField');
-
-                actionInput.value = actionType;
-
-                if (actionType === 'initiate') {
-                    title.innerHTML =
-                        '<i data-lucide="send" style="width: 20px; color: var(--accent-color);"></i> Evrak Devrini Başlat';
-                    form.action = "{{ route('physical.store', $document->id) }}";
-                    methodInput.value = 'POST';
-                    receiverSection.style.display = 'block';
-                    locationField.style.display = 'block';
-                    submitBtn.className = 'btn btn-primary';
-                    submitBtn.innerHTML = 'Zimmet İsteği Gönder';
-                } else if (actionType === 'accept') {
-                    title.innerHTML =
-                        '<i data-lucide="check-square" style="width: 20px; color: var(--success-color);"></i> Evrakı Teslim Al';
-                    form.setAttribute('action', "{{ url('physical-movements') }}/" +
-                        movementId); // <-- url() kullandık
-                    methodInput.value = 'PUT';
-                    receiverSection.style.display = 'none';
-                    locationField.style.display = 'block';
-                    submitBtn.className = 'btn btn-success';
-                    submitBtn.innerHTML = 'Teslim Aldım Onaylıyorum';
-                } else if (actionType === 'reject') {
-                    title.innerHTML =
-                        '<i data-lucide="x-circle" style="width: 20px; color: var(--danger-color);"></i> Evrakı Reddet';
-                    form.setAttribute('action', "{{ url('physical-movements') }}/" +
-                        movementId); // <-- url() kullandık
-                    methodInput.value = 'PUT';
-                    receiverSection.style.display = 'none';
-                    locationField.style.display = 'none'; // Reddediyorsa konum girmesine gerek yok
-                    submitBtn.className = 'btn btn-danger';
-                    submitBtn.innerHTML = 'Reddet ve İade Et';
-                }
-
-                modal.style.display = 'flex';
-                lucide.createIcons();
-            }
             // --- EK BELGELER İÇİN UI VE MODAL FONKSİYONLARI ---
             window.toggleAttachmentHistory = function(id) {
                 const historyDiv = document.getElementById('attHistory_' + id);
@@ -2906,14 +2962,14 @@
             };
 
             window.openEditAttachmentModal = function(id, title, desc) {
-                document.getElementById('editAttachmentForm').action = '/documents/document-attachments/' + id;
+                document.getElementById('editAttachmentForm').action = '{{ url('/documents/document-attachments') }}/' + id;
                 document.getElementById('editAttTitle').value = title;
                 document.getElementById('editAttDesc').value = desc;
                 document.getElementById('editAttachmentModal').style.display = 'flex';
             };
 
             window.openCheckinAttachmentModal = function(id) {
-                document.getElementById('checkinAttachmentForm').action = '/documents/document-attachments/' +
+                document.getElementById('checkinAttachmentForm').action = '{{ url('/documents/document-attachments') }}/' +
                     id + '/checkin';
                 document.getElementById('checkinAttachmentModal').style.display = 'flex';
             };
@@ -2939,8 +2995,10 @@
             });
 
             function closePhysicalModal() {
-                document.getElementById('dynamicPhysicalModal').style.display = 'none';
+                const modal = document.getElementById('dynamicPhysicalModal');
+                if (modal) modal.style.display = 'none';
             }
+            window.closePhysicalModal = closePhysicalModal;
 
             // --- DROPDOWN MENÜ KONTROLÜ (MODERN EVENT LISTENER) ---
             const docActionsBtn = document.getElementById('docActionsBtn');
@@ -3049,6 +3107,7 @@
                 physicalModal.style.display = 'flex';
                 lucide.createIcons();
             };
+            window.openPhysicalModal = openModal;
             // --- VERSİYON DÜZENLEME MODAL FONKSİYONLARI ---
             window.openEditVersionModal = function(actionUrl, currentReason) {
                 document.getElementById('editVersionForm').action = actionUrl;
@@ -3058,6 +3117,20 @@
 
             window.closeVersionModal = function() {
                 document.getElementById('editVersionModal').style.display = 'none';
+            };
+
+            window.openRollbackVersionModal = function(actionUrl, versionLabel) {
+                const modal = document.getElementById('rollbackVersionModal');
+                const form = document.getElementById('rollbackVersionForm');
+                const label = document.getElementById('rollbackSourceVersionLabel');
+                if (form) form.action = actionUrl;
+                if (label) label.textContent = versionLabel;
+                if (modal) modal.style.display = 'flex';
+            };
+
+            window.closeRollbackVersionModal = function() {
+                const modal = document.getElementById('rollbackVersionModal');
+                if (modal) modal.style.display = 'none';
             };
 
             const editVersionModal = document.getElementById('editVersionModal');
@@ -3126,6 +3199,13 @@
             const btnInitiate = document.getElementById('btnInitiatePhysical');
             if (btnInitiate) {
                 btnInitiate.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    openModal('initiate');
+                });
+            }
+            const btnAssignPhysical = document.getElementById('openAssignPhysicalModal');
+            if (btnAssignPhysical) {
+                btnAssignPhysical.addEventListener('click', (e) => {
                     e.preventDefault();
                     openModal('initiate');
                 });

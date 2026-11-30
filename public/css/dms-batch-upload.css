@@ -1,0 +1,561 @@
+/* ==========================================================================
+   KÖKSAN DMS - Faz 2: iLovePDF Tarzı Toplu Yükleme & Akıllı Revizyon Merkezi
+   ========================================================================== */
+
+.dms-batch-mode-tabs {
+    display: flex;
+    background: #f1f5f9;
+    border-radius: 12px;
+    padding: 6px;
+    margin-bottom: 24px;
+    gap: 6px;
+    border: 1px solid var(--border-color, #e2e8f0);
+}
+
+.dms-batch-tab-btn {
+    flex: 1;
+    padding: 12px 18px;
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.dms-batch-tab-btn:hover {
+    color: var(--primary-color, #1e3a8a);
+    background: rgba(255, 255, 255, 0.5);
+}
+
+.dms-batch-tab-btn.active {
+    background: #ffffff;
+    color: var(--primary-color, #1e3a8a);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+/* Ana İki Sütunlu Çalışma Alanı */
+.dms-batch-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 390px;
+    gap: 24px;
+    align-items: start;
+}
+
+@media (max-width: 1180px) {
+    .dms-batch-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Sol Çalışma Alanı ve Üst Araç Çubuğu */
+.dms-batch-workspace {
+    background: var(--surface-color, #ffffff);
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 14px;
+    box-shadow: var(--card-shadow, 0 4px 12px rgba(0, 0, 0, 0.03));
+    overflow: hidden;
+}
+
+.dms-batch-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 22px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+
+.dms-batch-stats-pills {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.dms-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #334155;
+}
+
+.dms-stat-pill.pill-new {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+}
+
+.dms-stat-pill.pill-rev {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #15803d;
+}
+
+.dms-stat-pill.pill-conflict {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #b45309;
+}
+
+.dms-stat-pill.pill-error {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #dc2626;
+}
+
+.dms-view-switcher {
+    display: inline-flex;
+    background: #e2e8f0;
+    border-radius: 8px;
+    padding: 3px;
+}
+
+.dms-view-btn {
+    border: none;
+    background: transparent;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #64748b;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.dms-view-btn.active {
+    background: #ffffff;
+    color: var(--primary-color, #1e3a8a);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* iLovePDF Tarzı Sürükle-Bırak Alanı (Dropzone) */
+.dms-dropzone {
+    margin: 22px;
+    padding: 44px 24px;
+    border: 2px dashed #94a3b8;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+    text-align: center;
+    transition: all 0.25s ease;
+    cursor: pointer;
+    position: relative;
+}
+
+.dms-dropzone.compact {
+    padding: 18px 24px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    gap: 16px;
+}
+
+.dms-dropzone:hover,
+.dms-dropzone.drag-active {
+    border-color: var(--accent-color, #2563eb);
+    background: #eff6ff;
+    transform: translateY(-1px);
+    box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.12);
+}
+
+.dms-dropzone-icon {
+    width: 68px;
+    height: 68px;
+    border-radius: 20px;
+    background: #dbeafe;
+    color: #2563eb;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+    box-shadow: 0 8px 16px rgba(37, 99, 235, 0.15);
+}
+
+.dms-dropzone.compact .dms-dropzone-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    margin-bottom: 0;
+    flex-shrink: 0;
+}
+
+/* Kartlar Konteyneri: Grid ve Liste Modları */
+.dms-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+    gap: 18px;
+    padding: 0 22px 24px 22px;
+}
+
+.dms-cards-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 22px 24px 22px;
+}
+
+/* Tekil Dosya Kartı */
+.dms-file-card {
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: all 0.2s ease;
+    overflow: hidden;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
+.dms-file-card:hover {
+    border-color: #94a3b8;
+    box-shadow: 0 10px 20px -5px rgba(15, 23, 42, 0.08);
+}
+
+.dms-file-card.mode-new {
+    border-top: 4px solid #2563eb;
+}
+
+.dms-file-card.mode-revision {
+    border-top: 4px solid #10b981;
+}
+
+.dms-file-card.mode-conflict {
+    border-top: 4px solid #f59e0b;
+    background: #fffdf5;
+}
+
+.dms-file-card.status-error {
+    border-color: #ef4444;
+    border-top: 4px solid #dc2626;
+    background: #fff5f5;
+}
+
+.dms-file-card.status-completed {
+    border-color: #86efac;
+    border-top: 4px solid #16a34a;
+    background: #f0fdf4;
+}
+
+/* Liste Görünümünde Kart Düzeni */
+.dms-cards-list .dms-file-card {
+    flex-direction: row;
+    align-items: center;
+    border-top-width: 1.5px;
+    border-left-width: 5px;
+    padding: 10px 14px;
+    gap: 16px;
+}
+
+.dms-cards-list .dms-card-preview {
+    width: 64px;
+    height: 76px;
+    border-bottom: none;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
+.dms-cards-list .dms-card-body {
+    flex: 1;
+    padding: 4px 0;
+    display: grid;
+    grid-template-columns: minmax(180px, 1.3fr) minmax(220px, 1.5fr) auto;
+    gap: 14px;
+    align-items: center;
+}
+
+@media (max-width: 900px) {
+    .dms-cards-list .dms-card-body {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Kart Önizleme (PDF.js Canvas veya Dosya İkonu) */
+.dms-card-preview {
+    height: 155px;
+    background: #f1f5f9;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+}
+
+.dms-card-preview img.pdf-thumb-img {
+    max-width: 92%;
+    max-height: 92%;
+    object-fit: contain;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+    border-radius: 4px;
+    background: #fff;
+}
+
+.dms-file-ext-badge {
+    position: absolute;
+    bottom: 8px;
+    left: 8px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(15, 23, 42, 0.78);
+    color: #ffffff;
+}
+
+.dms-card-top-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 5px;
+    z-index: 5;
+}
+
+.dms-card-icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid rgba(226, 232, 240, 0.9);
+    background: rgba(255, 255, 255, 0.92);
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+.dms-card-icon-btn:hover {
+    background: #ffffff;
+    color: var(--primary-color, #1e3a8a);
+    transform: scale(1.06);
+}
+
+.dms-card-icon-btn.btn-remove:hover {
+    background: #fef2f2;
+    color: #dc2626;
+    border-color: #fecaca;
+}
+
+.dms-card-order-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.75);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 4;
+}
+
+/* Kart Gövdesi */
+.dms-card-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+}
+
+.dms-card-filename {
+    font-size: 0.76rem;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+}
+
+.dms-card-filename span.name-truncate {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dms-card-title-input {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    color: #1e293b;
+    background: #ffffff;
+}
+
+.dms-card-title-input:focus {
+    outline: none;
+    border-color: var(--accent-color, #2563eb);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+/* Mod Rozeti (Revizyon vs Yeni Belge vs Çakışma) */
+.dms-mode-banner {
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dms-mode-banner.banner-new {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+}
+
+.dms-mode-banner.banner-revision {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+}
+
+.dms-mode-banner.banner-conflict {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+}
+
+.dms-version-transition {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.85);
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 0.74rem;
+}
+
+/* İlerleme Çubuğu (Progress Bar) ve Durum Rozeti */
+.dms-progress-wrap {
+    margin-top: auto;
+    padding-top: 6px;
+}
+
+.dms-progress-track {
+    width: 100%;
+    height: 7px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.dms-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #2563eb, #3b82f6);
+    transition: width 0.2s ease;
+    border-radius: 999px;
+}
+
+.dms-progress-bar.bar-success {
+    background: #16a34a;
+}
+
+.dms-progress-bar.bar-error {
+    background: #dc2626;
+}
+
+.dms-status-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.74rem;
+    font-weight: 600;
+    margin-top: 5px;
+}
+
+/* Sağ Sabit Toplu Ayarlar Paneli */
+.dms-batch-sidebar {
+    background: var(--surface-color, #ffffff);
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 14px;
+    box-shadow: var(--card-shadow, 0 4px 12px rgba(0, 0, 0, 0.03));
+    position: sticky;
+    top: 20px;
+    overflow: hidden;
+}
+
+.dms-sidebar-header {
+    padding: 18px 20px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.dms-sidebar-body {
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+}
+
+/* Sağdan Açılan Tekil Kart Özelleştirme Çekmecesi (Slide-over Drawer) */
+.dms-item-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(3px);
+    z-index: 1100;
+    display: none;
+    justify-content: flex-end;
+}
+
+.dms-item-drawer-overlay.open {
+    display: flex;
+}
+
+.dms-item-drawer {
+    width: 480px;
+    max-width: 100%;
+    height: 100vh;
+    background: #ffffff;
+    box-shadow: -10px 0 30px rgba(15, 23, 42, 0.18);
+    display: flex;
+    flex-direction: column;
+    animation: dmsDrawerSlideIn 0.22s ease-out;
+}
+
+@keyframes dmsDrawerSlideIn {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}

@@ -29,7 +29,9 @@ class Document extends Model
         'privacy_level',
         'is_locked',
         'locked_by',
+        'locked_at',
         'status',
+        'auto_publish_on_approval',
         'document_type_id',
         'contract_party',
         'contract_amount',
@@ -40,12 +42,19 @@ class Document extends Model
         'archive_retention_years',
         'metadata',
         'expire_at',
+        'review_at',
+        'review_period_months',
+        'last_review_reminded_at',
         'validity_description',
         'ocr_text'
     ];
 
     protected $casts = [
         'is_locked' => 'boolean',
+        'locked_at' => 'datetime',
+        'auto_publish_on_approval' => 'boolean',
+        'review_at' => 'date',
+        'last_review_reminded_at' => 'datetime',
         'metadata' => 'array',
         'physical_route' => 'array',
     ];
@@ -75,6 +84,22 @@ class Document extends Model
     public function approvals(): HasMany
     {
         return $this->hasMany(DocumentApproval::class);
+    }
+
+    /**
+     * Bu belgeden başka belgelere tanımlanan ilişkiler (Üst/Alt/Referans)
+     */
+    public function outgoingRelations(): HasMany
+    {
+        return $this->hasMany(DocumentRelation::class, 'source_document_id');
+    }
+
+    /**
+     * Başka belgelerden bu belgeye tanımlanan ilişkiler
+     */
+    public function incomingRelations(): HasMany
+    {
+        return $this->hasMany(DocumentRelation::class, 'target_document_id');
     }
     /**
      * SCOUT: Arama motoruna gönderilecek (indexlenecek) verilerin haritası.
@@ -276,36 +301,46 @@ class Document extends Model
     /**
      * SADECE metinsel verilerde arama yapar.
      * KULLANIM: $query->advancedSearch($keyword);
+     * Not: document_number (örn. PR-OPX-001) ve title aramaları FULLTEXT'in minimum kelime uzunluğu ve '-' operatörü
+     * kısıtına takılmaması için LIKE + B-Tree indeks kullanır; FULLTEXT yalnızca ocr_text üzerinde kullanılır.
      */
     public function scopeAdvancedSearch(Builder $query, ?string $term)
     {
-        // Eğer arama kelimesi boşsa veya sadece boşluklardan oluşuyorsa sorguyu bozma, aynen geri döndür.
-        if (empty(trim($term))) {
+        $rawTerm = trim((string) $term);
+        if ($rawTerm === '') {
             return $query;
         }
 
-        $term = '%' . trim($term) . '%';
+        $likeTerm = '%' . $rawTerm . '%';
 
-        // LIKE aramalarını grupluyoruz
-        return $query->where(function ($q) use ($term) {
-            $q->where('title', 'LIKE', $term)
-                ->orWhere('document_number', 'LIKE', $term)
+        // FULLTEXT BOOLEAN MODE için özel operatör karakterlerini temizle ve >= 3 karakterli kelimeleri hazırla
+        $sanitizedForFullText = preg_replace('/[+\-><\(\)~*\"@]+/u', ' ', $rawTerm);
+        $words = array_filter(preg_split('/\s+/u', trim((string) $sanitizedForFullText)), fn($w) => mb_strlen($w, 'UTF-8') >= 3);
+        $fullTextBooleanQuery = !empty($words)
+            ? implode(' ', array_map(fn($w) => '+' . $w . '*', $words))
+            : null;
 
-                ->orWhere('ocr_text', 'LIKE', $term)
+        return $query->where(function ($q) use ($likeTerm, $fullTextBooleanQuery) {
+            $q->where('title', 'LIKE', $likeTerm)
+                ->orWhere('document_number', 'LIKE', $likeTerm);
 
-                // YENİ: Doküman Tipi adında arama (Kategori kaldırıldığı için relation kullanıyoruz)
-                ->orWhereHas('documentType', function ($typeQuery) use ($term) {
-                    $typeQuery->where('name', 'LIKE', $term);
-                })
+            if ($fullTextBooleanQuery !== null) {
+                $q->orWhereRaw('MATCH(ocr_text) AGAINST(? IN BOOLEAN MODE)', [$fullTextBooleanQuery]);
+            } else {
+                $q->orWhere('ocr_text', 'LIKE', $likeTerm);
+            }
 
+            // Doküman Tipi adında arama
+            $q->orWhereHas('documentType', function ($typeQuery) use ($likeTerm) {
+                $typeQuery->where('name', 'LIKE', $likeTerm);
+            })
                 // Klasör adında arama
-                ->orWhereHas('folder', function ($folderQuery) use ($term) {
-                    $folderQuery->where('name', 'LIKE', $term);
+                ->orWhereHas('folder', function ($folderQuery) use ($likeTerm) {
+                    $folderQuery->where('name', 'LIKE', $likeTerm);
                 })
-
-                // YENİ ve ÖNEMLİ: Belgeyi yükleyen KİŞİNİN adında arama (Aslıhan Aydın araması burada çalışır)
-                ->orWhereHas('currentVersion.createdBy', function ($userQuery) use ($term) {
-                    $userQuery->where('name', 'LIKE', $term);
+                // Belgeyi yükleyen KİŞİNİN adında arama
+                ->orWhereHas('currentVersion.createdBy', function ($userQuery) use ($likeTerm) {
+                    $userQuery->where('name', 'LIKE', $likeTerm);
                 });
         });
     }
@@ -341,10 +376,11 @@ class Document extends Model
     {
         return match ($this->status) {
             'draft' => 'Taslak',
-            'pending', 'pending_approval' => 'Onay Bekliyor',
+            'pending', 'pending_approval', 'in_review' => 'İncelemede (Onay Bekliyor)',
+            'approved' => 'Onaylandı (Yayın Bekliyor)',
             'published' => 'Yayında',
             'rejected' => 'Reddedildi',
-            'archived' => 'Arşivlendi',
+            'archived', 'obsolete' => 'İptal / Arşiv (Obsolete)',
             default => 'Bilinmiyor (' . $this->status . ')',
         };
     }

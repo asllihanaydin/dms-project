@@ -48,44 +48,61 @@ class ProcessDocumentForRAGJob implements ShouldQueue
             $mimeType = (string) $this->documentVersion->mime_type;
 
             if (empty($filePath)) {
-                throw new \Exception("Doküman dosya yolu (file_path) boş. RAG iptal edildi.");
+                Log::warning("RAG Uyarı: Doküman dosya yolu (file_path) boş. ID: {$document->id}");
+                return;
             }
 
-            // 1. Text Extraction
-            $extractedText = $extractor->extract($filePath, $mimeType);
+            // 1. Text Extraction (Desteklenen metin formatları veya varsa OCR metni)
+            $extractedText = '';
+            if ($extractor->supportsMimeType($mimeType)) {
+                $extractedText = $extractor->extract($filePath, $mimeType);
+            }
 
-            // Eğer PDF'den metin okunamadıysa (Örn: Sadece görsel içeren taranmış bir PDF ise) boşa işlem yapma
+            // Eğer doğrudan metin çıkarılamadıysa (örn. görsel veya taranmış PDF) ve OCR metni mevcutsa onu kullan
+            if (empty(trim($extractedText)) && !empty(trim((string) $document->ocr_text))) {
+                $extractedText = (string) $document->ocr_text;
+            }
+
+            // Eğer hala metin yoksa (Örn: Görsel, Excel, ZIP veya taranmış PDF) hata fırlatmadan sessizce çık
             if (empty(trim($extractedText))) {
-                Log::warning("RAG Uyarı: Dokümandan metin çıkarılamadı (Boş içerik). ID: {$document->id}");
-                return; 
+                Log::info("RAG Bilgi: Dokümandan vektörleştirilecek metin bulunamadı ({$mimeType}). ID: {$document->id}");
+                return;
             }
 
             // 2. Text Chunking
             $chunks = $chunker->chunk($extractedText);
 
-            // 3. Vektörleştirme ve Kayıt
-            foreach ($chunks as $index => $chunkText) {
-                $vectorData = $ragService->generateEmbedding($chunkText);
+            // 3. Vektörleştirme ve Kayıt (Yeni versiyonda eski embedding kayıtlarını temizleyerek tek doğruluk kaynağı sağla)
+            \Illuminate\Support\Facades\DB::transaction(function () use ($document, $chunks, $ragService) {
+                DocumentEmbedding::where('document_id', $document->id)->delete();
 
-                DocumentEmbedding::create([
-                    'document_id' => $document->id,
-                    'document_version_id' => $this->documentVersion->id,
-                    'department_id' => $document->department_id ?? null,
-                    'privacy_level' => $document->privacy_level,
-                    'chunk_index' => $index,
-                    'chunk_text' => $chunkText,
-                    'external_vector_id' => null, 
-                    'vector_data' => $vectorData,
-                    'embedding_model' => config('ai.default.embedding'),
-                    'token_count' => str_word_count($chunkText),
-                ]);
-            }
+                foreach ($chunks as $index => $chunkText) {
+                    $vectorData = $ragService->generateEmbedding($chunkText);
+
+                    DocumentEmbedding::create([
+                        'document_id' => $document->id,
+                        'document_version_id' => $this->documentVersion->id,
+                        'department_id' => $document->related_department_id ?? null,
+                        'privacy_level' => $document->privacy_level,
+                        'chunk_index' => $index,
+                        'chunk_text' => $chunkText,
+                        'external_vector_id' => null,
+                        'vector_data' => $vectorData,
+                        'embedding_model' => config('ai.default.embedding'),
+                        'token_count' => str_word_count($chunkText),
+                    ]);
+                }
+            });
 
             Log::info("RAG Processing Completed for Document ID: {$document->id}");
 
-        } catch (Throwable $e) { // <-- MİMARİ DOKUNUŞ: Exception yerine Throwable
-            // İşlem sırasında bir hata oluşursa yakala ve sistemi durdurmadan fırlat
-            throw new \Exception("RAG İşlemi Başarısız: " . $e->getMessage() . " | Satır: " . $e->getLine());
+        } catch (Throwable $e) {
+            // Senkron kuyruk (QUEUE_CONNECTION=sync) modunda ana belge yükleme isteğini (HTTP 422/500) patlatmamak için
+            // hatayı güvenli şekilde logluyoruz; belge kaydı zaten tamamlanmıştır.
+            Log::warning("RAG Vektörleştirme Uyarısı (Belge ID: " . ($this->documentVersion->document_id ?? '?') . "): " . $e->getMessage(), [
+                'document_version_id' => $this->documentVersion->id ?? null,
+                'line' => $e->getLine(),
+            ]);
         }
     }
 

@@ -88,4 +88,16 @@ class TaskPolicy
         // Kanban taşıma kuralları genelde Update (Düzenleme) kurallarıyla aynıdır
         return $this->update($user, $task);
     }
+
+    /**
+     * Görevi Kapatma / Yönetici Onayına Sunma Yetkisi
+     */
+    public function requestClosure(User $user, Task $task): bool
+    {
+        if ($task->status !== 'active') {
+            return false;
+        }
+
+        return $this->view($user, $task);
+    }
 }

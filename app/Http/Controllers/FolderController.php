@@ -95,14 +95,20 @@ class FolderController extends Controller
             abort(403, 'Bu klasöre erişim yetkiniz bulunmuyor (Departman İzolasyonu veya Yetki Matrisi Kısıtlaması).');
         }
 
-        // 2. Alt Klasörler
-        $subfolders = $folder->children()->visibleTo($user)->orderBy('name')->get();
+        // 2. Alt Klasörler (N+1 önlemek için withCount('children') eklendi)
+        $subfolders = $folder->children()
+            ->visibleTo($user)
+            ->withCount('children')
+            ->orderBy('name')
+            ->get();
 
-        // 3. İçindeki Belgeler
+        // 3. İçindeki Belgeler (Sayfalandırılmış ve Eager Loaded)
         $documents = $folder->documents()
+            ->with(['documentType', 'currentVersion.createdBy'])
             ->authorizedForUser($user)
             ->latest()
-            ->get();
+            ->paginate(24)
+            ->withQueryString();
 
         // 4. Breadcrumb (Yol İzi)
         $breadcrumbs = $folder->getBreadcrumbs();
@@ -126,6 +132,18 @@ class FolderController extends Controller
             'department_ids' => 'nullable|array', // Çoklu seçim (Checkbox) için
             'department_ids.*' => 'exists:departments,id' // Seçilen ID'ler gerçek mi?
         ]);
+
+        // Yetki Kontrolü: Alt klasör ise parent klasörde createSubfolder yetkisi, kök klasör ise Admin/ACL yetkisi aranır
+        if (!empty($validatedData['parent_id'])) {
+            $parentFolder = Folder::findOrFail($validatedData['parent_id']);
+            \Illuminate\Support\Facades\Gate::authorize('createSubfolder', $parentFolder);
+        } else {
+            /** @var \App\Models\User $currentUser */
+            $currentUser = Auth::user();
+            if ($currentUser->id !== 1 && !$currentUser->hasAnyRole(['Super Admin', 'Admin']) && !$currentUser->can_manage_acl) {
+                abort(403, 'Ana dizinde (kök) klasör oluşturma yetkiniz bulunmamaktadır.');
+            }
+        }
 
         try {
             // 2. Klasörün Temel Bilgilerini Kaydet
@@ -189,6 +207,8 @@ class FolderController extends Controller
      */
     public function update(Request $request, Folder $folder)
     {
+        \Illuminate\Support\Facades\Gate::authorize('update', $folder);
+
         $request->validate([
             'name' => 'required|string|max:255',
             'parent_id' => 'nullable|exists:folders,id',
@@ -198,8 +218,18 @@ class FolderController extends Controller
         ]);
 
         // Mantık Kalkanı: Klasör kendisinin veya kendi alt klasörünün içine taşınamaz
-        if ($request->parent_id == $folder->id) {
-            return back()->with('error', 'Bir klasör kendisinin alt klasörü yapılamaz.');
+        if ($request->filled('parent_id')) {
+            if ((int) $request->parent_id === (int) $folder->id) {
+                return back()->with('error', 'Bir klasör kendisinin alt klasörü yapılamaz.');
+            }
+
+            $ancestor = Folder::find($request->parent_id);
+            while ($ancestor) {
+                if ((int) $ancestor->id === (int) $folder->id) {
+                    return back()->with('error', 'Bir klasör kendi alt klasörlerinden birinin içine taşınamaz.');
+                }
+                $ancestor = $ancestor->parent;
+            }
         }
 
         $folder->update([

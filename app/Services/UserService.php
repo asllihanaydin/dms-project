@@ -86,4 +86,33 @@ class UserService
 
         return $user;
     }
+
+    /**
+     * Bekleyen bir kullanıcı başvurusunu reddeder (soft-delete) ve varsa Merkezi SSO'ya bildirir.
+     */
+    public function rejectApplication(int $userId): User
+    {
+        $user = User::where('is_active', false)->findOrFail($userId);
+
+        $apiKey = env('CENTRAL_SSO_API_KEY');
+        $centralUrl = rtrim((string) env('CENTRAL_SSO_URL'), '/');
+
+        if (!empty($centralUrl) && !empty($apiKey)) {
+            try {
+                Http::timeout(5)->withHeaders([
+                    'X-App-Key' => $apiKey,
+                    'Accept' => 'application/json'
+                ])->post($centralUrl . '/api/internal/uygulama-basvuru-durum', [
+                    'email' => $user->email,
+                    'status' => 'rejected'
+                ]);
+            } catch (Exception $e) {
+                // Merkezi API'ye ulaşılamasa bile yerel başvurunun reddedilmesini engelleme
+            }
+        }
+
+        $user->delete();
+
+        return $user;
+    }
 }

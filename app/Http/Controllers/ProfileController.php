@@ -23,7 +23,6 @@ class ProfileController extends Controller
     public function update(Request $request)
     {
         $validated = $request->validate([
-            'vault_password' => ['required', 'string', 'min:6', 'confirmed'],
             'name' => 'required|string|max:255',
             'password' => 'nullable|min:6|confirmed',
         ]);

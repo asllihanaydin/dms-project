@@ -42,10 +42,11 @@
 
     <div class="dashboard-grid">
 
+        {{-- 1. BEKLEYEN ONAY / KONTROL İŞLEMLERİ (Kontrol Eden / Onaylayan Rol Etiketiyle) --}}
         <div class="widget-card urgent-widget">
             <div class="widget-header">
                 <h3 style="color: var(--danger-color);">
-                    <i data-lucide="alert-circle" style="width: 20px; margin-right: 8px;"></i> {{ __('Acil Aksiyonlar') }}
+                    <i data-lucide="alert-circle" style="width: 20px; margin-right: 8px;"></i> {{ __('Bekleyen Onay & Kontrol İşlemleri') }}
                 </h3>
                 @if ($totalPendingTasks > 0)
                     <span class="pulse-badge" style="background: var(--danger-color);">
@@ -58,24 +59,36 @@
                     <div class="empty-state">
                         <i data-lucide="check-circle-2"
                             style="color: var(--success-color); width: 48px; height: 48px; margin: 0 auto 10px; opacity: 1;"></i>
-                        <p>{{ __('Harika! Bekleyen acil bir göreviniz yok.') }}</p>
+                        <p>{{ __('Harika! Bekleyen acil bir onay veya kontrol göreviniz yok.') }}</p>
                     </div>
                 @else
                     <ul class="action-list">
                         @foreach ($displayPendingApprovals as $approval)
+                            @php
+                                $isReviewerRole = ($approval->role_type ?? 'approver') === 'reviewer';
+                                $roleLabel = $approval->role_type_text;
+                            @endphp
                             <a href="{{ route('documents.show', $approval->document_id) }}"
                                 class="action-item workflow-item">
-                                <div class="action-icon" style="background: #fef3c7; color: #d97706;">
+                                <div class="action-icon" style="background: {{ $isReviewerRole ? '#e0f2fe' : '#fef3c7' }}; color: {{ $isReviewerRole ? '#0369a1' : '#d97706' }};">
                                     <i data-lucide="zap" style="width: 18px;"></i>
                                 </div>
                                 <div class="action-content">
-                                    <strong>{{ $approval->document->document_number }}</strong>
+                                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                        <strong>{{ $approval->document->document_number }}</strong>
+                                        <span style="font-size: 0.68rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: {{ $isReviewerRole ? '#e0f2fe' : '#ede9fe' }}; color: {{ $isReviewerRole ? '#0369a1' : '#6d28d9' }};">
+                                            {{ $roleLabel }}
+                                        </span>
+                                    </div>
+                                    <span style="font-size: 0.82rem; color: #334155; font-weight: 500;">
+                                        {{ \Illuminate\Support\Str::limit($approval->document->title, 42) }}
+                                    </span>
                                     @if ($approval->user_id !== auth()->id())
                                         <span style="color: var(--danger-color); font-weight: bold; margin-top: 3px;">
                                             🤝 {{ __('Vekaleten (:name adına)', ['name' => $approval->user->name]) }}
                                         </span>
                                     @else
-                                        <span>{{ __('Onayınızı Bekliyor') }}</span>
+                                        <span>{{ $isReviewerRole ? __('Teknik kontrolünüzü bekliyor') : __('Nihai onayınızı bekliyor') }}</span>
                                     @endif
                                 </div>
                                 <div class="action-arrow"><i data-lucide="chevron-right"></i></div>
@@ -99,9 +112,9 @@
                     @if ($totalPendingTasks > $displayPendingApprovals->count() + $displayPhysicalReceipts->count())
                         <div
                             style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--border-color); text-align: center;">
-                            <a href="{{ route('documents.index', ['status' => 'pending']) }}"
+                            <a href="{{ route('documents.index', ['status' => 'pending_approval']) }}"
                                 class="btn btn-sm btn-outline-danger" style="background: #fff; width: 100%; padding: 8px;">
-                                {{ __('Tüm Acil Görevleri Gör (:count)', ['count' => $totalPendingTasks]) }}
+                                {{ __('Tüm Bekleyen Görevleri Gör (:count)', ['count' => $totalPendingTasks]) }}
                             </a>
                         </div>
                     @endif
@@ -109,92 +122,71 @@
             </div>
         </div>
 
-        <div class="widget-card">
-            <div class="widget-header">
-                <h3 style="color: var(--primary-color);">
-                    <i data-lucide="lock" style="width: 20px; margin-right: 8px; color: var(--text-muted);"></i>
-                    {{ __('Üzerimdeki Belgeler') }}
-                </h3>
-            </div>
-            <div class="widget-body" style="background: #f8fafc; display: flex; flex-direction: column;">
-                @if ($totalLockedCount == 0)
-                    <div class="empty-state">
-                        <i data-lucide="folder-open"
-                            style="width: 48px; height: 48px; margin: 0 auto 10px; opacity: 0.3;"></i>
-                        <p>{{ __('Revize etmek için kilitlediğiniz belge yok.') }}</p>
-                    </div>
-                @else
-                    <ul class="action-list">
-                        @foreach ($myLockedDocuments as $doc)
-                            <a href="{{ route('documents.show', $doc->id) }}" class="action-item locked-item">
-                                <div class="action-icon" style="background: #e0f2fe; color: #0284c7;">
-                                    <i data-lucide="key" style="width: 18px;"></i>
-                                </div>
-                                <div class="action-content">
-                                    <strong>{{ $doc->title }}</strong>
-                                    <span class="text-muted">v{{ $doc->currentVersion?->version_number }}
-                                        ({{ __('Kilidi Aç veya Yükle') }})
-                                    </span>
-                                </div>
-                                <div class="action-arrow" style="color: #0ea5e9; font-size: 0.85rem;">{{ __('İşlem') }}
-                                    <i data-lucide="chevron-right" style="width: 14px; vertical-align: middle;"></i>
-                                </div>
-                            </a>
-                        @endforeach
-                    </ul>
-
-                    @if ($totalLockedCount > 5)
-                        <div
-                            style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--border-color); text-align: center;">
-                            <a href="{{ route('documents.index') }}" class="btn btn-sm btn-outline-primary"
-                                style="background: #fff; width: 100%; padding: 8px;">
-                                {{ __('Tüm Kilitli Belgeleri Gör (:count)', ['count' => $totalLockedCount]) }}
-                            </a>
-                        </div>
-                    @endif
-                @endif
-            </div>
-        </div>
-
-        {{--  herkes görecek (ama sadece yetkisi olan belgeleri) --}}
+        {{-- 2. GÖZDEN GEÇİRME TARİHİ (review_at) YAKLAŞAN / GEÇMİŞ BELGELER --}}
         <div class="widget-card">
             <div class="widget-header flex-between">
-                <h3 style="color: #b45309;">
-                    <i data-lucide="hourglass" style="width: 20px; margin-right: 8px; color: #d97706;"></i>
-                    {{ __('Süresi Yaklaşan Belgeler') }}
+                <h3 style="color: #1d4ed8;">
+                    <i data-lucide="calendar-clock" style="width: 20px; margin-right: 8px; color: #2563eb;"></i>
+                    {{ __('Periyodik Gözden Geçirme Takibi') }}
                 </h3>
-                <a href="{{ route('documents.index') }}" class="btn btn-sm btn-outline-secondary"
+                <a href="{{ route('documents.index', ['review_due' => 1]) }}" class="btn btn-sm btn-outline-secondary"
                     style="background: #fff;">{{ __('Tümünü Gör') }}</a>
             </div>
             <div class="widget-body" style="background: #f8fafc;">
-                @if ($expiringDocuments->count() == 0)
+                @php
+                    $reviewDueList = $reviewDueDocuments ?? collect();
+                @endphp
+                @if ($reviewDueList->isEmpty() && $expiringDocuments->isEmpty())
                     <div class="empty-state">
                         <i data-lucide="shield-check"
                             style="width: 48px; height: 48px; margin: 0 auto 10px; color: var(--success-color); opacity: 0.8;"></i>
-                        <p>{{ __('Önümüzdeki 30 gün içinde süresi dolacak aktif belge bulunmuyor.') }}</p>
+                        <p>{{ __('Önümüzdeki 30 gün içinde gözden geçirme veya geçerlilik süresi dolacak belge bulunmuyor.') }}</p>
                     </div>
                 @else
                     <ul class="action-list">
+                        @foreach ($reviewDueList as $doc)
+                            @php
+                                $revDate = \Carbon\Carbon::parse($doc->review_at)->startOfDay();
+                                $today = now()->startOfDay();
+                                $isOverdue = $revDate->lt($today);
+                                $diffDays = (int) $today->diffInDays($revDate, false);
+                            @endphp
+                            <a href="{{ route('documents.show', $doc->id) }}" class="action-item"
+                                style="border-left: 4px solid {{ $isOverdue ? '#dc2626' : '#2563eb' }};">
+                                <div class="action-icon" style="background: {{ $isOverdue ? '#fee2e2' : '#eff6ff' }}; color: {{ $isOverdue ? '#b91c1c' : '#1d4ed8' }};">
+                                    <i data-lucide="calendar-clock" style="width: 18px;"></i>
+                                </div>
+                                <div class="action-content">
+                                    <strong>{{ $doc->document_number }} — {{ $doc->title }}</strong>
+                                    <span style="color: {{ $isOverdue ? '#dc2626' : '#1e40af' }}; font-weight: 700;">
+                                        {{ __('Gözden Geçirme:') }} {{ $revDate->format('d.m.Y') }}
+                                        @if ($diffDays < 0)
+                                            ({{ __(':days gün gecikti!', ['days' => abs($diffDays)]) }})
+                                        @elseif ($diffDays === 0)
+                                            ({{ __('BUGÜN!') }})
+                                        @else
+                                            ({{ __(':days gün kaldı', ['days' => $diffDays]) }})
+                                        @endif
+                                    </span>
+                                </div>
+                                <div class="action-arrow"><i data-lucide="chevron-right"></i></div>
+                            </a>
+                        @endforeach
+
                         @foreach ($expiringDocuments as $doc)
+                            @php
+                                $expDate = \Carbon\Carbon::parse($doc->expire_at)->startOfDay();
+                                $daysLeft = (int) now()->startOfDay()->diffInDays($expDate, false);
+                            @endphp
                             <a href="{{ route('documents.show', $doc->id) }}" class="action-item"
                                 style="border-left: 4px solid #f59e0b;">
                                 <div class="action-icon" style="background: #fef3c7; color: #b45309;">
                                     <i data-lucide="calendar-off" style="width: 18px;"></i>
                                 </div>
                                 <div class="action-content">
-                                    <strong>{{ $doc->document_number }}</strong> <span
-                                        style="font-size: 0.8rem; color: var(--text-muted);">({{ __($doc->documentType?->name ?? 'Belge') }})</span>
-
-                                    @php
-                                        // Tarihleri gün başlangıcına eşitleyip farkı değişkene atıyoruz
-                                        $daysLeft = \Carbon\Carbon::parse($doc->expire_at)
-                                            ->startOfDay()
-                                            ->diffInDays(now()->startOfDay());
-                                    @endphp
-
+                                    <strong>{{ $doc->document_number }} — {{ $doc->title }}</strong>
                                     <span style="color: var(--danger-color); font-weight: bold;">
-                                        {{ __('Bitiş:') }} {{ \Carbon\Carbon::parse($doc->expire_at)->format('d.m.Y') }}
-
+                                        {{ __('Geçerlilik Bitiş:') }} {{ $expDate->format('d.m.Y') }}
                                         @if ($daysLeft == 0)
                                             ({{ __('BUGÜN BİTİYOR!') }})
                                         @elseif($daysLeft < 0)
@@ -212,40 +204,113 @@
             </div>
         </div>
 
+        {{-- 3. ŞU AN KİLİTLİ OLAN BELGELER (Kilit Sahibi ve locked_at Süresiyle) --}}
+        <div class="widget-card">
+            <div class="widget-header flex-between">
+                <h3 style="color: var(--primary-color);">
+                    <i data-lucide="lock" style="width: 20px; margin-right: 8px; color: #d97706;"></i>
+                    {{ __('Şu An Kilitli Olan Belgeler') }}
+                </h3>
+                <a href="{{ route('documents.index', ['is_locked' => 1]) }}" class="btn btn-sm btn-outline-secondary"
+                    style="background: #fff;">{{ __('Tümünü Gör') }}</a>
+            </div>
+            <div class="widget-body" style="background: #f8fafc; display: flex; flex-direction: column;">
+                @php
+                    $lockedList = $authorizedLockedDocuments ?? $myLockedDocuments ?? collect();
+                @endphp
+                @if ($lockedList->isEmpty())
+                    <div class="empty-state">
+                        <i data-lucide="unlock"
+                            style="width: 48px; height: 48px; margin: 0 auto 10px; opacity: 0.3;"></i>
+                        <p>{{ __('Yetki kapsamınızda şu an revizyon için kilitlenmiş belge bulunmuyor.') }}</p>
+                    </div>
+                @else
+                    <ul class="action-list">
+                        @foreach ($lockedList as $doc)
+                            @php
+                                $isMine = (int) $doc->locked_by === (int) auth()->id();
+                            @endphp
+                            <a href="{{ route('documents.show', $doc->id) }}" class="action-item locked-item"
+                                style="border-left: 4px solid {{ $isMine ? '#0284c7' : '#d97706' }};">
+                                <div class="action-icon" style="background: {{ $isMine ? '#e0f2fe' : '#fef3c7' }}; color: {{ $isMine ? '#0284c7' : '#b45309' }};">
+                                    <i data-lucide="lock" style="width: 18px;"></i>
+                                </div>
+                                <div class="action-content">
+                                    <strong>{{ $doc->document_number }} — {{ $doc->title }}</strong>
+                                    <span class="text-muted">
+                                        v{{ $doc->currentVersion?->version_number ?? '1.0' }} •
+                                        <strong>{{ $isMine ? __('Sizin Üzerinizde') : ($doc->lockedBy?->name ?? __('Bilinmiyor')) }}</strong>
+                                        @if ($doc->locked_at)
+                                            ({{ $doc->locked_at->diffForHumans() }})
+                                        @endif
+                                    </span>
+                                </div>
+                                <div class="action-arrow" style="color: #0ea5e9; font-size: 0.85rem;">
+                                    <i data-lucide="chevron-right" style="width: 16px;"></i>
+                                </div>
+                            </a>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+        </div>
+
+        {{-- 4. HESAP ÖZETİ VE DEPARTMAN BAZLI BELGE DAĞILIMI --}}
         <div class="widget-card">
             <div class="widget-header">
                 <h3>
                     <i data-lucide="pie-chart" style="width: 20px; margin-right: 8px; color: var(--accent-color);"></i>
-                    {{ __('Hesap Özeti') }}
+                    {{ __('Kurumsal Belge & Departman Özeti') }}
                 </h3>
             </div>
-            <div class="widget-body stats-grid">
-                <div class="stat-box"
-                    style="background: #f0fdfa; border-color: #ccfbf1; position: relative; overflow: hidden;">
-                    <i data-lucide="folder-check"
-                        style="position: absolute; right: -15px; bottom: -15px; width: 80px; height: 80px; color: #14b8a6; opacity: 0.1;"></i>
-                    <div class="stat-value" style="color: #0f766e; z-index: 1;">{{ $totalAccessible }}</div>
-                    <div class="stat-label" style="color: #0d9488; z-index: 1;">{{ __('Erişilebilir Belge') }}</div>
+            <div class="widget-body" style="display: flex; flex-direction: column; gap: 18px;">
+                <div class="stats-grid">
+                    <div class="stat-box"
+                        style="background: #f0fdfa; border-color: #ccfbf1; position: relative; overflow: hidden; padding: 16px;">
+                        <div class="stat-value" style="color: #0f766e; font-size: 2rem;">{{ $totalAccessible }}</div>
+                        <div class="stat-label" style="color: #0d9488; font-size: 0.75rem;">{{ __('Erişilebilir Belge') }}</div>
+                    </div>
+                    <div class="stat-box"
+                        style="background: #fef2f2; border-color: #fee2e2; position: relative; overflow: hidden; padding: 16px;">
+                        <div class="stat-value" style="color: #b91c1c; font-size: 2rem;">{{ $totalArchived }}</div>
+                        <div class="stat-label" style="color: #ef4444; font-size: 0.75rem;">{{ __('Sistem Arşivi') }}</div>
+                    </div>
+                    <div class="stat-box"
+                        style="grid-column: span 2; background: #fffbeb; border-color: #fef3c7; position: relative; overflow: hidden; flex-direction: row; justify-content: flex-start; align-items: center; gap: 16px; padding: 14px 20px;">
+                        <div class="stat-value" style="color: #b45309; margin: 0; font-size: 1.8rem;">{{ $myDrafts }}</div>
+                        <div class="stat-label" style="color: #d97706; text-align: left; font-size: 0.78rem;">
+                            {{ __('Taslak ve Reddedilmiş Belgelerim') }}
+                        </div>
+                    </div>
                 </div>
-                <div class="stat-box"
-                    style="background: #fef2f2; border-color: #fee2e2; position: relative; overflow: hidden;">
-                    <i data-lucide="archive"
-                        style="position: absolute; right: -15px; bottom: -15px; width: 80px; height: 80px; color: #ef4444; opacity: 0.1;"></i>
-                    <div class="stat-value" style="color: #b91c1c; z-index: 1;">{{ $totalArchived }}</div>
-                    <div class="stat-label" style="color: #ef4444; z-index: 1;">{{ __('Sistem Arşivi') }}</div>
-                </div>
-                <div class="stat-box"
-                    style="grid-column: span 2; background: #fffbeb; border-color: #fef3c7; position: relative; overflow: hidden; flex-direction: row; justify-content: flex-start; align-items: center; gap: 20px;">
-                    <i data-lucide="file-edit"
-                        style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 60px; height: 60px; color: #f59e0b; opacity: 0.1;"></i>
-                    <div class="stat-value" style="color: #b45309; z-index: 1; margin: 0;">{{ $myDrafts }}</div>
-                    <div class="stat-label" style="color: #d97706; z-index: 1; text-align: left;">
-                        {{ __('Taslak ve Reddedilmiş Belgelerim') }}</div>
-                </div>
+
+                {{-- Departman Bazlı Belge Dağılımı --}}
+                @if (isset($departmentDistribution) && $departmentDistribution->isNotEmpty())
+                    <div style="border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                        <div style="font-size: 0.78rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px;">
+                            {{ __('Departman Bazlı Belge Dağılımı') }}
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 8px; max-height: 190px; overflow-y: auto;">
+                            @foreach ($departmentDistribution->take(6) as $dist)
+                                <a href="{{ $dist->department_id ? route('documents.index', ['department_id' => $dist->department_id]) : route('documents.index') }}"
+                                    style="text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #f1f5f9;">
+                                    <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 600;">
+                                        <span style="color: #1e293b;">{{ $dist->name }}</span>
+                                        <span style="color: var(--primary-color);">{{ $dist->count }} {{ __('Belge') }} (%{{ $dist->percentage }})</span>
+                                    </div>
+                                    <div style="width: 100%; height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden;">
+                                        <div style="width: {{ min(100, max(4, $dist->percentage)) }}%; height: 100%; background: var(--primary-color); border-radius: 999px;"></div>
+                                    </div>
+                                </a>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             </div>
         </div>
 
-        <div class="card glass-card mt-30" style="border-top: 4px solid var(--warning-color);">
+        {{-- 5. FAVORİ BELGELERİM --}}
+        <div class="card glass-card mt-10" style="border-top: 4px solid var(--warning-color); grid-column: 1 / -1;">
             <div class="card-header flex-between"
                 style="padding: 20px; border-bottom: 1px solid rgba(255,255,255,0.2); flex-wrap: wrap; gap: 15px;">
 
@@ -275,37 +340,46 @@
             </div>
         </div>
 
+        {{-- 6. SON YAYINLANAN / REVİZE EDİLEN BELGELER --}}
         <div class="widget-card" style="grid-column: 1 / -1;">
             <div class="widget-header flex-between">
                 <h3>
-                    <i data-lucide="activity" style="width: 20px; margin-right: 8px; color: var(--text-muted);"></i>
-                    {{ __('Son Yüklediğim Belgeler') }}
+                    <i data-lucide="activity" style="width: 20px; margin-right: 8px; color: var(--primary-color);"></i>
+                    {{ __('Son Yayınlanan ve Revize Edilen Belgeler') }}
                 </h3>
                 <a href="{{ route('documents.index') }}" class="btn btn-sm btn-outline-secondary"
                     style="background: #fff;">{{ __('Tümünü Gör') }}</a>
             </div>
             <div class="widget-body" style="background: #f8fafc;">
-                @if ($myRecentUploads->count() == 0)
+                @php
+                    $recentDocsList = $recentPublishedOrRevised ?? $myRecentUploads ?? collect();
+                @endphp
+                @if ($recentDocsList->isEmpty())
                     <div class="empty-state">
                         <i data-lucide="file-x" style="width: 48px; height: 48px; margin: 0 auto 10px; opacity: 0.3;"></i>
-                        <p>{{ __('Henüz sisteme yüklediğiniz bir belge bulunmuyor.') }}</p>
+                        <p>{{ __('Henüz görüntülenecek bir belge bulunmuyor.') }}</p>
                     </div>
                 @else
                     <ul class="action-list"
-                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px; flex-direction: row;">
-                        @foreach ($myRecentUploads as $doc)
+                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 15px; flex-direction: row;">
+                        @foreach ($recentDocsList as $doc)
                             <a href="{{ route('documents.show', $doc->id) }}" class="action-item"
                                 style="border-left: 4px solid var(--accent-color);">
                                 <div class="action-icon" style="background: #eef2ff; color: #4f46e5;">
                                     <i data-lucide="file-text" style="width: 18px;"></i>
                                 </div>
                                 <div class="action-content">
-                                    <strong>{{ $doc->document_number }} - {{ $doc->title }}</strong>
-                                    <div style="display: flex; gap: 8px; margin-top: 4px;">
-                                        <span class="badge badge-secondary"
-                                            style="font-size: 0.65rem; padding: 2px 6px;">{{ mb_strtoupper($doc->status_text) }}</span>
-                                        <span class="text-muted"
-                                            style="font-size: 0.75rem;">{{ $doc->created_at->diffForHumans() }}</span>
+                                    <strong>{{ $doc->document_number }} — {{ $doc->title }}</strong>
+                                    <div style="display: flex; align-items: center; gap: 8px; margin-top: 5px; flex-wrap: wrap;">
+                                        <span class="badge badge-secondary" style="font-size: 0.68rem; padding: 2px 6px;">
+                                            v{{ $doc->currentVersion?->version_number ?? '1.0' }}
+                                        </span>
+                                        <span class="badge {{ $doc->status_color }}" style="font-size: 0.65rem; padding: 2px 6px;">
+                                            {{ mb_strtoupper($doc->status_text) }}
+                                        </span>
+                                        <span class="text-muted" style="font-size: 0.75rem;">
+                                            {{ $doc->updated_at?->diffForHumans() ?? $doc->created_at->diffForHumans() }}
+                                        </span>
                                     </div>
                                 </div>
                             </a>
@@ -330,7 +404,6 @@
                 const docId = this.getAttribute('data-id');
                 const icon = this.querySelector('.fav-icon');
 
-                // Optimistic UI Update (Kullanıcıya anında tepki ver)
                 const isCurrentlyFav = icon.style.fill !== 'none';
                 icon.style.fill = isCurrentlyFav ? 'none' : 'var(--warning-color)';
                 this.style.transform = "scale(1.2)";
@@ -351,22 +424,19 @@
 
                     if (!response.ok) throw new Error(data.message || 'Hata oluştu');
 
-                    // Backend sonucuyla UI'ı senkronize et
                     icon.style.fill = data.is_favorited ? 'var(--warning-color)' : 'none';
 
-                    // Dashboarddaysa ve favoriden çıkarıldıysa satırı gizle (UX detayı)
-                    if (!data.is_favorited && window.location.pathname.includes(
-                            'dashboard')) {
+                    if (!data.is_favorited && window.location.pathname.includes('dashboard')) {
                         this.closest('li').style.display = 'none';
                     }
 
                 } catch (error) {
-                    // Hata olursa UI'ı eski haline al
                     icon.style.fill = isCurrentlyFav ? 'var(--warning-color)' : 'none';
                     alert('İşlem başarısız: ' + error.message);
                 }
             });
         });
+
         // --- FAVORİLER CANLI ARAMA (LIVE SEARCH) ---
         const favSearchInput = document.getElementById('liveFavSearchInput');
         const favListContainer = document.getElementById('favorites-list-container');
@@ -380,7 +450,6 @@
                 if (favSpinner) favSpinner.style.display = 'block';
                 favListContainer.style.opacity = '0.5';
 
-                // Kullanıcı yazmayı bıraktıktan 400ms sonra arama yapar (Sunucuyu yormaz)
                 favDebounceTimer = setTimeout(() => {
                     const query = this.value;
                     const url = new URL(window.location.href);
@@ -392,7 +461,7 @@
 
                     fetch(url, {
                             headers: {
-                                'X-Requested-With': 'XMLHttpRequest', // Controller'a AJAX olduğunu söyler
+                                'X-Requested-With': 'XMLHttpRequest',
                                 'Accept': 'text/html'
                             }
                         })
@@ -402,7 +471,7 @@
                         })
                         .then(html => {
                             favListContainer.innerHTML = html;
-                            lucide.createIcons(); // Gelen yeni HTML'deki ikonları canlandır
+                            lucide.createIcons();
                         })
                         .finally(() => {
                             if (favSpinner) favSpinner.style.display = 'none';
@@ -410,10 +479,6 @@
                         });
                 }, 400);
             });
-
-            // --- FAVORİDEN ÇIKARMA (EVENT DELEGATION) ---
-            // Tablo AJAX ile yenilense bile yıldız butonlarının çalışmasını sağlar
-            const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
 
             favListContainer.addEventListener('click', async function(e) {
                 const btn = e.target.closest('.toggle-fav-btn');
@@ -423,7 +488,6 @@
                 const docId = btn.getAttribute('data-id');
                 const icon = btn.querySelector('.fav-icon');
 
-                // Görseli anında güncelle (Optimistic UI)
                 icon.style.fill = 'none';
                 btn.style.transform = "scale(1.2)";
                 setTimeout(() => btn.style.transform = "scale(1)", 200);
@@ -441,7 +505,6 @@
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.message);
 
-                    // Dashboard'da favoriden çıkarılan öğeyi DOM'dan silerek gizle
                     if (!data.is_favorited) {
                         btn.closest('li').style.display = 'none';
                     }
@@ -457,7 +520,6 @@
 
 @push('styles')
     <style>
-        /* CSS GRID MİMARİSİ */
         .dashboard-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -485,7 +547,7 @@
 
         .widget-header h3 {
             margin: 0;
-            font-size: 1.1rem;
+            font-size: 1.05rem;
             color: var(--text-color);
             display: flex;
             align-items: center;
@@ -509,7 +571,7 @@
         .action-item {
             display: flex;
             align-items: center;
-            padding: 16px;
+            padding: 14px 16px;
             background: #fff;
             border: 1px solid var(--border-color);
             border-radius: 10px;
@@ -537,13 +599,13 @@
         }
 
         .action-icon {
-            width: 42px;
-            height: 42px;
+            width: 40px;
+            height: 40px;
             border-radius: 10px;
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-right: 15px;
+            margin-right: 14px;
             flex-shrink: 0;
         }
 
@@ -555,7 +617,7 @@
         }
 
         .action-content strong {
-            font-size: 0.95rem;
+            font-size: 0.92rem;
             color: var(--text-color);
             white-space: nowrap;
             overflow: hidden;
@@ -563,9 +625,9 @@
         }
 
         .action-content span {
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             color: var(--text-muted);
-            margin-top: 4px;
+            margin-top: 3px;
         }
 
         .action-arrow {
@@ -582,13 +644,13 @@
         .stats-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 15px;
+            gap: 12px;
         }
 
         .stat-box {
             border: 1px solid var(--border-color);
             border-radius: 12px;
-            padding: 24px;
+            padding: 20px;
             text-align: center;
             display: flex;
             flex-direction: column;
@@ -602,15 +664,15 @@
         }
 
         .stat-value {
-            font-size: 2.5rem;
+            font-size: 2.2rem;
             font-weight: 800;
             line-height: 1;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
             letter-spacing: -1px;
         }
 
         .stat-label {
-            font-size: 0.85rem;
+            font-size: 0.8rem;
             text-transform: uppercase;
             letter-spacing: 0.5px;
             font-weight: 700;
@@ -619,7 +681,7 @@
         .empty-state {
             text-align: center;
             color: var(--text-muted);
-            padding: 40px 20px;
+            padding: 36px 20px;
         }
 
         .pulse-badge {

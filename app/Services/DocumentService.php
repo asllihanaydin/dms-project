@@ -30,9 +30,6 @@ class DocumentService
     {
         return DB::transaction(function () use ($data, $file) {
 
-            // YENİ PARÇA: Formdan gelen ID'ye göre Doküman Tipini bul ve Kategorisini al
-            $documentType = \App\Models\DocumentType::find($data['document_type_id']);
-            $categoryName = $documentType ? $documentType->category : 'Genel';
             $expireAt = !empty($data['is_indefinite']) ? null : ($data['expire_at'] ?? null);
             
             // 1. Ana Dokümanı Oluştur (Değişmeyen üst veri - Metadata)
@@ -42,11 +39,13 @@ class DocumentService
                 'title' => $data['title'],
                 'document_number' => $data['document_number'],
                 'document_type_id' => $data['document_type_id'],
-                'category' => $categoryName, // İŞTE EKSİK OLAN SİHİRLİ DOKUNUŞ BURASI!
                 'related_department_id' => $data['related_department_id'] ?? null,
                 'metadata' => $data['metadata'] ?? null,
                 'privacy_level' => $data['privacy_level'],
                 'expire_at' => $expireAt,
+                'review_at' => !empty($data['review_at']) ? $data['review_at'] : null,
+                'review_period_months' => !empty($data['review_period_months']) ? (int) $data['review_period_months'] : null,
+                'validity_description' => $data['validity_description'] ?? null,
                 'is_locked' => false,
                 'status' => 'draft', // YENİ: Başlangıç statüsü
             ]);
@@ -152,7 +151,8 @@ class DocumentService
 
             $document->updateQuietly([
                 'is_locked' => true,
-                'locked_by' => $userId
+                'locked_by' => $userId,
+                'locked_at' => now(),
             ]);
 
             AuditLog::create([
@@ -160,6 +160,7 @@ class DocumentService
                 'event' => 'locked_for_revision',
                 'auditable_type' => Document::class,
                 'auditable_id' => $document->id,
+                'new_values' => ['locked_at' => now()->format('d.m.Y H:i')],
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,
             ]);
@@ -179,21 +180,42 @@ class DocumentService
     }
 
     /**
+     * Major / Minor Semantik Versiyon Hesaplayıcı (ISO 9001 Standartlarında)
+     * - minor: 1.0 -> 1.1, 1.2 -> 1.3, 2 -> 2.1
+     * - major: 1.0 -> 2.0, 1.2 -> 2.0, 2 -> 3.0
+     */
+    public function calculateNextVersion(?string $currentVersion, string $revisionType = 'minor'): string
+    {
+        $clean = trim((string) $currentVersion);
+        if ($clean === '' || $clean === '0') {
+            return '1.0';
+        }
+
+        // Başta 'v' veya 'V' varsa temizle
+        $clean = ltrim($clean, 'vV');
+        $parts = explode('.', $clean);
+        $major = max(1, (int) ($parts[0] ?? 1));
+        $minor = isset($parts[1]) ? max(0, (int) $parts[1]) : 0;
+
+        if (strtolower($revisionType) === 'major') {
+            return ($major + 1) . '.0';
+        }
+
+        return $major . '.' . ($minor + 1);
+    }
+
+    /**
      * 2. CHECK-IN: Belgeye yeni versiyon ekler, kilidi kaldırır ve ONAY AKIŞINI BAŞTAN BAŞLATIR.
      */
-    public function checkinDocument(Document $document, UploadedFile $file, ?string $reason, int $userId): void
+    public function checkinDocument(Document $document, UploadedFile $file, ?string $reason, int $userId, string $revisionType = 'minor'): void
     {
         // Bildirim atılacak onaycıları transaction dışında toplamak için boş bir dizi oluşturuyoruz
         $firstStepUsersToNotify = [];
 
-        DB::transaction(function () use ($document, $file, $reason, $userId, &$firstStepUsersToNotify) {
-            // YENİ GÜVENLİ KOD:
-            // Metinsel sütunlarda max() hatasına düşmemek için fiziksel olarak en son eklenen (en büyük ID'li) versiyonu buluyoruz.
+        DB::transaction(function () use ($document, $file, $reason, $userId, $revisionType, &$firstStepUsersToNotify) {
+            // Fiziksel olarak en son eklenen (en büyük ID'li) versiyonu buluyoruz.
             $lastVersion = $document->versions()->withTrashed()->latest('id')->first();
-
-            // version_number "1.0" bile olsa, (int) cast işlemi onu temiz bir şekilde 1'e çevirir.
-            $currentMaxVersion = $lastVersion ? (int) $lastVersion->version_number : 0;
-            $newVersionNumber = $currentMaxVersion + 1;
+            $newVersionNumber = $this->calculateNextVersion($lastVersion?->version_number ?? '1.0', $revisionType);
 
             // Belgenin halihazırda bir onay akışı (workflow) var mı?
             $hasApprovals = $document->approvals()->exists();
@@ -206,7 +228,7 @@ class DocumentService
             $fileName = Str::uuid() . '.' . $file->extension();
             $filePath = $file->storeAs('secure_documents', $fileName, 'local');
 
-            $document->versions()->create([
+            $newVersion = $document->versions()->create([
                 'version_number' => $newVersionNumber,
                 'original_file_name' => $file->getClientOriginalName(),
                 'file_path' => $filePath,
@@ -220,10 +242,10 @@ class DocumentService
             // --- KİLİT VE AKIŞ GÜNCELLEMESİ ---
             if (!$hasApprovals) {
                 // Onay akışı yoksa direkt yayınla ve kilidi aç
-                $document->updateQuietly(['is_locked' => false, 'locked_by' => null, 'status' => 'published']);
+                $document->updateQuietly(['is_locked' => false, 'locked_by' => null, 'locked_at' => null, 'status' => 'published']);
             } else {
                 // ONAY AKIŞI VARSA: Akışı baştan başlat, kilidi aç, statüyü bekliyor yap!
-                $document->updateQuietly(['is_locked' => false, 'locked_by' => null, 'status' => 'pending_approval']);
+                $document->updateQuietly(['is_locked' => false, 'locked_by' => null, 'locked_at' => null, 'status' => 'pending_approval']);
 
                 // Eski onayları ve redleri sıfırla ki tekrar onaycıların önüne düşsün
                 $document->approvals()->update(['status' => 'pending']);
@@ -232,6 +254,25 @@ class DocumentService
                 $minStep = $document->approvals()->min('step_order');
                 $firstStepUserIds = $document->approvals()->where('step_order', $minStep)->pluck('user_id');
                 $firstStepUsersToNotify = User::whereIn('id', $firstStepUserIds)->get();
+            }
+
+            AuditLog::create([
+                'user_id' => $userId,
+                'event' => 'attachment_version_added',
+                'auditable_type' => Document::class,
+                'auditable_id' => $document->id,
+                'old_values' => ['version' => $lastVersion?->version_number ?? '1.0'],
+                'new_values' => [
+                    'version' => (string) $newVersionNumber,
+                    'revision_reason' => $reason,
+                    'status' => $hasApprovals ? 'pending_approval' : 'published',
+                ],
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+            ]);
+
+            if (!$hasApprovals) {
+                \App\Jobs\ProcessDocumentForRAGJob::dispatch($newVersion)->afterCommit();
             }
         });
 
@@ -257,20 +298,23 @@ class DocumentService
     }
 
     /**
-     * 3. FORCE UNLOCK: Yöneticiler için hayat kurtaran zorla kilit açma metodu.
+     * 3. FORCE UNLOCK: Yöneticiler için zorunlu gerekçeli ve bildirimli zorla kilit açma metodu.
      */
-    public function forceUnlock(Document $document, int $userId, string $ip, string $userAgent): void
+    public function forceUnlock(Document $document, int $userId, string $ip, string $userAgent, ?string $reason = null): void
     {
         if (!$document->is_locked) {
             throw new Exception("Belge zaten kilitli değil.");
         }
 
-        DB::transaction(function () use ($document, $userId, $ip, $userAgent) {
-            $oldLocker = $document->lockedBy ? $document->lockedBy->name : 'Bilinmeyen';
+        $oldLockerUser = $document->lockedBy;
+
+        DB::transaction(function () use ($document, $userId, $ip, $userAgent, $reason, $oldLockerUser) {
+            $oldLockerName = $oldLockerUser ? $oldLockerUser->name : 'Bilinmeyen';
 
             $document->updateQuietly([
                 'is_locked' => false,
-                'locked_by' => null
+                'locked_by' => null,
+                'locked_at' => null,
             ]);
 
             AuditLog::create([
@@ -278,11 +322,19 @@ class DocumentService
                 'event' => 'force_unlocked_by_admin',
                 'auditable_type' => Document::class,
                 'auditable_id' => $document->id,
-                'old_values' => ['locked_by' => $oldLocker],
+                'old_values' => ['locked_by' => $oldLockerName],
+                'new_values' => array_filter(['reason' => $reason]),
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,
             ]);
         });
+
+        // Kilidi kırılan kullanıcıya (işlemi yapan kendisi değilse) bildirim gönder
+        if ($oldLockerUser && (int) $oldLockerUser->id !== (int) $userId) {
+            $actor = User::find($userId);
+            $actorName = $actor ? $actor->name : 'Sistem Yöneticisi';
+            $oldLockerUser->notify(new DocumentRevisionAlert($document, 'force_unlocked', $actorName, $reason));
+        }
     }
     /**
      * UI için Bildirim Gidebilecek Üst Yöneticileri Departmana Göre Gruplayarak Getirir.
@@ -431,34 +483,18 @@ class DocumentService
                     $document = $this->storeDocument($singleData, $file);
                 }
 
-                // --- DİNAMİK ISO ANTET BASMA ENTEGRASYONU ---
-                // Eğer üretilen belge form tabanlıysa veya yüklenen dosya ham bir PDF ise resmi KÖKSAN Antetini basıyoruz
-                $currentVersion = $document->currentVersion;
-                if ($currentVersion && $currentVersion->mime_type === 'application/pdf') {
-                    try {
-                        // Mevcut kararlı stasmpPdf servisini tetikle
-                        $stampedPdfContent = app(\App\Services\DocumentStamperService::class)->stampPdf($document);
-
-                        // Orijinal dosyanın üzerine antetli halini ez
-                        Storage::disk('local')->put($currentVersion->file_path, $stampedPdfContent);
-
-                        // Dosya boyutunu yeniden hesapla ve veritabanını güncelle
-                        $currentVersion->updateQuietly([
-                            'file_size' => strlen($stampedPdfContent)
-                        ]);
-                    } catch (Exception $stamperException) {
-                        // Kritik kurumsal sistemlerde antet basılamadı diye transaction patlatılmamalı, loglanmalı
-                        \Illuminate\Support\Facades\Log::error('KÖKSAN ISO Antet Basım Hatası: ' . $stamperException->getMessage(), [
-                            'document_id' => $document->id
-                        ]);
-                    }
-                }
+                // Single Source of Truth: Diskte daima ham, antetsiz orijinal dosya saklanır.
+                // ISO antet (DocumentStamperService) ve DLP filigranı (SecurityWatermarkService)
+                // yalnızca indirme ve önizleme anında (on-the-fly) uygulanır.
 
                 // İş Akışı (Workflow) Yönetimi Tetiği
                 if (count($approvers) > 0) {
                     app(\App\Services\DocumentApprovalService::class)->startWorkflow($document, $approvers, $user->id, $ip ?? '0.0.0.0', $userAgent ?? 'Unknown');
                 } else {
                     $document->updateQuietly(['status' => 'published']);
+                    if ($document->currentVersion) {
+                        \App\Jobs\ProcessDocumentForRAGJob::dispatch($document->currentVersion)->afterCommit();
+                    }
                 }
                 // --- KÖKSAN SECURE GUEST TOKEN MOTORU (DİNAMİK TARİHLİ) ---
                 // if (!empty($globalData['external_emails'])) {
@@ -560,11 +596,16 @@ class DocumentService
             // 1. Zeki Numara Motoru: Yeni klasörün sıradaki numarasını al
             $newDocumentNumber = app(\App\Services\DocumentNumberService::class)->generateNextNumber($targetFolder->id);
 
-            // 2. Belgeyi Güncelle (Kalıtım Kuralı: Yeni klasörün departmanını belgenin verisine senkronize et)
+            // 2. Belgeyi Güncelle (Kalıtım Kuralı: Yeni klasörün pivot departmanını belgenin verisine senkronize et)
+            $targetFolder->loadMissing('departments');
+            $targetDepartmentId = $targetFolder->departments->isNotEmpty()
+                ? $targetFolder->departments->first()->id
+                : null;
+
             $document->updateQuietly([
                 'folder_id' => $targetFolder->id,
                 'document_number' => $newDocumentNumber,
-                'related_department_id' => $targetFolder->department_id ?? $document->related_department_id
+                'related_department_id' => $targetDepartmentId
             ]);
 
             // 3. İzlenebilirlik (Audit Log)
@@ -580,7 +621,7 @@ class DocumentService
                 'new_values' => [
                     'folder_id' => $targetFolder->id,
                     'document_number' => $newDocumentNumber,
-                    'department_id' => $targetFolder->department_id
+                    'department_id' => $targetDepartmentId
                 ],
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,
@@ -724,9 +765,12 @@ class DocumentService
                 'user_agent' => $userAgent,
             ]);
 
-            // Eğer dosya değiştiyse ve güncellenen versiyon aktif versiyonsa OCR motorunu tekrar tetikle
+            // Eğer dosya değiştiyse ve güncellenen versiyon aktif versiyonsa OCR ve RAG motorunu tekrar tetikle
             if ($file && $version->is_current) {
                 ProcessDocumentOcr::dispatch($document)->afterCommit();
+                if (in_array($document->status, ['published', 'approved'])) {
+                    \App\Jobs\ProcessDocumentForRAGJob::dispatch($version)->afterCommit();
+                }
             }
         });
     }
@@ -782,5 +826,397 @@ class DocumentService
                 'user_agent' => $userAgent,
             ]);
         });
+    }
+
+    /**
+     * iLovePDF Tarzı Asenkron Toplu Yükleme & Akıllı Revizyon Orkestratörü
+     * Her bir dosyayı kendi izole XHR isteğinde atomik olarak işler (Yeni Belge veya Mevcut Belgeye Revizyon).
+     */
+    public function uploadSingleItemInBatch(array $data, UploadedFile $file, User $user, string $ip, string $userAgent): array
+    {
+        $mode = $data['mode'] ?? 'new';
+        $approvers = $data['approvers'] ?? [];
+        $notifiedUserIds = $data['notified_user_ids'] ?? [];
+
+        // Departman zorunlu onay politikası kontrolü
+        if ($user->department && $user->department->requires_approval_on_upload) {
+            $deptAdmin = User::role('Admin')->where('department_id', $user->department_id)->first()
+                ?? User::role('Super Admin')->first();
+            if ($deptAdmin) {
+                $alreadyInList = collect($approvers)->contains(fn($a) => (int) ($a['user_id'] ?? 0) === (int) $deptAdmin->id);
+                if (!$alreadyInList) {
+                    foreach ($approvers as &$app) {
+                        $app['step_order'] = ((int) ($app['step_order'] ?? 1)) + 1;
+                    }
+                    array_unshift($approvers, ['user_id' => $deptAdmin->id, 'step_order' => 1]);
+                }
+            }
+        }
+
+        // Etiketleri (sayısal ID veya yeni metin) çözümle
+        $tagIds = [];
+        if (!empty($data['tags']) && is_array($data['tags'])) {
+            foreach ($data['tags'] as $tag) {
+                if (is_numeric($tag)) {
+                    $tagIds[] = (int) $tag;
+                } elseif (is_string($tag) && trim($tag) !== '') {
+                    $newTag = \App\Models\Tag::firstOrCreate(['name' => trim($tag)]);
+                    $tagIds[] = $newTag->id;
+                }
+            }
+        }
+
+        if ($mode === 'revision') {
+            $targetDocId = (int) ($data['target_document_id'] ?? 0);
+            /** @var Document $document */
+            $document = Document::with(['currentVersion', 'lockedBy', 'approvals'])->findOrFail($targetDocId);
+
+            // 1. Yetki Kalkanı
+            if (!$user->can('view', $document) || !$user->can('checkout', $document)) {
+                throw new Exception('Bu belgeye yeni revizyon yükleme yetkiniz bulunmamaktadır.');
+            }
+
+            // 2. Çakışma Kalkanı (Başkası tarafından kilitli / Onay sürecinde / Arşivde)
+            if ($document->is_locked && (int) $document->locked_by !== (int) $user->id) {
+                $lockerName = $document->lockedBy?->name ?? 'Başka bir kullanıcı';
+                throw new Exception("Bu belge şu anda {$lockerName} tarafından kilitli olduğu için revizyon yüklenemez.");
+            }
+            if (in_array($document->status, ['pending_approval', 'pending'], true)) {
+                throw new Exception('Bu belge şu anda onay sürecinde olduğu için yeni revizyon yüklenemez.');
+            }
+            if (in_array($document->status, ['archived', 'obsolete', 'destroyed'], true)) {
+                throw new Exception('Arşivlenmiş (salt-okunur) belgelere yeni revizyon yüklenemez.');
+            }
+
+            $revisionType = in_array(($data['revision_type'] ?? 'minor'), ['minor', 'major'], true)
+                ? $data['revision_type']
+                : 'minor';
+            $revisionReason = $data['revision_reason'] ?? null;
+
+            $firstStepUsersToNotify = collect();
+            $oldVersionStr = '1.0';
+            $newVersionNumber = '1.1';
+
+            DB::transaction(function () use (
+                $document,
+                $file,
+                $user,
+                $ip,
+                $userAgent,
+                $revisionType,
+                $revisionReason,
+                $approvers,
+                $tagIds,
+                $data,
+                &$firstStepUsersToNotify,
+                &$oldVersionStr,
+                &$newVersionNumber
+            ) {
+                $lastVersion = $document->versions()->withTrashed()->latest('id')->first();
+                $oldVersionStr = (string) ($lastVersion?->version_number ?? '1.0');
+                $newVersionNumber = $this->calculateNextVersion($oldVersionStr, $revisionType);
+
+                $hasExistingApprovals = $document->approvals()->exists();
+                $hasNewApprovers = !empty($approvers);
+                $requiresApproval = $hasNewApprovers || $hasExistingApprovals;
+
+                if (!$requiresApproval) {
+                    $document->versions()->update(['is_current' => false]);
+                }
+
+                $fileName = Str::uuid() . '.' . $file->extension();
+                $directory = 'secure_documents/' . date('Y/m');
+                $filePath = $file->storeAs($directory, $fileName, 'local');
+
+                if (!$filePath) {
+                    throw new Exception('Revizyon dosyası diske yazılırken hata oluştu.');
+                }
+
+                $newVersion = $document->versions()->create([
+                    'version_number' => $newVersionNumber,
+                    'original_file_name' => $file->getClientOriginalName(),
+                    'file_path' => $filePath,
+                    'mime_type' => $file->getMimeType(),
+                    'file_size' => $file->getSize(),
+                    'created_by' => $user->id,
+                    'is_current' => !$requiresApproval,
+                    'revision_reason' => $revisionReason,
+                ]);
+
+                // Opsiyonel: Kart üzerinde başlık, geçerlilik tarihi veya etiket güncellendiyse uygula
+                $docUpdates = [
+                    'is_locked' => false,
+                    'locked_by' => null,
+                    'locked_at' => null,
+                    'status' => $requiresApproval ? 'pending_approval' : 'published',
+                ];
+                if (!empty($data['title']) && $data['title'] !== $document->title) {
+                    $docUpdates['title'] = $data['title'];
+                }
+                if (array_key_exists('expire_at', $data) || !empty($data['is_indefinite'])) {
+                    $docUpdates['expire_at'] = !empty($data['is_indefinite']) ? null : ($data['expire_at'] ?: $document->expire_at);
+                }
+                if (!empty($data['review_at'])) {
+                    $docUpdates['review_at'] = $data['review_at'];
+                }
+                if (!empty($data['validity_description'])) {
+                    $docUpdates['validity_description'] = $data['validity_description'];
+                }
+                if (!empty($data['metadata']) && is_array($data['metadata'])) {
+                    $docUpdates['metadata'] = array_merge((array) ($document->metadata ?? []), $data['metadata']);
+                }
+
+                $document->updateQuietly($docUpdates);
+
+                if (!empty($tagIds)) {
+                    $document->tags()->syncWithoutDetaching($tagIds);
+                }
+
+                if ($hasNewApprovers) {
+                    $document->approvals()->delete();
+                    foreach ($approvers as $approver) {
+                        $roleType = in_array(($approver['role_type'] ?? 'approver'), ['reviewer', 'approver'], true)
+                            ? $approver['role_type']
+                            : 'approver';
+                        \App\Models\DocumentApproval::create([
+                            'document_id' => $document->id,
+                            'user_id' => $approver['user_id'],
+                            'step_order' => $approver['step_order'],
+                            'role_type' => $roleType,
+                            'status' => 'pending',
+                        ]);
+                    }
+                } elseif ($hasExistingApprovals) {
+                    $document->approvals()->update(['status' => 'pending', 'action_date' => null]);
+                }
+
+                if ($requiresApproval) {
+                    $minStep = $document->approvals()->min('step_order');
+                    $firstStepUserIds = $document->approvals()->where('step_order', $minStep)->pluck('user_id');
+                    $firstStepUsersToNotify = User::whereIn('id', $firstStepUserIds)->get();
+                }
+
+                AuditLog::create([
+                    'user_id' => $user->id,
+                    'event' => 'attachment_version_added',
+                    'auditable_type' => Document::class,
+                    'auditable_id' => $document->id,
+                    'old_values' => ['version' => $oldVersionStr],
+                    'new_values' => [
+                        'version' => $newVersionNumber,
+                        'revision_type' => $revisionType,
+                        'revision_reason' => $revisionReason,
+                        'status' => $document->status,
+                    ],
+                    'ip_address' => $ip,
+                    'user_agent' => $userAgent,
+                ]);
+
+                ProcessDocumentOcr::dispatch($document)->afterCommit();
+                if (!$requiresApproval) {
+                    \App\Jobs\ProcessDocumentForRAGJob::dispatch($newVersion)->afterCommit();
+                }
+            });
+
+            $document->refresh();
+
+            // Bildirimleri Transaction sonrasında fırlat
+            $originalOwnerId = $document->versions()->orderBy('id', 'asc')->value('created_by');
+            if ($originalOwnerId && (int) $originalOwnerId !== (int) $user->id) {
+                $owner = User::find($originalOwnerId);
+                if ($owner) {
+                    $owner->notify(new DocumentRevisionAlert($document, 'checked_in', $user->name));
+                }
+            }
+
+            foreach ($firstStepUsersToNotify as $approverUser) {
+                $approverUser->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
+            }
+
+            if (!empty($notifiedUserIds)) {
+                $this->notifySuperiors($document, $notifiedUserIds, $user);
+            }
+
+            return [
+                'mode' => 'revision',
+                'document_id' => $document->id,
+                'document_number' => $document->document_number,
+                'title' => $document->title,
+                'old_version' => $oldVersionStr,
+                'version_number' => $newVersionNumber,
+                'status' => $document->status,
+                'status_text' => $document->status_text,
+                'url' => route('documents.show', $document->id),
+            ];
+        }
+
+        // === YENİ BELGE OLUŞTURMA MODU (mode === 'new') ===
+        $targetFolder = \App\Models\Folder::findOrFail($data['folder_id']);
+        if (
+            $user->id !== 1 &&
+            !$user->hasAnyRole(['Super Admin', 'Admin']) &&
+            !$user->can('uploadDocument', $targetFolder) &&
+            !$user->can('update', $targetFolder)
+        ) {
+            throw new Exception('Seçilen klasöre yeni belge yükleme yetkiniz bulunmamaktadır.');
+        }
+
+        /** @var Document|null $createdDoc */
+        $createdDoc = null;
+
+        DB::transaction(function () use ($data, $file, $user, $ip, $userAgent, $approvers, $tagIds, &$createdDoc) {
+            $singleData = $data;
+            $singleData['tags'] = $tagIds;
+            $singleData['document_number'] = app(DocumentNumberService::class)->generateNextNumber((int) $data['folder_id']);
+
+            $document = $this->storeDocument($singleData, $file);
+
+            if (!empty($data['revision_reason']) && $document->currentVersion) {
+                $document->currentVersion->updateQuietly([
+                    'revision_reason' => $data['revision_reason'],
+                ]);
+            }
+
+            if (count($approvers) > 0) {
+                app(DocumentApprovalService::class)->startWorkflow($document, $approvers, $user->id, $ip, $userAgent);
+            } else {
+                $document->updateQuietly(['status' => 'published']);
+                if ($document->currentVersion) {
+                    \App\Jobs\ProcessDocumentForRAGJob::dispatch($document->currentVersion)->afterCommit();
+                }
+            }
+
+            $createdDoc = $document;
+        });
+
+        $createdDoc->refresh();
+
+        if (!empty($notifiedUserIds)) {
+            $this->notifySuperiors($createdDoc, $notifiedUserIds, $user);
+        }
+
+        return [
+            'mode' => 'new',
+            'document_id' => $createdDoc->id,
+            'document_number' => $createdDoc->document_number,
+            'title' => $createdDoc->title,
+            'old_version' => null,
+            'version_number' => '1.0',
+            'status' => $createdDoc->status,
+            'status_text' => $createdDoc->status_text,
+            'url' => route('documents.show', $createdDoc->id),
+        ];
+    }
+
+    /**
+     * ISO 9001 Uyumlu Rollback (Promote-as-New-Version):
+     * Geçmiş hiçbir versiyon kaydını silmeden ve tarihçe sıralamasını bozmadan,
+     * seçilen geçmiş versiyonun fiziksel dosyasını kopyalar ve yeni aktif sürüm olarak yayınlar.
+     */
+    public function rollbackToVersion(
+        Document $document,
+        DocumentVersion $sourceVersion,
+        string $reason,
+        string $revisionType,
+        int $userId,
+        string $ip,
+        string $userAgent
+    ): DocumentVersion {
+        if ($sourceVersion->document_id !== $document->id) {
+            throw new Exception('Güvenlik İhlali: Seçilen versiyon bu belgeye ait değil.');
+        }
+
+        if ($document->is_locked) {
+            throw new Exception('Belge şu anda revizyon için kilitli olduğundan geri alma (rollback) yapılamaz.');
+        }
+
+        if (in_array($document->status, ['pending_approval', 'pending'], true)) {
+            throw new Exception('Onay sürecindeki bir belgede sürüm geri alma (rollback) işlemi yapılamaz.');
+        }
+
+        if (in_array($document->status, ['archived', 'obsolete', 'destroyed'], true)) {
+            throw new Exception('Arşivlenmiş (salt-okunur) bir belgede sürüm geri alma işlemi yapılamaz.');
+        }
+
+        if ($sourceVersion->is_current) {
+            throw new Exception('Seçilen versiyon zaten belgenin aktif sürümüdür.');
+        }
+
+        if (!Storage::disk('local')->exists($sourceVersion->file_path)) {
+            throw new Exception('Geri dönülecek versiyona ait fiziksel dosya diskte bulunamadı.');
+        }
+
+        $revType = in_array($revisionType, ['minor', 'major'], true) ? $revisionType : 'minor';
+        /** @var DocumentVersion|null $promotedVersion */
+        $promotedVersion = null;
+
+        DB::transaction(function () use (
+            $document,
+            $sourceVersion,
+            $reason,
+            $revType,
+            $userId,
+            $ip,
+            $userAgent,
+            &$promotedVersion
+        ) {
+            $currentActive = $document->currentVersion;
+            $lastVersion = $document->versions()->withTrashed()->latest('id')->first();
+            $baseVersionNumber = (string) ($lastVersion?->version_number ?? $currentActive?->version_number ?? '1.0');
+            $newVersionNumber = $this->calculateNextVersion($baseVersionNumber, $revType);
+
+            $extension = pathinfo($sourceVersion->file_path, PATHINFO_EXTENSION) ?: 'pdf';
+            $newFilePath = 'secure_documents/' . date('Y/m') . '/' . Str::uuid() . '.' . $extension;
+
+            if (!Storage::disk('local')->copy($sourceVersion->file_path, $newFilePath)) {
+                throw new Exception('Fiziksel dosya kopyalanırken sunucu hatası oluştu.');
+            }
+
+            $document->versions()->update(['is_current' => false]);
+
+            $formattedReason = sprintf(
+                "[v%s Sürümünden Geri Yüklendi] %s",
+                $sourceVersion->version_number,
+                trim($reason)
+            );
+
+            $promotedVersion = $document->versions()->create([
+                'version_number' => $newVersionNumber,
+                'original_file_name' => $sourceVersion->original_file_name,
+                'file_path' => $newFilePath,
+                'mime_type' => $sourceVersion->mime_type,
+                'file_size' => $sourceVersion->file_size,
+                'created_by' => $userId,
+                'is_current' => true,
+                'revision_reason' => $formattedReason,
+            ]);
+
+            if ($document->status !== 'published') {
+                $document->updateQuietly(['status' => 'published']);
+            }
+
+            AuditLog::create([
+                'user_id' => $userId,
+                'event' => 'version_rolled_back',
+                'auditable_type' => Document::class,
+                'auditable_id' => $document->id,
+                'old_values' => [
+                    'active_version' => $currentActive?->version_number ?? $baseVersionNumber,
+                ],
+                'new_values' => [
+                    'source_version' => $sourceVersion->version_number,
+                    'new_version' => $newVersionNumber,
+                    'revision_type' => $revType,
+                    'reason' => trim($reason),
+                ],
+                'ip_address' => $ip,
+                'user_agent' => $userAgent,
+            ]);
+
+            ProcessDocumentOcr::dispatch($document)->afterCommit();
+            \App\Jobs\ProcessDocumentForRAGJob::dispatch($promotedVersion)->afterCommit();
+        });
+
+        return $promotedVersion;
     }
 }

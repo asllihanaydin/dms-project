@@ -281,36 +281,70 @@ class DocumentPolicy
             return true;
         }
 
-        // 2. KİLİTLİ DURUMLAR: Onaylı, Reddedilmiş veya Yayınlanmış belgeleri SAHİBİ DAHİL kimse silemez!
+        // 2. GLOBAL YETKİ ZIRHI: Global Sistem Ayarlarından "Belge Silme (document.delete)"
+        // veya "Tüm Belgeleri Yönetme (document.manage_all)" yetkisi verilen roller silebilir.
+        foreach (['document.delete', 'document.manage_all'] as $perm) {
+            try {
+                if ($user->hasPermissionTo($perm)) {
+                    return true;
+                }
+            } catch (PermissionDoesNotExist $e) {
+            }
+        }
+
+        // 3. 3D MATRİS: Doküman Şablonları matrisinde bu kategoride "Sil (can_delete)" yetkisi verilen roller silebilir.
+        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_delete')) {
+            return true;
+        }
+
+        // 4. KİLİTLİ DURUMLAR (Standart Kullanıcı / Belge Sahibi İçin):
+        // Özel silme yetkisi olmayan standart belge sahipleri; onaylı, yayınlanmış, reddedilmiş veya arşivlenmiş belgeleri silemez.
         if (in_array($document->status, ['approved', 'published', 'rejected', 'archived'])) {
             return false;
         }
 
-        // 3. SAHİPLİK HAKKI: Eğer belge henüz 'taslak' veya 'onay bekliyor' aşamasındaysa, sahibi silebilir.
+        // 5. SAHİPLİK HAKKI: Eğer belge henüz 'taslak' veya 'onay bekliyor' aşamasındaysa, sahibi silebilir.
         $isOwner = $document->currentVersion && $document->currentVersion->created_by === $user->id;
         if ($isOwner && in_array($document->status, ['draft', 'pending_approval', 'pending'])) {
             return true;
         }
 
-        // 4. 3D MATRİS: Bu kategoride "İmha (can_delete)" yetkisi var mı?
-        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_delete')) {
-            return true;
-        }
-
-        // 5. KLASİK YETKİ ZIRHI
-        try {
-            return $user->hasPermissionTo('document.delete');
-        } catch (PermissionDoesNotExist $e) {
-            return false;
-        }
+        return false;
     }
 
     public function restore(User $user, Document $document): bool
     {
+        if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
+        }
+
+        foreach (['document.restore', 'document.manage_all'] as $perm) {
+            try {
+                if ($user->hasPermissionTo($perm)) {
+                    return true;
+                }
+            } catch (PermissionDoesNotExist $e) {
+            }
+        }
+
         return false;
     }
+
     public function forceDelete(User $user, Document $document): bool
     {
+        if ($user->hasRole('Super Admin')) {
+            return true;
+        }
+
+        foreach (['document.force_delete', 'document.hard_delete'] as $perm) {
+            try {
+                if ($user->hasPermissionTo($perm)) {
+                    return true;
+                }
+            } catch (PermissionDoesNotExist $e) {
+            }
+        }
+
         return false;
     }
     /**
@@ -389,6 +423,13 @@ class DocumentPolicy
             return true;
         }
 
+        try {
+            if ($user->hasPermissionTo('document.manage_all')) {
+                return true;
+            }
+        } catch (PermissionDoesNotExist $e) {
+        }
+
         // 2. Özel Granüler İzin (Kullanıcıya özel edit hakkı verilmişse her şeyi ezer geçer)
         $granularPermission = $document->specificUsers()->where('user_id', $user->id)->first();
         if ($granularPermission && $granularPermission->pivot->access_level === 'edit') {
@@ -465,5 +506,71 @@ class DocumentPolicy
         }
 
         return false;
+    }
+
+    /**
+     * Kullanıcı fiziksel evrak zimmeti / devri başlatabilir mi?
+     * (Belge sahibi, güncel zimmet sahibi, düzenleme/yönetim yetkisi olanlar veya yöneticiler)
+     */
+    public function initiatePhysical(User $user, Document $document): bool
+    {
+        if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
+        }
+
+        if ($document->delivered_to_user_id && $document->delivered_to_user_id === $user->id) {
+            return true;
+        }
+
+        return $this->update($user, $document);
+    }
+
+    /**
+     * Onay bekleyen (is_current = false) yeni revizyonu kimler önizleyebilir / indirebilir?
+     * (Sadece Yöneticiler, Belge/Revizyon Sahibi ve Onay Akışındaki Kontrol Eden/Onaylayan veya vekilleri)
+     */
+    public function viewPendingVersion(User $user, Document $document): bool
+    {
+        if ($user->id === 1 || $user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
+        }
+
+        try {
+            if ($user->hasPermissionTo('document.manage_all')) {
+                return true;
+            }
+        } catch (PermissionDoesNotExist $e) {
+        }
+
+        $allUserIds = array_merge([$user->id], $user->getActiveDelegatorIds());
+
+        if ($document->versions()->whereIn('created_by', $allUserIds)->exists()) {
+            return true;
+        }
+
+        if ($document->approvals()->whereIn('user_id', $allUserIds)->exists()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * ISO 9001 Uyumlu Önceki Sürüme Geri Dönme (Rollback / Promote-as-New-Version) Yetkisi
+     */
+    public function rollbackVersion(User $user, Document $document, \App\Models\DocumentVersion $version): bool
+    {
+        if ($user->id === 1 || $user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
+        }
+
+        try {
+            if ($user->hasPermissionTo('document.manage_all')) {
+                return true;
+            }
+        } catch (PermissionDoesNotExist $e) {
+        }
+
+        return $this->updateVersion($user, $document, $version);
     }
 }

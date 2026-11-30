@@ -15,6 +15,7 @@ class DocumentApproval extends Model
         'user_id',
         'status',
         'step_order',
+        'role_type',
         'comment',
         'action_date'
     ];
@@ -41,9 +42,17 @@ class DocumentApproval extends Model
     {
         return match ($this->status) {
             'pending' => 'Bekliyor',
-            'approved' => 'Onaylandı',
+            'approved' => $this->role_type === 'reviewer' ? 'Kontrol Edildi' : 'Onaylandı',
             'rejected' => 'Reddedildi',
             default => 'Bilinmiyor (' . $this->status . ')',
+        };
+    }
+
+    public function getRoleTypeTextAttribute(): string
+    {
+        return match ($this->role_type) {
+            'reviewer' => 'Kontrol Eden',
+            default => 'Onaylayan',
         };
     }
 }

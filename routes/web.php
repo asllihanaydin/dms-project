@@ -24,20 +24,22 @@ use Illuminate\Support\Facades\Http;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\UserSyncController;
 
-Route::get('/debug-google-models', function () {
-    $apiKey = config('ai.providers.google.api_key');
-
-    // app()->isLocal() kontrolü ile sadece yerel ortamda SSL doğrulamasını esnetiyoruz.
-    $response = Illuminate\Support\Facades\Http::withOptions([
-        'verify' => !app()->isLocal()
-    ])->get("https://generativelanguage.googleapis.com/v1/models?key={$apiKey}");
-
-    return $response->json();
-});
-
 // Sadece Super Adminlerin erişebileceği Kara Kutu Rotası
 Route::middleware(['auth', 'role:Super Admin'])->group(function () {
+    if (app()->isLocal()) {
+        Route::get('/debug-google-models', function () {
+            $apiKey = config('ai.providers.google.api_key');
+
+            $response = Illuminate\Support\Facades\Http::withOptions([
+                'verify' => !app()->isLocal()
+            ])->get("https://generativelanguage.googleapis.com/v1/models?key={$apiKey}");
+
+            return $response->json();
+        });
+    }
+
     Route::get('/system-logs', [\App\Http\Controllers\SystemLogController::class, 'index'])->name('system.logs.index');
+    Route::get('/system-logs/export', [\App\Http\Controllers\SystemLogController::class, 'export'])->name('system.logs.export');
     // Ana Ekran Rotası
     Route::get('/settings/user-permissions-explorer', [\App\Http\Controllers\Settings\UserPermissionExplorerController::class, 'index'])
         ->name('settings.permissions.explorer');
@@ -101,16 +103,6 @@ if (app()->environment('local')) {
     })->name('login');
 }
 
-Route::post('/logout', function () {
-    Auth::logout();
-
-    if (app()->environment('local')) {
-        return redirect()->route('login');
-    }
-
-    return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi');
-})->name('logout');
-
 // DMS SSO İÇİN YENİ ROTALAR (Dokunmadık)
 Route::controller(\App\Http\Controllers\Auth\SsoController::class)->prefix('sso')->name('sso.')->group(function () {
     Route::get('/login', 'login')->name('login');
@@ -141,7 +133,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/assistant/chat', [\App\Http\Controllers\AssistantController::class, 'chat'])->name('assistant.chat');
 
     // --- AKILLI ASİSTAN (BOT) YÖNETİMİ ---
-    Route::prefix('settings')->name('settings.')->group(function () {
+    Route::middleware(['role:Super Admin|Admin', 'can:menu.settings'])->prefix('settings')->name('settings.')->group(function () {
         Route::get('/intents', [\App\Http\Controllers\BotIntentController::class, 'index'])->name('intents.index');
         Route::post('/intents', [\App\Http\Controllers\BotIntentController::class, 'store'])->name('intents.store');
         Route::delete('/intents/{intent}', [\App\Http\Controllers\BotIntentController::class, 'destroy'])->name('intents.destroy');
@@ -149,8 +141,7 @@ Route::middleware(['auth'])->group(function () {
 
     // YENİ: Analitik sayfasına Menü Kalkanı eklendi
     Route::get('/analytics', [\App\Http\Controllers\AnalyticsController::class, 'index'])->name('analytics.index')->middleware('can:menu.analytics');
-    Route::get('/analytics', [\App\Http\Controllers\AnalyticsController::class, 'index'])->name('analytics.index');
-    Route::post('/analytics/generate', [\App\Http\Controllers\AnalyticsController::class, 'getChartData'])->name('analytics.generate');
+    Route::post('/analytics/generate', [\App\Http\Controllers\AnalyticsController::class, 'getChartData'])->name('analytics.generate')->middleware('can:menu.analytics');
 
     // --- KULLANICI & PROFİL YÖNETİMİ ---
     Route::prefix('profile')->name('profile.')->group(function () {
@@ -191,6 +182,15 @@ Route::middleware(['auth'])->group(function () {
     // --- FAVORİLER ---
     Route::get('/favorites/sidebar', [FavoriteController::class, 'sidebar'])->name('favorites.sidebar');
 
+    // --- FAZ 4: KAYITLI FİLTRELER (SAVED FILTERS) ---
+    Route::post('/saved-filters', [\App\Http\Controllers\SavedFilterController::class, 'store'])->name('saved-filters.store');
+    Route::delete('/saved-filters/{savedFilter}', [\App\Http\Controllers\SavedFilterController::class, 'destroy'])->name('saved-filters.destroy');
+
+    // --- FAZ 4: ÇÖP KUTUSU (RECYCLE BIN / TRASH) ---
+    Route::get('/trash', [\App\Http\Controllers\TrashController::class, 'index'])->name('trash.index');
+    Route::post('/trash/{type}/{id}/restore', [\App\Http\Controllers\TrashController::class, 'restore'])->name('trash.restore');
+    Route::delete('/trash/{type}/{id}/force', [\App\Http\Controllers\TrashController::class, 'forceDelete'])->name('trash.force-delete');
+
     // --- API DİNAMİK FORM ALANLARI ---
     Route::get('/api/document-types/{id}/fields', [DocumentController::class, 'getCustomFields'])->name('api.document-types.fields');
 
@@ -209,37 +209,46 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/', [DocumentController::class, 'index'])->name('index')->middleware('can:menu.documents');
         Route::get('/create', [DocumentController::class, 'create'])->name('create');
         Route::post('/', [DocumentController::class, 'store'])->name('store');
+
+        // --- FAZ 2: iLovePDF Tarzı Toplu Yükleme ve Akıllı Revizyon Merkezi Rotaları ---
+        Route::get('/batch', [DocumentController::class, 'create'])->name('batch.index');
+        Route::post('/batch/analyze', [\App\Http\Controllers\DocumentBatchController::class, 'analyze'])->name('batch.analyze');
+        Route::get('/batch/search-targets', [\App\Http\Controllers\DocumentBatchController::class, 'searchTargets'])->name('batch.search-targets');
+        Route::post('/batch/upload-item', [\App\Http\Controllers\DocumentBatchController::class, 'uploadItem'])->name('batch.upload-item');
         Route::get('/{document}/edit', [DocumentController::class, 'edit'])->name('edit');
         Route::put('/{document}', [DocumentController::class, 'update'])->name('update');
         Route::delete('/{document}', [DocumentController::class, 'destroy'])->name('destroy');
         Route::patch('/{document}/move', [DocumentController::class, 'move'])->name('move');
-        Route::get('/{document}/compare/{version}', [DocumentController::class, 'compareVersions'])->name('compare');
+        Route::get('/{document}/compare/{version}', [DocumentController::class, 'compareVersions'])->name('compare')->middleware('sensitive');
 
-        // Versiyon Yönetimi (Update / Delete)
+        // Versiyon Yönetimi (Update / Delete / ISO 9001 Rollback)
         Route::put('/{document}/versions/{version}', [DocumentController::class, 'updateVersion'])->name('versions.update');
         Route::delete('/{document}/versions/{version}', [DocumentController::class, 'destroyVersion'])->name('versions.destroy');
+        Route::post('/{document}/versions/{version}/rollback', [DocumentController::class, 'rollbackVersion'])->name('versions.rollback');
 
         // --- EK BELGELER (ATTACHMENTS) VE VERSİYON YÖNETİMİ ---
-        Route::post('/documents/{document}/attachments', [\App\Http\Controllers\DocumentAttachmentController::class, 'store'])->name('document-attachments.store');
+        Route::post('/{document}/attachments', [\App\Http\Controllers\DocumentAttachmentController::class, 'store'])->name('document-attachments.store');
         Route::put('/document-attachments/{attachment}', [\App\Http\Controllers\DocumentAttachmentController::class, 'update'])->name('document-attachments.update');
         Route::delete('/document-attachments/{attachment}', [\App\Http\Controllers\DocumentAttachmentController::class, 'destroy'])->name('document-attachments.destroy');
         Route::post('/document-attachments/{attachment}/checkin', [\App\Http\Controllers\DocumentAttachmentController::class, 'checkin'])->name('document-attachments.checkin');
-        Route::get('/document-attachments/{attachment}/download', [\App\Http\Controllers\DocumentAttachmentController::class, 'download'])->name('document-attachments.download');
+        Route::get('/document-attachments/{attachment}/download', [\App\Http\Controllers\DocumentAttachmentController::class, 'download'])->name('document-attachments.download')->middleware('sensitive');
         Route::delete('/document-attachments/versions/{version}', [\App\Http\Controllers\DocumentAttachmentController::class, 'destroyVersion'])->name('document-attachments.versions.destroy');
 
         // Çok Gizli Kasa (Vault)
         Route::get('/{document}/vault', [SudoController::class, 'showVault'])->name('vault');
-        Route::post('/{document}/vault', [SudoController::class, 'unlockVault'])->name('vault.unlock');
+        Route::post('/{document}/vault', [SudoController::class, 'unlockVault'])->name('vault.unlock')->middleware('throttle:5,1');
 
         // Versiyonlama ve Kilitleme
         Route::post('/{document}/checkout', [DocumentController::class, 'checkout'])->name('checkout');
         Route::post('/{document}/checkin', [DocumentController::class, 'checkin'])->name('checkin');
         Route::post('/{document}/force-unlock', [DocumentController::class, 'forceUnlock'])->name('force-unlock');
 
-        // İş Akışı ve Onay
+        // İş Akışı, Onay, Yayınlama ve Arşivleme (Obsolete)
         Route::post('/{document}/start-workflow', [DocumentApprovalController::class, 'start'])->name('workflow.start');
         Route::post('/{document}/approve', [DocumentApprovalController::class, 'approve'])->name('approve');
         Route::post('/{document}/reject', [DocumentApprovalController::class, 'reject'])->name('reject');
+        Route::post('/{document}/publish', [DocumentApprovalController::class, 'publish'])->name('publish');
+        Route::post('/{document}/archive', [DocumentApprovalController::class, 'archive'])->name('archive');
 
         // Fiziksel Arşiv
         Route::post('/{document}/assign-physical', [DocumentController::class, 'assignPhysicalCopy'])->name('assign-physical');
@@ -248,6 +257,11 @@ Route::middleware(['auth'])->group(function () {
         // Belge Özel Yetkileri
         Route::post('/{document}/permissions', [DocumentPermissionController::class, 'store'])->name('permissions.store');
         Route::delete('/{document}/permissions/{user}', [DocumentPermissionController::class, 'destroy'])->name('permissions.destroy');
+
+        // --- FAZ 4: DOKÜMAN İLİŞKİLERİ (DOCUMENT RELATIONS) ---
+        Route::get('/{document}/relations/search', [\App\Http\Controllers\DocumentRelationController::class, 'search'])->name('relations.search');
+        Route::post('/{document}/relations', [\App\Http\Controllers\DocumentRelationController::class, 'store'])->name('relations.store');
+        Route::delete('/{document}/relations/{relation}', [\App\Http\Controllers\DocumentRelationController::class, 'destroy'])->name('relations.destroy');
 
         // Favori ve Log
         Route::post('/{document}/favorite', [FavoriteController::class, 'toggle'])->name('favorite');
@@ -263,13 +277,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/{document}/share', [DocumentController::class, 'shareExternal'])->name('share');
 
         //Doküman Yapay Zeka Chat Rotası 
-        Route::post('/chat', [\App\Http\Controllers\AI\DocumentChatController::class, 'chat'])->name('chat');
+        Route::post('/chat', [\App\Http\Controllers\AI\DocumentChatController::class, 'chat'])->name('chat')->middleware('sensitive');
     });
-
-    // --- BELGE EKLERİ (ATTACHMENTS) ROTALARI ---
-    Route::post('/documents/{document}/attachments', [\App\Http\Controllers\DocumentAttachmentController::class, 'store'])->name('document-attachments.store');
-    Route::get('/document-attachments/{attachment}/download', [\App\Http\Controllers\DocumentAttachmentController::class, 'download'])->name('document-attachments.download');
-    Route::delete('/document-attachments/{attachment}', [\App\Http\Controllers\DocumentAttachmentController::class, 'destroy'])->name('document-attachments.destroy');
 
     // ==========================================================================
     // 3. SİSTEM YÖNETİCİSİ & KULLANICI ROTALARI

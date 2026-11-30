@@ -92,8 +92,12 @@ class ProcessDocumentOcr implements ShouldQueue
                 ]);
             }
 
-        } catch (Exception $e) {
-            Log::error("Document Metin Çıkarma Hatası (Belge ID: {$this->document->id}): " . $e->getMessage());
+        } catch (\Throwable $e) {
+            if (str_contains($e->getMessage(), 'tesseract') && app()->isLocal()) {
+                Log::info("OCR Bilgi (Lokal Ortam): Tesseract OCR kurulu olmadığı için görsel OCR taraması atlandı (Belge ID: {$this->document->id}).");
+            } else {
+                Log::warning("Document Metin Çıkarma Uyarısı (Belge ID: {$this->document->id}): " . $e->getMessage());
+            }
         }
     }
 

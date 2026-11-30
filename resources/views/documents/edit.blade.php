@@ -166,6 +166,12 @@
                             value="{{ old('expire_at', $document->expire_at ? \Carbon\Carbon::parse($document->expire_at)->format('Y-m-d') : '') }}"
                             style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px;">
                     </div>
+                    <div class="form-group">
+                        <label class="form-label" style="font-weight: 600;">{{ __('Periyodik Gözden Geçirme Tarihi (ISO 9001)') }}</label>
+                        <input type="date" name="review_at" class="form-control"
+                            value="{{ old('review_at', $document->review_at ? \Carbon\Carbon::parse($document->review_at)->format('Y-m-d') : '') }}"
+                            style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px;">
+                    </div>
                     <div class="form-group mt-3">
                         <label class="form-label"
                             style="font-size:0.85rem; font-weight:600; display:flex; align-items:center; gap:5px; margin-bottom:5px;">

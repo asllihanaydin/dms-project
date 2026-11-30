@@ -139,9 +139,13 @@ class UserController extends Controller
     public function basvuruOnayla(Request $request, int $id): RedirectResponse
     {
         $validated = $request->validate([
-            'role' => 'required',
+            'role' => 'required|exists:roles,name',
             'department_id' => 'required|exists:departments,id'
         ]);
+
+        if ($validated['role'] === 'Super Admin' && !Auth::user()->hasRole('Super Admin')) {
+            abort(403, 'Bu rolü atama yetkiniz yok.');
+        }
 
         try {
             // İş mantığı ve Dış API çağrısı tamamen Servise devredildi.
@@ -152,6 +156,22 @@ class UserController extends Controller
         } catch (Exception $e) {
             return redirect()->route('users.onay_bekleyenler')
                 ->with('error', "Kullanıcı DMS'te onaylandı FAKAT Merkez API güncellenemedi! Sebep: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * BAŞVURUYU REDDET VE SİL
+     */
+    public function basvuruReddet(int $id): RedirectResponse
+    {
+        try {
+            $user = $this->userService->rejectApplication($id);
+
+            return redirect()->route('users.onay_bekleyenler')
+                ->with('success', $user->name . ' başvurusu reddedildi ve listeden kaldırıldı.');
+        } catch (Exception $e) {
+            return redirect()->route('users.onay_bekleyenler')
+                ->with('error', 'Başvuru reddedilirken hata oluştu: ' . $e->getMessage());
         }
     }
 }

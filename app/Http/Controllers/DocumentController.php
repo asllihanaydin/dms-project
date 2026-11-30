@@ -97,6 +97,12 @@ class DocumentController extends Controller
         $keyword = $request->query('q');
         $status = $request->query('status');
         $privacy = $request->query('privacy');
+        $departmentId = $request->query('department_id');
+        $folderId = $request->query('folder_id');
+        $documentTypeId = $request->query('document_type_id');
+        $tagId = $request->query('tag_id');
+        $isLocked = $request->boolean('is_locked');
+        $reviewDue = $request->boolean('review_due');
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
 
@@ -111,17 +117,36 @@ class DocumentController extends Controller
         ];
 
         // 2. GELİŞMİŞ ARAMA VE EAGER LOADING (N+1 Kalkanı)
-        // Burada with() metoduna 'folder.parent' vererek, tek sorguda belgenin klasörünü VE klasörün bir üst klasörünü çekiyoruz.
         $documents = Document::with([
             'folder.parent',
             'currentVersion.createdBy',
             'documentType',
-            'tags'
+            'relatedDepartment',
+            'tags',
+            'lockedBy',
         ])
             ->authorizedForUser($user) // MUTLAK GÜVENLİK ZIRHI
             ->advancedSearch($keyword)
-            ->when($status, fn($q) => $q->where('status', $status))
-            ->when($privacy, fn($q) => $q->where('privacy_level', $privacy))
+            ->when($status, function ($q) use ($status) {
+                if (in_array($status, ['pending', 'pending_approval'], true)) {
+                    $q->whereIn('status', ['pending', 'pending_approval']);
+                } else {
+                    $q->where('status', $status);
+                }
+            })
+            ->when($privacy, function ($q) use ($privacy) {
+                if ($privacy === 'secret') {
+                    $q->whereIn('privacy_level', ['confidential', 'strictly_confidential']);
+                } else {
+                    $q->where('privacy_level', $privacy);
+                }
+            })
+            ->when($departmentId, fn($q) => $q->where('related_department_id', (int) $departmentId))
+            ->when($folderId, fn($q) => $q->where('folder_id', (int) $folderId))
+            ->when($documentTypeId, fn($q) => $q->where('document_type_id', (int) $documentTypeId))
+            ->when($tagId, fn($q) => $q->whereHas('tags', fn($tq) => $tq->where('tags.id', (int) $tagId)))
+            ->when($isLocked, fn($q) => $q->where('is_locked', true))
+            ->when($reviewDue, fn($q) => $q->whereNotNull('review_at')->whereDate('review_at', '<=', now()->addDays(30)->toDateString()))
             ->when($startDate, fn($q) => $q->whereDate('created_at', '>=', $startDate))
             ->when($endDate, fn($q) => $q->whereDate('created_at', '<=', $endDate))
             ->latest()
@@ -138,7 +163,36 @@ class DocumentController extends Controller
             return view('documents.partials.list', compact('documents', 'keyword'))->render();
         }
 
-        return view('documents.index', compact('documents', 'keyword', 'status', 'privacy', 'startDate', 'endDate', 'stats', 'privacyLevels'));
+        $departments = Department::orderBy('name')->get();
+        $flatFolders = $this->folderService->getFlatFolderList();
+        $documentTypes = DocumentType::where('is_active', true)->orderBy('name')->get();
+        $tags = Tag::orderBy('name')->get();
+        $savedFilters = \App\Models\SavedFilter::where('user_id', $user->id)
+            ->where('module', 'documents')
+            ->latest()
+            ->get();
+
+        return view('documents.index', compact(
+            'documents',
+            'keyword',
+            'status',
+            'privacy',
+            'departmentId',
+            'folderId',
+            'documentTypeId',
+            'tagId',
+            'isLocked',
+            'reviewDue',
+            'startDate',
+            'endDate',
+            'stats',
+            'privacyLevels',
+            'departments',
+            'flatFolders',
+            'documentTypes',
+            'tags',
+            'savedFilters'
+        ));
     }
 
     public function show(Document $document): View
@@ -153,20 +207,46 @@ class DocumentController extends Controller
             'versions.createdBy',
             'approvals.user',
             'tags',
-            'documentType'
+            'documentType',
+            'relatedDepartment',
+            'lockedBy',
+            'outgoingRelations.targetDocument.currentVersion',
+            'incomingRelations.sourceDocument.currentVersion',
         ]);
 
+        // --- FAZ 3: AKTİF SÜRÜM İZOLASYONU (Standart Okuyucu Daima is_current=true Görür) ---
+        $activeVersion = $document->versions->where('is_current', true)->sortByDesc('id')->first()
+            ?? $document->versions->sortByDesc('id')->first();
         $latestUploadedVersion = $document->versions->sortByDesc('id')->first();
-        $document->setRelation('currentVersion', $latestUploadedVersion);
+        $pendingVersion = ($latestUploadedVersion && !$latestUploadedVersion->is_current)
+            ? $latestUploadedVersion
+            : null;
+
+        /** @var User $user */
+        $user = Auth::user();
+        $canViewPendingVersion = $pendingVersion !== null && Gate::allows('viewPendingVersion', $document);
+        $isPreviewingPending = $canViewPendingVersion && request()->boolean('preview_pending');
+
+        $document->setRelation('currentVersion', $isPreviewingPending ? $pendingVersion : $activeVersion);
 
         // 3. Breadcrumb ve Kullanıcı Durumları
         $breadcrumb = $this->folderService->getFlatFolderList()[$document->folder_id] ?? ($document->folder->name ?? 'Ana Dizin');
 
-        /** @var User $user */
-        $user = Auth::user();
-        $isOwner = $document->currentVersion && $document->currentVersion->created_by === $user->id;
+        $isOwner = ($activeVersion && $activeVersion->created_by === $user->id)
+            || ($latestUploadedVersion && $latestUploadedVersion->created_by === $user->id);
 
-        // 4. İŞ MANTIĞINI SERVİSE DEVRET (Fat Controller'ı Engelleme ve IDE Uyarılarını Çözme)
+        // 4. Görüntüleme İzlenebilirliği (AuditLog: viewed)
+        AuditLog::create([
+            'user_id' => $user->id,
+            'event' => 'viewed',
+            'auditable_type' => Document::class,
+            'auditable_id' => $document->id,
+            'new_values' => ['version' => $document->currentVersion?->version_number ?? '1.0'],
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+        ]);
+
+        // 5. İŞ MANTIĞINI SERVİSE DEVRET (Fat Controller'ı Engelleme ve IDE Uyarılarını Çözme)
 
         // A) Loglar
         $logs = $this->documentService->getDocumentLogsForUser($document, $user, $isOwner);
@@ -182,7 +262,11 @@ class DocumentController extends Controller
             'auditLogs',
             'readLogs',
             'isOwner',
-            'frequentEmails'
+            'frequentEmails',
+            'activeVersion',
+            'pendingVersion',
+            'canViewPendingVersion',
+            'isPreviewingPending'
         ));
     }
 
@@ -292,9 +376,24 @@ class DocumentController extends Controller
     {
         Gate::authorize('view', $document);
 
-        // 1. ZEKİ VERSİYON SEÇİCİ
+        // 1. ZEKİ VERSİYON SEÇİCİ VE AKTİF SÜRÜM İZOLASYONU
         $requestedVersionId = $request->query('v');
         $version = $requestedVersionId ? $document->versions()->find($requestedVersionId) : $document->currentVersion;
+
+        // Eğer henüz hiçbir versiyon is_current=true değilse (yeni oluşturulmuş ve ilk onayını bekleyen belge)
+        // yetkili kişinin (sahip/onaycı/admin) önizleme ve indirme yapabilmesi için son versiyona düş
+        if (!$version && Gate::allows('viewPendingVersion', $document)) {
+            $version = $document->versions()->latest('id')->first();
+        }
+
+        // Onay bekleyen (is_current = false ve en son yüklenen) taslak bir sürüm isteniyorsa,
+        // standart okuyucuların (viewPendingVersion yetkisi olmayanların) erişimini engelle ve aktif sürümü göster
+        if ($version && !$version->is_current) {
+            $latestVersionId = $document->versions()->max('id');
+            if ((int) $version->id === (int) $latestVersionId && !Gate::allows('viewPendingVersion', $document)) {
+                $version = $document->currentVersion;
+            }
+        }
 
         if (!$version || !Storage::disk('local')->exists($version->file_path)) {
             abort(404, 'Dosya sistemde bulunamadı. Veritabanı ve klasör uyuşmuyor.');
@@ -305,58 +404,94 @@ class DocumentController extends Controller
         $cleanFilename = $document->document_number . '_v' . $version->version_number . '_' . Str::slug($document->title) . '.' . $extension;
         $mimeType = Storage::disk('local')->mimeType($version->file_path);
 
-        $isDownload = $request->has('download');
+        $isHtmlFile = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm']);
+        // XSS Koruması: HTML dosyaları için tarayıcı içi (inline) önizlemeyi tamamen kapat, sadece indirmeye zorla.
+        $isDownload = $request->has('download') || $isHtmlFile;
         $disposition = $isDownload ? 'attachment' : 'inline';
 
+        // İndirme işlemi ise AuditLog'a 'downloaded' olarak kaydet (Önizleme iframe'i show metodunda 'viewed' olarak loglanır)
+        if ($isDownload) {
+            AuditLog::create([
+                'user_id' => Auth::id(),
+                'event' => 'downloaded',
+                'auditable_type' => Document::class,
+                'auditable_id' => $document->id,
+                'new_values' => ['version' => $version->version_number],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        }
+
         // =========================================================================
-        // GÜVENLİK DUVARI: DATA LEAKAGE PREVENTION (DLP) - DİNAMİK FİLİGRAN
+        // 1. ON-THE-FLY ISO ANTET BASIMI (PDF Dosyaları İçin Tek Doğruluk Kaynağı)
+        // =========================================================================
+        $stampedPdfBinary = null;
+        if ($mimeType === 'application/pdf') {
+            try {
+                $document->setRelation('currentVersion', $version);
+                $stampedPdfBinary = $this->stamperService->stampPdf($document);
+            } catch (Exception $e) {
+                Log::error('PDF Damgalama Hatası (On-the-fly): ' . $e->getMessage(), ['document_id' => $document->id]);
+            }
+        }
+
+        // =========================================================================
+        // 2. GÜVENLİK DUVARI: DATA LEAKAGE PREVENTION (DLP) - DİNAMİK FİLİGRAN
         // =========================================================================
         if ($document->privacy_level === 'strictly_confidential') {
             $supportedWatermarkMimes = ['application/pdf', 'image/jpeg', 'image/png', 'text/html'];
 
             if (in_array($mimeType, $supportedWatermarkMimes)) {
+                $tmpStampedPath = null;
                 try {
                     $watermarkText = sprintf("Erişim: %s - IP: %s - Tarih: %s", Auth::user()->name, $request->ip(), now()->format('d.m.Y H:i'));
 
-                    // Servis dosyayı RAM'de işler ve binary döner
-                    $watermarkedContent = $watermarkService->applyWatermark($path, $mimeType, $watermarkText);
+                    $sourceForWatermark = $path;
+                    if ($stampedPdfBinary !== null) {
+                        $tmpStampedPath = tempnam(sys_get_temp_dir(), 'dms_stamp_');
+                        file_put_contents($tmpStampedPath, $stampedPdfBinary);
+                        $sourceForWatermark = $tmpStampedPath;
+                    }
+
+                    // Servis dosyayı RAM'de işler ve binary döner (Antetli PDF üzerine DLP filigranı basılır)
+                    $watermarkedContent = $watermarkService->applyWatermark($sourceForWatermark, $mimeType, $watermarkText);
 
                     return response($watermarkedContent)
-                        ->header('Content-Type', $mimeType)
+                        ->header('Content-Type', $isHtmlFile ? 'application/octet-stream' : $mimeType)
+                        ->header('X-Content-Type-Options', 'nosniff')
                         ->header('Content-Disposition', $disposition . '; filename="' . $cleanFilename . '"');
                 } catch (Exception $e) {
                     Log::error('DLP Güvenlik Filigranı Basım Hatası: ' . $e->getMessage());
-                    // Güvenlik İlkesi: Filigran basılamadıysa, orijinal "Çok Gizli" dosya ASLA teslim edilmemelidir. İşlem durdurulur.
                     abort(500, 'Güvenlik protokolü (Filigranlama) başarısız oldu. Veri sızıntısını önlemek amacıyla indirme işlemi durduruldu.');
+                } finally {
+                    if ($tmpStampedPath && file_exists($tmpStampedPath)) {
+                        @unlink($tmpStampedPath);
+                    }
                 }
             }
         }
 
         // =========================================================================
-        // STANDART AKIŞ (Filigransız veya Desteklenmeyen MIME Türleri İçin)
+        // 3. STANDART AKIŞ (On-the-fly Antetli PDF veya Diğer Dosyalar)
         // =========================================================================
-
-        // SADECE PDF İSE VE SADECE İNDİR BUTONUNA BASILDIYSA DAMGALA! (Eski Mantık)
-        if ($mimeType === 'application/pdf' && $isDownload) {
-            try {
-                $document->setRelation('currentVersion', $version);
-                $stampedPdf = $this->stamperService->stampPdf($document);
-
-                return response($stampedPdf)
-                    ->header('Content-Type', 'application/pdf')
-                    ->header('Content-Disposition', 'attachment; filename="' . $cleanFilename . '"');
-            } catch (Exception $e) {
-                Log::error('PDF Damgalama Hatası: ' . $e->getMessage());
-            }
+        if ($stampedPdfBinary !== null) {
+            return response($stampedPdfBinary)
+                ->header('Content-Type', 'application/pdf')
+                ->header('X-Content-Type-Options', 'nosniff')
+                ->header('Content-Disposition', $disposition . '; filename="' . $cleanFilename . '"');
         }
 
-        // Önizleme veya PDF Dışı Dosyalar
+        // Antet basılamayan PDF veya PDF Dışı Dosyalar
         if ($isDownload) {
-            return response()->download($path, $cleanFilename);
+            return response()->download($path, $cleanFilename, [
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Type' => $isHtmlFile ? 'application/octet-stream' : $mimeType,
+            ]);
         }
 
         return response()->file($path, [
             'Content-Type' => $mimeType,
+            'X-Content-Type-Options' => 'nosniff',
             'Content-Disposition' => 'inline; filename="' . $cleanFilename . '"'
         ]);
     }
@@ -392,7 +527,7 @@ class DocumentController extends Controller
         // 1. ZIRH: İşlemi yapmadan önce yetkiyi tekrar doğrula
         Gate::authorize('update', $document);
 
-        // 2. Gelen verileri doğrula (Validation) - related_department_id SİLİNDİ!
+        // 2. Gelen verileri doğrula (Validation)
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'folder_id' => 'required|exists:folders,id',
@@ -401,16 +536,14 @@ class DocumentController extends Controller
             'department_retention_years' => 'nullable|integer|min:0',
             'archive_retention_years' => 'nullable|integer|min:0',
             'expire_at' => 'nullable|date',
+            'review_at' => 'nullable|date',
             'tags' => 'nullable|array',
             'validity_description' => 'nullable|string|max:1000',
+            'metadata' => 'nullable|array',
         ]);
 
         try {
             DB::transaction(function () use ($validated, $document, $request) {
-                // 3. ZEKİ KATEGORİ GÜNCELLEYİCİ
-                $documentType = DocumentType::find($validated['document_type_id']);
-                $categoryName = $documentType ? $documentType->category : 'Genel';
-
                 // Eski durumları loglamak için saklayalım
                 $oldFolderId = $document->folder_id;
                 $oldDocumentNumber = $document->document_number;
@@ -438,42 +571,24 @@ class DocumentController extends Controller
                     }
                 }
 
-                // 5. Belgeyi Güncelle (related_department_id BURADAN DA SİLİNDİ, ÇÜNKÜ OBSERVER HALLEDECEK)
+                // 5. Belgeyi Güncelle (related_department_id OBSERVER TARAFINDAN SENKRONİZE EDİLİR)
                 $document->update([
                     'title' => $validated['title'],
                     'folder_id' => $validated['folder_id'],
                     'document_number' => $newDocumentNumber,
                     'document_type_id' => $validated['document_type_id'],
-                    'category' => $categoryName,
                     'privacy_level' => $validated['privacy_level'],
                     'department_retention_years' => $validated['department_retention_years'] ?? null,
                     'archive_retention_years' => $validated['archive_retention_years'] ?? null,
                     'expire_at' => $validated['expire_at'] ?? null,
+                    'review_at' => $validated['review_at'] ?? null,
                     'validity_description' => $validated['validity_description'] ?? null,
+                    'metadata' => array_key_exists('metadata', $validated) ? $validated['metadata'] : $document->metadata,
                 ]);
 
                 // 6. Etiketleri Güncelle (Sync: Eskileri siler, yenileri ekler)
+                // Not: Değişen tüm alanlar (klasör ve doküman numarası dahil) Auditable trait tarafından tek kayıt olarak loglanır.
                 $document->tags()->sync($tagIds);
-
-                // 7. İzlenebilirlik (Audit Log): Klasör (ve Numara) değiştiyse KRİTİK LOG at!
-                if ($oldFolderId != $validated['folder_id']) {
-                    AuditLog::create([
-                        'user_id' => Auth::id(),
-                        'event' => 'document_moved_and_renumbered',
-                        'auditable_type' => Document::class,
-                        'auditable_id' => $document->id,
-                        'old_values' => [
-                            'folder_id' => $oldFolderId,
-                            'document_number' => $oldDocumentNumber
-                        ],
-                        'new_values' => [
-                            'folder_id' => $validated['folder_id'],
-                            'document_number' => $newDocumentNumber
-                        ],
-                        'ip_address' => $request->ip(),
-                        'user_agent' => $request->userAgent(),
-                    ]);
-                }
             });
 
             return redirect()->route('documents.show', $document->id)
@@ -522,12 +637,13 @@ class DocumentController extends Controller
         // Manuel validate() bloğunu sildik, kodumuz çok daha temiz (Skinny Controller).
 
         try {
-            // 3. İşi Service'e Devret!
+            // 3. İşi Service'e Devret! (Major / Minor versiyon tipiyle)
             $this->documentService->checkinDocument(
                 $document,
                 $request->file('file'),
                 $request->input('revision_reason'),
-                Auth::id()
+                Auth::id(),
+                $request->input('revision_type', 'minor')
             );
 
             // 4. Başarılı Yanıt
@@ -542,24 +658,67 @@ class DocumentController extends Controller
     }
 
     /**
-     * Yönetici müdahalesi (Force Unlock)
+     * Yönetici müdahalesi (Force Unlock - Zorunlu Gerekçeli ve Bildirimli)
      */
     public function forceUnlock(Request $request, Document $document): RedirectResponse
     {
-        // Sadece 'document.force_unlock' yetkisine sahip olanlar (Super Admin vb.) bu işlemi yapabilir.
         Gate::authorize('forceUnlock', $document);
+
+        $validated = $request->validate([
+            'force_unlock_reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ], [
+            'force_unlock_reason.required' => 'Kilidi zorla açmak için en az 5 karakterlik gerekçe girmelisiniz.',
+            'force_unlock_reason.min' => 'Kilit açma gerekçesi en az 5 karakter olmalıdır.',
+        ]);
 
         try {
             $this->documentService->forceUnlock(
                 $document,
                 Auth::id(),
                 $request->ip() ?? '0.0.0.0',
+                $request->userAgent() ?? 'Unknown',
+                $validated['force_unlock_reason']
+            );
+
+            return back()->with('success', 'Yönetici yetkisiyle belge kilidi zorla açıldı ve ilgili kullanıcıya bildirim gönderildi.');
+        } catch (Exception $e) {
+            Log::error('DMS Force Unlock Hatası: ' . $e->getMessage(), ['doc_id' => $document->id]);
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * ISO 9001 Uyumlu Önceki Sürüme Geri Dönme (Rollback / Promote-as-New-Version)
+     */
+    public function rollbackVersion(Request $request, Document $document, \App\Models\DocumentVersion $version): RedirectResponse
+    {
+        Gate::authorize('rollbackVersion', [$document, $version]);
+
+        $validated = $request->validate([
+            'rollback_reason' => ['required', 'string', 'min:5', 'max:1000'],
+            'revision_type' => ['nullable', 'string', 'in:minor,major'],
+        ], [
+            'rollback_reason.required' => 'Önceki sürüme geri dönmek için en az 5 karakterlik gerekçe girilmesi zorunludur.',
+            'rollback_reason.min' => 'Geri dönüş gerekçesi en az 5 karakter olmalıdır.',
+        ]);
+
+        try {
+            $promoted = $this->documentService->rollbackToVersion(
+                $document,
+                $version,
+                $validated['rollback_reason'],
+                $validated['revision_type'] ?? 'minor',
+                Auth::id(),
+                $request->ip() ?? '0.0.0.0',
                 $request->userAgent() ?? 'Unknown'
             );
 
-            return back()->with('success', 'Yönetici yetkisiyle belge kilidi zorla açıldı.');
+            return back()->with(
+                'success',
+                "🔄 v{$version->version_number} sürümü ISO 9001 standartlarına uygun olarak yeni aktif sürüm (v{$promoted->version_number}) şeklinde geri yüklendi."
+            );
         } catch (Exception $e) {
-            Log::error('DMS Force Unlock Hatası: ' . $e->getMessage(), ['doc_id' => $document->id]);
+            Log::error('DMS Rollback Hatası: ' . $e->getMessage(), ['doc_id' => $document->id]);
             return back()->with('error', $e->getMessage());
         }
     }
@@ -644,18 +803,7 @@ class DocumentController extends Controller
         try {
             $folderId = $document->folder_id;
 
-            // 2. Silinme Logunu AuditLog'a Yaz (İzlenebilirlik)
-            AuditLog::create([
-                'user_id' => Auth::id(),
-                'event' => 'document_deleted',
-                'auditable_type' => Document::class,
-                'auditable_id' => $document->id,
-                'old_values' => ['status' => $document->status_text],
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-            ]);
-
-            // 3. Soft Delete İşlemi
+            // Soft Delete İşlemi (Auditable trait otomatik olarak 'delete' kaydını oluşturur)
             $document->delete();
 
             return redirect()->route('folders.show', $folderId)->with('success', '🗑️ Belge başarıyla sistem arşivine kaldırıldı (Soft Delete).');

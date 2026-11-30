@@ -27,7 +27,10 @@ Schedule::command('dms:archive-expired')->dailyAt('08:15');
 // 5. Sözleşme bitiş sürelerini denetle
 Schedule::command('dms:check-expiring-documents')->dailyAt('08:30');
 
-// 6. Son olarak BPM Görev / Süreç bitiş tarihlerini denetle
+// 6. ISO 9001 Periyodik Gözden Geçirme (review_at) tarihlerini denetle
+Schedule::command('dms:check-review-dates')->dailyAt('08:45');
+
+// 7. Son olarak BPM Görev / Süreç bitiş tarihlerini denetle
 Schedule::command('bpm:check-deadlines')->dailyAt('09:00');
 
 

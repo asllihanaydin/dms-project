@@ -54,12 +54,12 @@
         </div>
     </div>
 
-    @if ($folder->department_id)
+    @if ($folder->departments->isNotEmpty())
         <div class="alert alert-info flex"
             style="align-items: center; gap: 10px; background: #f0fdfa; border: 1px solid #ccfbf1; color: #0f766e; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
             <i data-lucide="shield-check" style="width: 20px;"></i>
             <span><strong>{{ __('İzole Klasör:') }}</strong> {{ __('Bu klasör ve içindekiler sadece') }}
-                <strong>{{ $folder->department->name }}</strong> {{ __('departmanına aittir.') }}</span>
+                <strong>{{ $folder->departments->pluck('name')->join(', ') }}</strong> {{ __('departmanına aittir.') }}</span>
         </div>
     @endif
 
@@ -87,7 +87,7 @@
                             <div class="item-name" style="font-weight: 600; color: var(--text-color); margin-bottom: 4px;">
                                 {{ $sub->name }}</div>
                             <div class="item-meta" style="font-size: 0.8rem; color: var(--text-muted);">
-                                {{ $sub->children->count() }} {{ __('Alt Klasör') }}</div>
+                                {{ $sub->children_count ?? $sub->children->count() }} {{ __('Alt Klasör') }}</div>
                         </div>
                         <i data-lucide="chevron-right" style="color: #cbd5e1; width: 18px;"></i>
                     </a>
@@ -126,9 +126,9 @@
                         style="background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 10px; padding: 15px; display: flex; align-items: center; text-decoration: none; position: relative; transition: all 0.2s ease; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
                         <div class="item-icon"
                             style="background: #eef2ff; padding: 12px; border-radius: 8px; color: var(--accent-color); margin-right: 15px;">
-                            @if ($doc->category === 'Sözleşme')
+                            @if ($doc->documentType?->name === 'Sözleşme')
                                 <i data-lucide="scale" style="width: 24px; height: 24px;"></i>
-                            @elseif($doc->category === 'İpotek/Rehin')
+                            @elseif($doc->documentType?->name === 'İpotek/Rehin')
                                 <i data-lucide="landmark" style="width: 24px; height: 24px;"></i>
                             @else
                                 <i data-lucide="file-text" style="width: 24px; height: 24px;"></i>
@@ -155,6 +155,12 @@
                     </a>
                 @endforeach
             </div>
+
+            @if (method_exists($documents, 'hasPages') && $documents->hasPages())
+                <div style="margin-top: 20px; display: flex; justify-content: flex-end;">
+                    {{ $documents->links() }}
+                </div>
+            @endif
         @else
             <div class="empty-state text-center"
                 style="background: var(--surface-color); border: 1px dashed var(--border-color); border-radius: 12px; padding: 50px 20px;">
@@ -312,14 +318,14 @@
                             class="text-muted">{{ __('Ana klasöre IK, alt klasöre TL yazarsanız belge IK-TL-001 olur.') }}</small>
                     </div>
 
-                    @if ($folder->department_id)
+                    @if ($folder->departments->isNotEmpty())
                         <div class="alert alert-warning"
                             style="padding: 15px; background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 6px; font-size: 0.85rem; display: flex; gap: 10px; margin-bottom: 20px;">
                             <i data-lucide="shield" style="color: #0d9488; width: 24px; flex-shrink: 0;"></i>
                             <span style="color: #0f766e;">
                                 <strong>{{ __('Güvenlik Mirası:') }}</strong>
                                 {{ __('Bu alt klasör, üst klasörün yetki kurallarını miras alacak ve sadece') }}
-                                <strong>{{ $folder->department->name }}</strong>
+                                <strong>{{ $folder->departments->pluck('name')->join(', ') }}</strong>
                                 {{ __('departmanı tarafından erişilebilir olacaktır.') }}
                             </span>
                         </div>

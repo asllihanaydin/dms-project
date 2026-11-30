@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
+use App\Services\DashboardService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Carbon\Carbon;
-use App\Services\DashboardService;
-use App\Models\User;
 
 class DashboardController extends Controller
 {
@@ -32,13 +32,11 @@ class DashboardController extends Controller
         $user = Auth::user();
 
         // 1. KYS/SSO VIP INTERCEPTOR (Yönetim Kurulu Yönlendirmesi)
-        // Eğer kullanıcı Cockpit yetkisine sahipse, Dashboard'u çizmeden VİP rotaya fırlat.
         if ($user->hasRole('Yönetim Kurulu')) {
             return redirect()->route('executive.cockpit');
         }
 
-        // 2. STANDART GÜVENLİK KALKANI (Rotadan buraya taşındı)
-        // Eğer Super Admin değilse ve normal Dashboard menü yetkisi de yoksa izinsiz giriş uyarısı ver.
+        // 2. STANDART GÜVENLİK KALKANI
         if (!$user->hasRole('Super Admin') && !$user->can('menu.dashboard')) {
             abort(403, 'Ana sayfayı (Dashboard) görüntüleme yetkiniz bulunmuyor.');
         }
@@ -55,27 +53,35 @@ class DashboardController extends Controller
         $proxyForIds = $user->getActiveDelegatorIds() ?? [];
         $allIdsToCheck = array_merge([$user->id], $proxyForIds);
 
-        // Servisten verileri çekiyoruz
+        // Servisten verileri çekiyoruz (Tüm belge sorguları authorizedForUser kapsamındadır)
         $pendingApprovals = $this->dashboardService->getPendingApprovals($allIdsToCheck);
         $pendingPhysicalReceipts = $this->dashboardService->getPendingPhysicalReceipts($user->id);
         $lockedDocuments = $this->dashboardService->getLockedDocuments($user->id);
+        $authorizedLockedDocuments = $this->dashboardService->getAuthorizedLockedDocuments($user);
         $recentUploads = $this->dashboardService->getRecentUploads($user->id);
+        $recentPublishedOrRevised = $this->dashboardService->getRecentPublishedOrRevisedDocuments($user);
         $expiringDocuments = $this->dashboardService->getExpiringDocuments($user);
+        $reviewDueDocuments = $this->dashboardService->getReviewDueDocuments($user);
+        $departmentDistribution = $this->dashboardService->getDepartmentDistribution($user);
         $stats = $this->dashboardService->getQuickStats($user);
         $favoriteDocuments = $this->dashboardService->getFavoriteDocuments($user, $keyword);
 
         // Ana View'ı döndür
         return view('dashboard', [
             // Görevler
-            'displayPendingApprovals' => $pendingApprovals->take(5),
+            'displayPendingApprovals' => $pendingApprovals->take(6),
             'displayPhysicalReceipts' => $pendingPhysicalReceipts->take(5),
             'totalPendingTasks' => $pendingApprovals->count() + $pendingPhysicalReceipts->count(),
 
-            // Listeler
+            // Listeler (Faz 4 Kurumsal Yönetim Widget'ları)
             'myLockedDocuments' => $lockedDocuments->take(5),
             'totalLockedCount' => $lockedDocuments->count(),
+            'authorizedLockedDocuments' => $authorizedLockedDocuments,
             'myRecentUploads' => $recentUploads,
+            'recentPublishedOrRevised' => $recentPublishedOrRevised,
             'expiringDocuments' => $expiringDocuments,
+            'reviewDueDocuments' => $reviewDueDocuments,
+            'departmentDistribution' => $departmentDistribution,
 
             // İstatistikler
             'totalAccessible' => $stats['accessible'],
@@ -85,7 +91,7 @@ class DashboardController extends Controller
             // Diğer
             'currentDate' => Carbon::now()->translatedFormat('d F Y, l'),
             'favoriteDocuments' => $favoriteDocuments,
-            'keyword' => $keyword
+            'keyword' => $keyword,
         ]);
     }
 }

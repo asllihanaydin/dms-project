@@ -13,6 +13,20 @@ use Illuminate\Support\Facades\Storage;
 class TextExtractorService
 {
     /**
+     * Verilen MIME türünün doğrudan metin çıkarımı (RAG) için desteklenip desteklenmediğini döner.
+     */
+    public function supportsMimeType(string $mimeType): bool
+    {
+        return in_array($mimeType, [
+            'application/pdf',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/msword',
+            'text/plain',
+            'text/html',
+        ], true);
+    }
+
+    /**
      * Verilen dosya yolundan MIME türüne göre metni okur ve çıkartır.
      *
      * @param string $filePath Storage içindeki dosya yolu
@@ -33,8 +47,9 @@ class TextExtractorService
             'application/pdf' => $this->extractFromPdf($absolutePath),
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
             'application/msword' => $this->extractFromWord($absolutePath),
-            'text/plain' => file_get_contents($absolutePath),
-            default => throw new Exception("RAG Sistemi için desteklenmeyen dosya formatı: {$mimeType}"),
+            'text/plain' => (string) file_get_contents($absolutePath),
+            'text/html' => strip_tags((string) file_get_contents($absolutePath)),
+            default => '',
         };
     }
 

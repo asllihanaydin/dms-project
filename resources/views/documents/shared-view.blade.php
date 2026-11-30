@@ -356,7 +356,7 @@
                         </div>
                         <h2>Önizleme Desteklenmiyor</h2>
                         <p>
-                            <strong>{{ $currentVersion->original_name ?? 'Belge' }}</strong> dosyası tarayıcıda
+                            <strong>{{ $currentVersion->original_file_name ?? $document->title }}</strong> dosyası tarayıcıda
                             önizlenemez.
                             Lütfen güvenli cihazınıza indirerek görüntüleyin.
                         </p>
@@ -437,7 +437,7 @@
                             style="display: flex; justify-content: space-between; align-items: center; padding: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 6px;">
                             <span style="font-size: 0.9rem;">
                                 <i data-lucide="file" style="width: 16px; margin-right: 5px;"></i>
-                                {{ $attachment->original_name }}
+                                {{ $attachment->currentVersion?->original_name ?? $attachment->title }}
                             </span>
                             <a href="{{ route('shared.document.download-attachment', ['token' => $token, 'attachment' => $attachment->id]) }}"
                                 style="display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 16px; background: transparent; color: var(--primary); border: 1px solid var(--primary); border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.85rem; transition: .25s ease;"

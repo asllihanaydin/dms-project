@@ -39,6 +39,15 @@ class UniversalAnalyticsService
 
         $query = $modelClass::whereBetween($dateColumn, [$start, $end]);
 
+        $currentUser = \Illuminate\Support\Facades\Auth::user();
+        if ($currentUser) {
+            if ($modelClass === \App\Models\Document::class) {
+                $query->authorizedForUser($currentUser);
+            } elseif ($modelClass === \App\Models\Task::class) {
+                $query->visibleTo($currentUser);
+            }
+        }
+
         // 1. Gruplama mantığı (Nested User için özel join veya alt sorgu gerekebilir, 
         // ancak en temizi veriyi çekip collection üzerinde gruplamaktır)
         if ($isNestedUser) {

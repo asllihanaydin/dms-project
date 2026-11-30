@@ -22,9 +22,17 @@ class DocumentAttachmentController extends Controller
         Gate::authorize('manageAttachment', [$document]);
 
         $request->validate([
-            'file' => ['required', 'file', 'max:20480'],
+            'file' => [
+                'required',
+                'file',
+                'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html',
+                'max:20480'
+            ],
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'file.mimes' => 'Ek belge olarak sadece PDF, Word, Excel, Görsel (JPG/PNG) ve ZIP/RAR yüklenebilir.',
+            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.'
         ]);
 
         try {
@@ -63,8 +71,16 @@ class DocumentAttachmentController extends Controller
         Gate::authorize('manageAttachment', [$attachment->document, $attachment]);
 
         $request->validate([
-            'file' => ['required', 'file', 'max:20480'],
+            'file' => [
+                'required',
+                'file',
+                'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html',
+                'max:20480'
+            ],
             'revision_reason' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'file.mimes' => 'Ek belge olarak sadece PDF, Word, Excel, Görsel (JPG/PNG) ve ZIP/RAR yüklenebilir.',
+            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.'
         ]);
 
         try {

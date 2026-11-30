@@ -15,8 +15,9 @@ class DocumentRevisionAlert extends Notification implements ShouldQueue
 
     public function __construct(
         public Document $document,
-        public string $actionType, // 'checked_out' (Kilitlendi), 'checked_in' (Yeni Versiyon Yüklendi)
-        public string $actorName // İşlemi Yapan Kişi
+        public string $actionType, // 'checked_out' (Kilitlendi), 'checked_in' (Yeni Versiyon Yüklendi), 'force_unlocked' (Kilit Zorla Açıldı)
+        public string $actorName, // İşlemi Yapan Kişi
+        public ?string $reason = null // Zorla kilit açma veya revizyon gerekçesi
     ) {}
 
     public function via(object $notifiable): array
@@ -49,6 +50,10 @@ class DocumentRevisionAlert extends Notification implements ShouldQueue
         if ($this->actionType === 'checked_out') {
             $subjectTemplate = \App\Models\SystemSetting::getByKey('mail_subject_checked_out', '🔒 Belge Kilitlendi: {document_name}');
             $bodyTemplate = \App\Models\SystemSetting::getByKey('mail_body_checked_out', "Sahibi olduğunuz {document_code} kodlu belge üzerinde bir işlem yapıldı.\n\n{actor_name} isimli kullanıcı bu belgeyi revize etmek üzere KİLİTLEDİ. İşlem bitene kadar belge salt-okunurdur.\n\n{action_url}\n\nSistem güvenliği için tarafınıza bilgi verilmiştir.");
+        } elseif ($this->actionType === 'force_unlocked') {
+            $reasonLine = $this->reason ? "\n\nGerekçe: {$this->reason}" : '';
+            $subjectTemplate = '⚠️ Belge Kilidiniz Yönetici Tarafından Açıldı: {document_name}';
+            $bodyTemplate = "Üzerinde çalıştığınız {document_code} kodlu belgenin revizyon kilidi, yönetici ({actor_name}) tarafından zorla açılmıştır.{$reasonLine}\n\n{action_url}";
         } else {
             $subjectTemplate = \App\Models\SystemSetting::getByKey('mail_subject_checked_in', '⬆️ Yeni Versiyon Yüklendi: {document_name}');
             $bodyTemplate = \App\Models\SystemSetting::getByKey('mail_body_checked_in', "Sahibi olduğunuz {document_code} kodlu belge üzerinde bir işlem yapıldı.\n\n{actor_name} isimli kullanıcı belgeye YENİ BİR VERSİYON yükledi ve kilidi kaldırdı.\n\n{action_url}\n\nSistem güvenliği için tarafınıza bilgi verilmiştir.");
@@ -76,6 +81,17 @@ class DocumentRevisionAlert extends Notification implements ShouldQueue
 
     public function toArray(object $notifiable): array
     {
+        if ($this->actionType === 'force_unlocked') {
+            $reasonSuffix = $this->reason ? " (Gerekçe: {$this->reason})" : '';
+            return [
+                'document_id' => $this->document->id,
+                'title' => 'Belge Kilidiniz Zorla Açıldı',
+                'message' => "{$this->actorName}, '{$this->document->document_number}' kodlu belgedeki revizyon kilidinizi kaldırdı.{$reasonSuffix}",
+                'icon' => 'unlock',
+                'url' => route('documents.show', $this->document->id)
+            ];
+        }
+
         $isCheckout = $this->actionType === 'checked_out';
 
         return [

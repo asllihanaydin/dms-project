@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Document;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use App\Services\VaultService;
 
 class SudoController extends Controller
@@ -18,6 +19,8 @@ class SudoController extends Controller
      */
     public function showVault(Document $document)
     {
+        Gate::authorize('view', $document);
+
         // Yetki (süre) kontrolü Servis'e devredildi. P1006 Hatası çözüldü!
         if ($this->vaultService->isVaultUnlocked()) {
             return redirect()->route('documents.show', $document->id);
@@ -31,6 +34,8 @@ class SudoController extends Controller
      */
     public function unlockVault(Request $request, Document $document)
     {
+        Gate::authorize('view', $document);
+
         $validated = $request->validate([
             'password' => 'required|string'
         ]);

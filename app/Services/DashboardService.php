@@ -2,20 +2,22 @@
 
 namespace App\Services;
 
+use App\Models\Department;
 use App\Models\Document;
 use App\Models\DocumentApproval;
 use App\Models\User;
-use Illuminate\Support\Collection;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class DashboardService
 {
     /**
-     * Kullanıcının ve vekalet ettiklerinin bekleyen onaylarını getirir
+     * Kullanıcının ve vekalet ettiklerinin bekleyen onay/kontrol işlemlerini getirir (N+1 Sorgusuz)
      */
     public function getPendingApprovals(array $userIds): Collection
     {
-        $allPending = DocumentApproval::with(['document.currentVersion', 'user'])
+        $allPending = DocumentApproval::with(['document.currentVersion.createdBy', 'document.approvals', 'user'])
             ->whereIn('user_id', $userIds)
             ->where('status', 'pending')
             ->whereHas('document', function ($query) {
@@ -23,13 +25,15 @@ class DashboardService
             })
             ->get();
 
-        // Sadece sırası gelmiş (önceki adımları onaylanmış) olanları filtrele
+        // Sadece sırası gelmiş (önceki adımları onaylanmış) olanları bellek içi (in-memory) filtrele
         return $allPending->filter(function ($approval) {
-            $unapprovedPrevious = DocumentApproval::where('document_id', $approval->document_id)
+            if (!$approval->document) {
+                return false;
+            }
+            return $approval->document->approvals
                 ->where('step_order', '<', $approval->step_order)
                 ->where('status', '!=', 'approved')
-                ->exists();
-            return !$unapprovedPrevious;
+                ->isEmpty();
         });
     }
 
@@ -49,18 +53,32 @@ class DashboardService
      */
     public function getLockedDocuments(int $userId): Collection
     {
-        return Document::with('currentVersion')
+        return Document::with(['currentVersion', 'lockedBy'])
             ->where('is_locked', true)
             ->where('locked_by', $userId)
+            ->orderByDesc('locked_at')
             ->get();
     }
 
     /**
-     * Kullanıcının sisteme yüklediği son 5 belgeyi getirir
+     * Kullanıcının yetki kapsamındaki (authorizedForUser) şu an kilitli olan tüm belgeleri getirir
+     */
+    public function getAuthorizedLockedDocuments(User $user): Collection
+    {
+        return Document::authorizedForUser($user)
+            ->with(['currentVersion', 'lockedBy', 'documentType'])
+            ->where('is_locked', true)
+            ->orderByDesc('locked_at')
+            ->take(8)
+            ->get();
+    }
+
+    /**
+     * Kullanıcının sisteme yüklediği son 5 belgeyi getirir (yetki kapsamıyla korunmuş)
      */
     public function getRecentUploads(int $userId): Collection
     {
-        return Document::with(['currentVersion'])
+        return Document::with(['currentVersion', 'documentType'])
             ->whereHas('versions', function ($q) use ($userId) {
                 $q->where('created_by', $userId);
             })
@@ -70,57 +88,114 @@ class DashboardService
     }
 
     /**
-     * Yaklaşan belgeleri yetkiye göre filtreleyip getirir
-     * DİKKAT: P1132 Uyarıları (User $user) Type-Hint eklenerek çözüldü.
+     * Kullanıcının yetki kapsamındaki son yayınlanan veya revize edilen belgeleri getirir
+     */
+    public function getRecentPublishedOrRevisedDocuments(User $user): Collection
+    {
+        return Document::authorizedForUser($user)
+            ->with(['currentVersion.createdBy', 'documentType', 'relatedDepartment'])
+            ->orderByDesc('updated_at')
+            ->take(6)
+            ->get();
+    }
+
+    /**
+     * Geçerlilik süresi (expire_at) yaklaşan belgeleri yetkiye göre (authorizedForUser) filtreleyip getirir
      */
     public function getExpiringDocuments(User $user): Collection
     {
         $today = Carbon::today();
         $thirtyDaysLater = Carbon::today()->addDays(30);
 
-        $query = Document::whereNotNull('expire_at')
+        return Document::authorizedForUser($user)
+            ->with(['currentVersion', 'documentType'])
+            ->whereNotNull('expire_at')
             ->whereDate('expire_at', '>=', $today)
             ->whereDate('expire_at', '<=', $thirtyDaysLater)
-            ->whereNotIn('status', ['archived', 'rejected']);
-
-        // Eğer üst düzey yetkili değilse, sadece kendi eklediği belgelerin alarmını görsün
-        if (!$user->hasAnyRole(['Super Admin', 'Admin', 'Hukuk'])) {
-            $query->whereHas('versions', function ($q) use ($user) {
-                $q->where('created_by', $user->id);
-            });
-        }
-
-        return $query->orderBy('expire_at', 'asc')->take(7)->get();
+            ->whereNotIn('status', ['archived', 'rejected'])
+            ->orderBy('expire_at', 'asc')
+            ->take(7)
+            ->get();
     }
 
     /**
-     * Dashboard üstündeki özet sayıları (Card) hesaplar
+     * Periyodik gözden geçirme tarihi (review_at) yaklaşan veya geçmiş belgeleri yetkiye göre getirir
+     */
+    public function getReviewDueDocuments(User $user): Collection
+    {
+        $thresholdDate = Carbon::today()->addDays(30);
+
+        return Document::authorizedForUser($user)
+            ->with(['currentVersion.createdBy', 'documentType', 'relatedDepartment'])
+            ->whereNotNull('review_at')
+            ->whereDate('review_at', '<=', $thresholdDate)
+            ->whereNotIn('status', ['archived', 'rejected'])
+            ->orderBy('review_at', 'asc')
+            ->take(8)
+            ->get();
+    }
+
+    /**
+     * Kullanıcının yetki kapsamındaki belgelerin departman bazlı dağılım özetini getirir
+     */
+    public function getDepartmentDistribution(User $user): Collection
+    {
+        $rows = Document::authorizedForUser($user)
+            ->select('related_department_id', DB::raw('COUNT(*) as total'))
+            ->groupBy('related_department_id')
+            ->orderByDesc('total')
+            ->get();
+
+        $deptIds = $rows->pluck('related_department_id')->filter()->unique()->values()->all();
+        $deptNames = Department::whereIn('id', $deptIds)->pluck('name', 'id');
+
+        $totalDocs = max(1, (int) $rows->sum('total'));
+
+        return $rows->map(function ($row) use ($deptNames, $totalDocs) {
+            $deptId = $row->related_department_id;
+            $name = $deptId ? ($deptNames[$deptId] ?? 'Diğer Departman') : 'Genel (Tüm Şirket)';
+            $count = (int) $row->total;
+
+            return (object) [
+                'department_id' => $deptId,
+                'name' => $name,
+                'count' => $count,
+                'percentage' => round(($count / $totalDocs) * 100, 1),
+            ];
+        });
+    }
+
+    /**
+     * Dashboard üstündeki özet sayıları (Card) tekil/optimize sorgularla hesaplar
      */
     public function getQuickStats(User $user): array
     {
+        $counts = Document::authorizedForUser($user)
+            ->selectRaw("COUNT(*) as total_accessible, SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END) as total_archived")
+            ->first();
+
         return [
-            'accessible' => Document::authorizedForUser($user)->count(),
-            'archived' => Document::authorizedForUser($user)->where('status', 'archived')->count(),
-            'drafts' => Document::whereHas('versions', function ($q) use ($user) {
-                $q->where('created_by', $user->id);
-            })->whereIn('status', ['draft', 'rejected'])->count()
+            'accessible' => (int) ($counts->total_accessible ?? 0),
+            'archived' => (int) ($counts->total_archived ?? 0),
+            'drafts' => Document::authorizedForUser($user)
+                ->whereHas('versions', function ($q) use ($user) {
+                    $q->where('created_by', $user->id);
+                })
+                ->whereIn('status', ['draft', 'rejected'])
+                ->count(),
         ];
     }
 
     /**
-     * Kullanıcının favorilerini (arama filtresiyle birlikte) yetki kontrolünden geçirerek getirir
+     * Kullanıcının favorilerini (arama filtresiyle birlikte) SQL seviyesinde yetki kontrolünden geçirerek getirir
      */
     public function getFavoriteDocuments(User $user, ?string $keyword): Collection
     {
-        $favorites = $user->favorites()
-            ->with(['documentType', 'currentVersion'])
+        return $user->favorites()
+            ->with(['documentType', 'currentVersion.createdBy', 'folder'])
+            ->authorizedForUser($user)
             ->searchInFavorites($keyword)
             ->latest('document_user_favorites.created_at')
             ->get();
-
-        // Kullanıcının favoriye eklediği ama sonradan yetkisinin alındığı belgeleri listeden çıkar
-        return $favorites->filter(function ($document) use ($user) {
-            return $user->can('view', $document);
-        });
     }
 }

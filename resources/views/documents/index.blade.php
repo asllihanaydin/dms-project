@@ -62,80 +62,214 @@
 
     </div>
 
+    {{-- FAZ 4: KAYITLI FİLTRELERİM & GELİŞMİŞ ARAMA PANELİ --}}
     <div class="filter-panel glass-card mb-30"
         style="padding: 20px; border-radius: 12px; background: #fff; box-shadow: 0 4px 15px rgba(0,0,0,0.03); border: 1px solid var(--border-color);">
 
-        <form id="searchForm"
-            style="display: grid; grid-template-columns: 2fr 1fr 1fr 1.2fr 1.2fr; gap: 15px; align-items: flex-end;">
+        {{-- 1. Kayıtlı Filtrelerim Barı --}}
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid #f1f5f9;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-size: 0.78rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; display: inline-flex; align-items: center; gap: 5px;">
+                    <i data-lucide="bookmark" style="width: 15px; color: var(--primary-color);"></i>
+                    {{ __('Kayıtlı Filtrelerim:') }}
+                </span>
 
-            <div style="position: relative;">
-                <label
-                    style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">{{ __('Kelime ile Ara') }}</label>
-                <i data-lucide="search"
-                    style="position: absolute; left: 15px; bottom: 12px; color: var(--text-muted); width: 18px;"></i>
-                <input type="text" id="liveSearchInput" name="q" value="{{ request('q') }}" class="form-control"
-                    placeholder="{{ __('Belge Adı, No veya İçerik...') }}"
-                    style="width: 100%; padding: 10px 15px 10px 42px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.95rem;">
-                <i data-lucide="loader" id="searchSpinner" class="spin"
-                    style="position: absolute; right: 15px; bottom: 12px; color: var(--primary-color); width: 18px; display: none;"></i>
+                @if (isset($savedFilters) && $savedFilters->isNotEmpty())
+                    @foreach ($savedFilters as $sf)
+                        <div style="display: inline-flex; align-items: center; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 999px; overflow: hidden;">
+                            <a href="{{ route('documents.index', is_array($sf->filters_json) ? $sf->filters_json : []) }}"
+                                style="padding: 4px 10px 4px 12px; font-size: 0.8rem; font-weight: 600; color: #1e40af; text-decoration: none;">
+                                {{ $sf->name }}
+                            </a>
+                            <form action="{{ route('saved-filters.destroy', $sf->id) }}" method="POST" style="margin: 0; display: inline-flex;"
+                                onsubmit="return confirm('Bu kayıtlı filtreyi silmek istediğinize emin misiniz?');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" title="{{ __('Kayıtlı Filtreyi Sil') }}"
+                                    style="background: transparent; border: none; border-left: 1px solid #bfdbfe; color: #dc2626; padding: 4px 8px; cursor: pointer; font-size: 0.8rem; line-height: 1;">
+                                    &times;
+                                </button>
+                            </form>
+                        </div>
+                    @endforeach
+                @else
+                    <span style="font-size: 0.8rem; color: var(--text-muted); font-style: italic;">
+                        {{ __('Henüz kayıtlı bir filtreniz yok. Aşağıdan kriter seçip kaydedebilirsiniz.') }}
+                    </span>
+                @endif
             </div>
 
-            <div>
-                <label
-                    style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">{{ __('Başlangıç Tarihi') }}</label>
-                <input type="date" name="start_date" id="startDate" class="form-control"
-                    value="{{ request('start_date') }}"
-                    style="width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.95rem; color: var(--text-color);">
+            {{-- Mevcut Filtreyi Kaydet Formu --}}
+            <form action="{{ route('saved-filters.store') }}" method="POST" id="saveCurrentFilterForm"
+                style="display: flex; align-items: center; gap: 8px; margin: 0;">
+                @csrf
+                <input type="hidden" name="module" value="documents">
+                <input type="hidden" name="filters_json" id="savedFiltersJsonInput">
+                <input type="text" name="name" class="form-control" required maxlength="100"
+                    placeholder="{{ __('Filtre adı (Örn: Kalite Kilitli)...') }}"
+                    style="height: 34px; font-size: 0.82rem; width: 210px; padding: 4px 10px;">
+                <button type="submit" class="btn btn-sm btn-outline-primary"
+                    style="height: 34px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 0.8rem;">
+                    <i data-lucide="bookmark-plus" style="width: 14px;"></i> {{ __('Filtreyi Kaydet') }}
+                </button>
+            </form>
+        </div>
+
+        {{-- 2. Gelişmiş Arama ve Filtre Formu --}}
+        <form id="searchForm" method="GET" action="{{ route('documents.index') }}">
+            <div style="display: grid; grid-template-columns: 2fr 1.1fr 1.1fr 1fr 1fr; gap: 14px; align-items: flex-end; margin-bottom: 14px;">
+                {{-- Kelime ile Ara --}}
+                <div style="position: relative;">
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Kelime ile Ara') }}
+                    </label>
+                    <i data-lucide="search" style="position: absolute; left: 14px; bottom: 11px; color: var(--text-muted); width: 17px;"></i>
+                    <input type="text" id="liveSearchInput" name="q" value="{{ request('q') }}" class="form-control"
+                        placeholder="{{ __('Belge Adı, No, Etiket veya OCR İçeriği...') }}"
+                        style="width: 100%; height: 40px; padding: 8px 14px 8px 40px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.9rem;">
+                    <i data-lucide="loader" id="searchSpinner" class="spin"
+                        style="position: absolute; right: 14px; bottom: 11px; color: var(--primary-color); width: 17px; display: none;"></i>
+                </div>
+
+                {{-- Statü Durumu (AKTİF) --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Statü Durumu') }}
+                    </label>
+                    <select id="statusFilter" name="status" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="">{{ __('Tüm Statüler') }}</option>
+                        <option value="draft" {{ request('status') === 'draft' ? 'selected' : '' }}>{{ __('Taslak') }}</option>
+                        <option value="pending_approval" {{ in_array(request('status'), ['pending', 'pending_approval'], true) ? 'selected' : '' }}>{{ __('Onay Bekleyenler') }}</option>
+                        <option value="approved" {{ request('status') === 'approved' ? 'selected' : '' }}>{{ __('Onaylandı (Yayın Bekliyor)') }}</option>
+                        <option value="published" {{ request('status') === 'published' ? 'selected' : '' }}>{{ __('Yayında Olanlar') }}</option>
+                        <option value="rejected" {{ request('status') === 'rejected' ? 'selected' : '' }}>{{ __('Reddedilenler') }}</option>
+                        <option value="archived" {{ request('status') === 'archived' ? 'selected' : '' }}>{{ __('Yürürlükten Kaldırılanlar (Arşiv)') }}</option>
+                    </select>
+                </div>
+
+                {{-- Gizlilik Seviyesi --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Gizlilik Seviyesi') }}
+                    </label>
+                    <select id="privacyFilter" name="privacy" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="">{{ __('Tüm Gizlilikler') }}</option>
+                        @if (isset($privacyLevels))
+                            @foreach ($privacyLevels as $key => $label)
+                                <option value="{{ $key }}" {{ request('privacy') == $key ? 'selected' : '' }}>
+                                    {{ __($label) }}
+                                </option>
+                            @endforeach
+                        @endif
+                    </select>
+                </div>
+
+                {{-- Başlangıç Tarihi --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Başlangıç Tarihi') }}
+                    </label>
+                    <input type="date" name="start_date" id="startDate" class="form-control"
+                        value="{{ request('start_date') }}"
+                        style="width: 100%; height: 40px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                </div>
+
+                {{-- Bitiş Tarihi --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Bitiş Tarihi') }}
+                    </label>
+                    <input type="date" name="end_date" id="endDate" class="form-control"
+                        value="{{ request('end_date') }}"
+                        style="width: 100%; height: 40px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                </div>
             </div>
 
-            <div>
-                <label
-                    style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">{{ __('Bitiş Tarihi') }}</label>
-                <input type="date" name="end_date" id="endDate" class="form-control" value="{{ request('end_date') }}"
-                    style="width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.95rem; color: var(--text-color);">
-            </div>
-
-            {{-- <div style="position: relative;">
-                <label
-                    style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">{{ __('Statü Durumu') }}</label>
-                <i data-lucide="activity"
-                    style="position: absolute; left: 12px; bottom: 12px; color: var(--text-muted); width: 16px; pointer-events: none;"></i>
-                <select id="statusFilter" name="status" class="form-control"
-                    style="width: 100%; padding: 10px 15px 10px 36px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border-color); font-size: 0.95rem; color: var(--text-color);">
-                    <option value="">{{ __('Tüm Statüler') }}</option>
-                    <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>📝 {{ __('Taslak') }}
-                    </option>
-                    <option value="pending" {{ request('status') == 'pending' ? 'selected' : '' }}>⏳
-                        {{ __('Onay Bekleyenler') }}
-                    </option>
-                    <option value="published" {{ request('status') == 'published' ? 'selected' : '' }}>✅
-                        {{ __('Onaylı Belgeler (Yayında Olanlar)') }}
-                    </option>
-                    <option value="rejected" {{ request('status') == 'rejected' ? 'selected' : '' }}>❌
-                        {{ __('Reddedilenler') }}
-                    </option>
-                    <option value="archived" {{ request('status') == 'archived' ? 'selected' : '' }}>🗄️
-                        {{ __('Arşivlenenler') }}
-                    </option>
-                </select>
-            </div> --}}
-
-            <div style="position: relative;">
-                <label
-                    style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">{{ __('Gizlilik Seviyesi') }}</label>
-                <i data-lucide="shield"
-                    style="position: absolute; left: 12px; bottom: 12px; color: var(--text-muted); width: 16px; pointer-events: none;"></i>
-                <select id="privacyFilter" name="privacy" class="form-control"
-                    style="width: 100%; padding: 10px 15px 10px 36px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border-color); font-size: 0.95rem; color: var(--text-color);">
-                    <option value="">{{ __('Tüm Gizlilikler') }}</option>
-                    @if (isset($privacyLevels))
-                        @foreach ($privacyLevels as $key => $label)
-                            <option value="{{ $key }}" {{ request('privacy') == $key ? 'selected' : '' }}>
-                                {{ __($label) }}
+            {{-- 2. Satır: Departman, Klasör, Doküman Tipi, Etiket ve Özel Durum Filtreleri --}}
+            <div style="display: grid; grid-template-columns: 1.2fr 1.4fr 1.2fr 1fr auto; gap: 14px; align-items: flex-end;">
+                {{-- Departman --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('İlgili Departman') }}
+                    </label>
+                    <select id="departmentFilter" name="department_id" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="">{{ __('Tüm Departmanlar') }}</option>
+                        @foreach ($departments ?? [] as $dept)
+                            <option value="{{ $dept->id }}" {{ (string) request('department_id') === (string) $dept->id ? 'selected' : '' }}>
+                                {{ $dept->name }}
                             </option>
                         @endforeach
-                    @endif
-                </select>
+                    </select>
+                </div>
+
+                {{-- Klasör --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Klasör / Dizin') }}
+                    </label>
+                    <select id="folderFilter" name="folder_id" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="">{{ __('Tüm Klasörler') }}</option>
+                        @foreach ($flatFolders ?? [] as $fId => $fPath)
+                            <option value="{{ $fId }}" {{ (string) request('folder_id') === (string) $fId ? 'selected' : '' }}>
+                                {{ $fPath }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                {{-- Doküman Tipi --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Doküman Tipi') }}
+                    </label>
+                    <select id="docTypeFilter" name="document_type_id" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="">{{ __('Tüm Doküman Tipleri') }}</option>
+                        @foreach ($documentTypes ?? [] as $dt)
+                            <option value="{{ $dt->id }}" {{ (string) request('document_type_id') === (string) $dt->id ? 'selected' : '' }}>
+                                {{ $dt->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                {{-- Etiket --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Etiket') }}
+                    </label>
+                    <select id="tagFilter" name="tag_id" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="">{{ __('Tüm Etiketler') }}</option>
+                        @foreach ($tags ?? [] as $tag)
+                            <option value="{{ $tag->id }}" {{ (string) request('tag_id') === (string) $tag->id ? 'selected' : '' }}>
+                                #{{ $tag->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                {{-- Özel Checkbox Filtreleri ve Sıfırlama --}}
+                <div style="display: flex; align-items: center; gap: 12px; height: 40px;">
+                    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; color: #b45309; background: #fffbeb; border: 1px solid #fcd34d; padding: 7px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap;">
+                        <input type="checkbox" id="isLockedFilter" name="is_locked" value="1" {{ request()->boolean('is_locked') ? 'checked' : '' }}>
+                        <i data-lucide="lock" style="width: 14px;"></i> {{ __('Sadece Kilitli') }}
+                    </label>
+
+                    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 7px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap;">
+                        <input type="checkbox" id="reviewDueFilter" name="review_due" value="1" {{ request()->boolean('review_due') ? 'checked' : '' }}>
+                        <i data-lucide="calendar-clock" style="width: 14px;"></i> {{ __('Gözden Geçirme Yaklaşan') }}
+                    </label>
+
+                    <a href="{{ route('documents.index') }}" class="btn btn-outline-secondary" title="{{ __('Tüm Filtreleri Temizle') }}"
+                        style="height: 38px; padding: 0 12px; display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; white-space: nowrap;">
+                        <i data-lucide="rotate-ccw" style="width: 14px;"></i> {{ __('Sıfırla') }}
+                    </a>
+                </div>
             </div>
         </form>
     </div>
@@ -157,60 +291,83 @@
             const endDate = document.getElementById('endDate');
             const statusFilter = document.getElementById('statusFilter');
             const privacyFilter = document.getElementById('privacyFilter');
+            const departmentFilter = document.getElementById('departmentFilter');
+            const folderFilter = document.getElementById('folderFilter');
+            const docTypeFilter = document.getElementById('docTypeFilter');
+            const tagFilter = document.getElementById('tagFilter');
+            const isLockedFilter = document.getElementById('isLockedFilter');
+            const reviewDueFilter = document.getElementById('reviewDueFilter');
             const listContainer = document.getElementById('document-list-container');
             const spinner = document.getElementById('searchSpinner');
+            const saveFilterForm = document.getElementById('saveCurrentFilterForm');
+            const savedFiltersJsonInput = document.getElementById('savedFiltersJsonInput');
 
             if (!searchInput || !listContainer) return;
 
             let debounceTimer;
 
-            // Ortak Fetch Fonksiyonu (Hem yazıya hem tarihe hem seçimlere bakar)
+            function collectCurrentFilters() {
+                return {
+                    q: searchInput ? searchInput.value.trim() : '',
+                    start_date: startDate ? startDate.value : '',
+                    end_date: endDate ? endDate.value : '',
+                    status: statusFilter ? statusFilter.value : '',
+                    privacy: privacyFilter ? privacyFilter.value : '',
+                    department_id: departmentFilter ? departmentFilter.value : '',
+                    folder_id: folderFilter ? folderFilter.value : '',
+                    document_type_id: docTypeFilter ? docTypeFilter.value : '',
+                    tag_id: tagFilter ? tagFilter.value : '',
+                    is_locked: (isLockedFilter && isLockedFilter.checked) ? '1' : '',
+                    review_due: (reviewDueFilter && reviewDueFilter.checked) ? '1' : ''
+                };
+            }
+
+            if (saveFilterForm && savedFiltersJsonInput) {
+                saveFilterForm.addEventListener('submit', function () {
+                    savedFiltersJsonInput.value = JSON.stringify(collectCurrentFilters());
+                });
+            }
+
             const triggerSearch = () => {
                 clearTimeout(debounceTimer);
 
                 if (spinner) spinner.style.display = 'block';
-                listContainer.style.opacity = '0.5'; // Yükleniyor hissi (Fade)
+                listContainer.style.opacity = '0.5';
 
                 debounceTimer = setTimeout(() => {
-                    const query = searchInput.value;
-                    const start = startDate ? startDate.value : '';
-                    const end = endDate ? endDate.value : '';
-                    const status = statusFilter ? statusFilter.value : '';
-                    const privacy = privacyFilter ? privacyFilter.value : '';
-
-                    fetchDocuments(query, start, end, status, privacy);
-                }, 400); // Kullanıcı yazmayı bitirdikten 400ms sonra isteği atar
+                    fetchDocuments(collectCurrentFilters());
+                }, 350);
             };
 
-            // Event Listeners (Tüm Input ve Select'ler değiştiğinde tetiklenir)
             searchInput.addEventListener('input', triggerSearch);
-            if (startDate) startDate.addEventListener('change', triggerSearch);
-            if (endDate) endDate.addEventListener('change', triggerSearch);
-            if (statusFilter) statusFilter.addEventListener('change', triggerSearch);
-            if (privacyFilter) privacyFilter.addEventListener('change', triggerSearch);
+            [
+                startDate,
+                endDate,
+                statusFilter,
+                privacyFilter,
+                departmentFilter,
+                folderFilter,
+                docTypeFilter,
+                tagFilter,
+                isLockedFilter,
+                reviewDueFilter
+            ].forEach(el => {
+                if (el) el.addEventListener('change', triggerSearch);
+            });
 
-            function fetchDocuments(query, start, end, status, privacy) {
+            function fetchDocuments(filters) {
                 const url = new URL(window.location.href);
 
-                // URL Parametrelerini Dinamik Oluştur
-                if (query) url.searchParams.set('q', query);
-                else url.searchParams.delete('q');
+                Object.keys(filters).forEach(key => {
+                    if (filters[key]) {
+                        url.searchParams.set(key, filters[key]);
+                    } else {
+                        url.searchParams.delete(key);
+                    }
+                });
 
-                if (start) url.searchParams.set('start_date', start);
-                else url.searchParams.delete('start_date');
-
-                if (end) url.searchParams.set('end_date', end);
-                else url.searchParams.delete('end_date');
-
-                if (status) url.searchParams.set('status', status);
-                else url.searchParams.delete('status');
-
-                if (privacy) url.searchParams.set('privacy', privacy);
-                else url.searchParams.delete('privacy');
-
-                url.searchParams.delete('page'); // Yeni aramada sayfayı daima 1'e sıfırla
-
-                window.history.pushState({}, '', url); // Kopyala/Yapıştır uyumlu kalması için linki güncelle
+                url.searchParams.delete('page');
+                window.history.pushState({}, '', url);
 
                 fetch(url, {
                         method: 'GET',
@@ -225,7 +382,7 @@
                     })
                     .then(html => {
                         listContainer.innerHTML = html;
-                        lucide.createIcons(); // Yeni gelen tablodaki ikonları çiz (Çok Önemli!)
+                        lucide.createIcons();
                     })
                     .catch(error => {
                         console.error('{{ __('Arama hatası') }}', error);
@@ -235,13 +392,13 @@
                         listContainer.style.opacity = '1';
                     });
             }
+
             // --- FAVORİ TOGGLE (YILDIZ) İŞLEMİ ---
-            // Blade üzerinden CSRF token'ı doğrudan alıyoruz (Meta etiketi hatasını önler)
             const csrfToken = '{{ csrf_token() }}';
 
             listContainer.addEventListener('click', async function(e) {
                 const btn = e.target.closest('.toggle-fav-btn');
-                if (!btn) return; // Tıklanan yer favori butonu değilse çık
+                if (!btn) return;
 
                 e.preventDefault();
                 e.stopPropagation();
@@ -249,7 +406,6 @@
                 const docId = btn.getAttribute('data-id');
                 const icon = btn.querySelector('.fav-icon');
 
-                // Optimistic UI (Sunucuyu beklemeden yıldızı anında doldur/boşalt)
                 const isCurrentlyFav = icon.style.fill !== 'none';
                 icon.style.fill = isCurrentlyFav ? 'none' : 'var(--warning-color)';
                 btn.style.transform = "scale(1.2)";
@@ -269,10 +425,8 @@
 
                     if (!response.ok) throw new Error(data.message || 'Sunucu hatası oluştu');
 
-                    // Sunucudan gelen kesin sonuca göre yıldızı tekrar güncelle
                     icon.style.fill = data.is_favorited ? 'var(--warning-color)' : 'none';
                 } catch (error) {
-                    // Hata olursa yıldızı eski haline geri döndür
                     icon.style.fill = isCurrentlyFav ? 'var(--warning-color)' : 'none';
                     console.error('{{ __('Favori işlemi başarısız:') }}', error);
                 }
@@ -280,7 +434,6 @@
         });
     </script>
     <style>
-        /* Lucide ikonu dönme efekti için minik bir CSS */
         @keyframes spin {
             from {
                 transform: translateY(-50%) rotate(0deg);
@@ -295,28 +448,6 @@
             animation: spin 1s linear infinite;
         }
 
-        /* Arama barı için responsive grid ayarı */
-        @media (max-width: 1024px) {
-            #searchForm {
-                grid-template-columns: 1fr 1fr;
-            }
-
-            #searchForm>div:first-child {
-                grid-column: span 2;
-            }
-        }
-
-        @media (max-width: 640px) {
-            #searchForm {
-                grid-template-columns: 1fr;
-            }
-
-            #searchForm>div:first-child {
-                grid-column: span 1;
-            }
-        }
-
-        /* YENİ: Tıklanabilir İstatistik Kartları CSS'i */
         .stat-card {
             padding: 20px;
             border-radius: 12px;
@@ -325,7 +456,6 @@
             gap: 15px;
             box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
             text-decoration: none;
-            /* Link alt çizgisini kaldırır */
             color: inherit;
             transition: all 0.25s ease;
             cursor: pointer;
@@ -333,17 +463,13 @@
 
         .stat-card:hover {
             transform: translateY(-4px);
-            /* Kartı hafifçe yukarı kaldırır */
             box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-            /* Gölgeleri derinleştirir */
         }
 
         .stat-card:active {
             transform: translateY(-1px);
-            /* Tıklanma hissi verir */
         }
 
-        /* --- DİNAMİK RENK TEMALARI (Model ile Senkronize) --- */
         .theme-success {
             background-color: #f0fdf4;
             color: #166534;
@@ -410,7 +536,6 @@
             color: #64748b;
         }
 
-        /* Ortak Rozet Sınıfı Eklentisi */
         .badge.theme-success,
         .badge.theme-danger,
         .badge.theme-info,
@@ -425,7 +550,6 @@
             align-items: center;
         }
 
-        /* --- TIKLANABİLİR KART (WIDGET) ANİMASYONLARI --- */
         .filter-card {
             padding: 20px;
             border-radius: 12px;

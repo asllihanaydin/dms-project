@@ -31,7 +31,7 @@ class AuthController extends Controller
 
         // 2. ZIRH: Google reCAPTCHA API Doğrulaması (Arka Plan)
         // Kullanıcı arayüzde tiki işaretlese bile, arka planda Google'a "Bu token gerçek mi?" diye soruyoruz.
-        $recaptchaResponse = Http::withoutVerifying()->asForm()->post('https://www.google.com/recaptcha/api/siteverify', [
+        $recaptchaResponse = Http::withOptions(['verify' => !app()->isLocal()])->asForm()->post('https://www.google.com/recaptcha/api/siteverify', [
             'secret' => config('services.recaptcha.secret_key'),
             'response' => $request->input('g-recaptcha-response'),
             'remoteip' => $request->ip(),
@@ -62,6 +62,11 @@ class AuthController extends Controller
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
-        return redirect()->route('login');
+
+        if (app()->environment('local')) {
+            return redirect()->route('login');
+        }
+
+        return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi');
     }
 }

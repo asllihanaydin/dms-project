@@ -17,19 +17,30 @@ class DocumentAttachmentService
 {
     private function validateMimeType(UploadedFile $file): void
     {
-        $allowedMimes = config('dms.uploads.allowed_extensions', [
+        $allowedExtensions = (array) config('dms.uploads.allowed_extensions', [
+            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html'
+        ]);
+
+        $allowedMimes = [
             'application/pdf',
             'image/jpeg',
             'image/png',
             'application/msword',
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             'application/vnd.ms-excel',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        ]);
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/zip',
+            'application/x-zip-compressed',
+            'application/x-rar-compressed',
+            'application/vnd.rar',
+            'text/html',
+            'text/plain',
+        ];
 
-        // Extension check yapıyoruz config yapına uygun olarak
         $ext = strtolower($file->getClientOriginalExtension());
-        if (!in_array($ext, $allowedMimes)) {
+        $detectedMime = $file->getMimeType();
+
+        if (!in_array($ext, $allowedExtensions) || ($detectedMime && !in_array($detectedMime, $allowedMimes))) {
             throw new Exception("Bu dosya formatının ({$ext}) ek olarak yüklenmesine izin verilmiyor.");
         }
     }
@@ -195,7 +206,8 @@ class DocumentAttachmentService
      */
     private function createVersion(DocumentAttachment $attachment, UploadedFile $file, int $vNumber, ?string $reason, int $userId)
     {
-        $fileName = Str::uuid() . '.' . $file->getClientOriginalExtension();
+        $safeExt = $file->extension() ?: strtolower($file->getClientOriginalExtension());
+        $fileName = Str::uuid() . '.' . $safeExt;
         $directory = 'secure_documents/attachments/' . date('Y/m');
         $savedPath = $file->storeAs($directory, $fileName, 'local');
 
@@ -210,7 +222,7 @@ class DocumentAttachmentService
             'version_number' => $vNumber,
             'original_name' => $file->getClientOriginalName(),
             'file_path' => $savedPath,
-            'mime_type' => $file->getClientMimeType(),
+            'mime_type' => $file->getMimeType() ?? $file->getClientMimeType(),
             'file_size' => $file->getSize(),
             'created_by' => $userId,
             'is_current' => true,

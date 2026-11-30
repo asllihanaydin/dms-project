@@ -13,33 +13,44 @@ use Exception;
 class DocumentApprovalService
 {
     /**
-     * 1. AKIŞI BAŞLAT: Belge için sıralı ve paralel onaycıları atar.
+     * 1. AKIŞI BAŞLAT: Belge için sıralı ve paralel onaycıları (Kontrol Eden / Onaylayan) atar.
      */
-    public function startWorkflow(Document $document, array $approvers, int $userId, string $ip, string $userAgent): void
+    public function startWorkflow(Document $document, array $approvers, int $userId, string $ip, string $userAgent, bool $autoPublish = true): void
     {
         // Bildirim atılacak ilk adım kullanıcılarını transaction dışında toplamak için değişken:
         $firstStepUsers = [];
 
-        DB::transaction(function () use ($document, $approvers, $userId, $ip, $userAgent, &$firstStepUsers) {
+        DB::transaction(function () use ($document, $approvers, $userId, $ip, $userAgent, $autoPublish, &$firstStepUsers) {
             $document->approvals()->delete();
 
             foreach ($approvers as $approver) {
+                $roleType = in_array(($approver['role_type'] ?? 'approver'), ['reviewer', 'approver'], true)
+                    ? $approver['role_type']
+                    : 'approver';
+
                 DocumentApproval::create([
                     'document_id' => $document->id,
                     'user_id' => $approver['user_id'],
                     'step_order' => $approver['step_order'],
+                    'role_type' => $roleType,
                     'status' => 'pending'
                 ]);
             }
 
-            $document->update(['status' => 'pending_approval']);
+            $document->updateQuietly([
+                'status' => 'pending_approval',
+                'auto_publish_on_approval' => $autoPublish,
+            ]);
 
             AuditLog::create([
                 'user_id' => $userId,
                 'event' => 'workflow_started',
                 'auditable_type' => Document::class,
                 'auditable_id' => $document->id,
-                'new_values' => ['approvers_count' => count($approvers)],
+                'new_values' => [
+                    'approvers_count' => count($approvers),
+                    'auto_publish' => $autoPublish,
+                ],
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,
             ]);
@@ -118,22 +129,36 @@ class DocumentApprovalService
                 ->exists();
 
             if (!$pendingApprovalsExist) {
-                $document->update(['status' => 'published', 'is_locked' => false, 'locked_by' => null]);
-                /** @var \App\Models\DocumentVersion|null $latestVersion */
-                $latestVersion = $document->versions()->orderBy('version_number', 'desc')->first();
-                if ($latestVersion && !$latestVersion->is_current) {
-                    $document->versions()->update(['is_current' => false]); // Diğerlerini kapat
-                    $latestVersion->update(['is_current' => true]); // Yeniyi parlat!
-                }
+                $autoPublish = (bool) ($document->auto_publish_on_approval ?? true);
+                $finalStatus = $autoPublish ? 'published' : 'approved';
 
-                AuditLog::create([
-                    'user_id' => null,
-                    'event' => 'document_published',
-                    'auditable_type' => Document::class,
-                    'auditable_id' => $document->id,
+                $document->updateQuietly([
+                    'status' => $finalStatus,
+                    'is_locked' => false,
+                    'locked_by' => null,
+                    'locked_at' => null,
                 ]);
 
-                $isFullyApproved = true; // Bayrağı kaldır
+                /** @var \App\Models\DocumentVersion|null $latestVersion */
+                $latestVersion = $document->versions()->orderBy('id', 'desc')->first();
+                if ($latestVersion && !$latestVersion->is_current) {
+                    $document->versions()->update(['is_current' => false]);
+                    $latestVersion->updateQuietly(['is_current' => true]);
+                }
+
+                if ($autoPublish) {
+                    AuditLog::create([
+                        'user_id' => $userId,
+                        'event' => 'document_published',
+                        'auditable_type' => Document::class,
+                        'auditable_id' => $document->id,
+                        'new_values' => ['version' => $latestVersion?->version_number ?? '1.0'],
+                        'ip_address' => $ip,
+                        'user_agent' => $userAgent,
+                    ]);
+                }
+
+                $isFullyApproved = true;
             } else {
                 $currentStepPending = DocumentApproval::where('document_id', $document->id)
                     ->where('step_order', $approval->step_order)
@@ -209,7 +234,7 @@ class DocumentApprovalService
                 'action_date' => now()
             ]);
 
-            $document->update(['status' => 'rejected']);
+            $document->updateQuietly(['status' => 'rejected']);
 
             AuditLog::create([
                 'user_id' => $userId,
@@ -228,5 +253,84 @@ class DocumentApprovalService
         if ($owner) {
             $owner->notify(new WorkflowActionRequired($document, 'rejected', $comment));
         }
+    }
+
+    /**
+     * 4. ONAYLANMIŞ BELGEYİ YAYINLA (Approved / Draft -> Published)
+     */
+    public function publishDocument(Document $document, int $userId, string $ip, string $userAgent): void
+    {
+        if (!in_array($document->status, ['approved', 'draft'], true)) {
+            throw new Exception('Yalnızca onaylanmış veya taslak durumundaki belgeler yayınlanabilir.');
+        }
+
+        DB::transaction(function () use ($document, $userId, $ip, $userAgent) {
+            $oldStatus = $document->status;
+            $latestVersion = $document->versions()->orderBy('id', 'desc')->first();
+            if ($latestVersion && !$latestVersion->is_current) {
+                $document->versions()->update(['is_current' => false]);
+                $latestVersion->updateQuietly(['is_current' => true]);
+            }
+
+            $document->updateQuietly([
+                'status' => 'published',
+                'is_locked' => false,
+                'locked_by' => null,
+                'locked_at' => null,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $userId,
+                'event' => 'document_published',
+                'auditable_type' => Document::class,
+                'auditable_id' => $document->id,
+                'old_values' => ['status' => $oldStatus],
+                'new_values' => [
+                    'status' => 'published',
+                    'version' => $latestVersion?->version_number ?? '1.0',
+                ],
+                'ip_address' => $ip,
+                'user_agent' => $userAgent,
+            ]);
+
+            if ($latestVersion) {
+                \App\Jobs\ProcessDocumentForRAGJob::dispatch($latestVersion)->afterCommit();
+            }
+        });
+    }
+
+    /**
+     * 5. BELGEYİ İPTAL / ARŞİVE AL (Obsolete / Archived)
+     */
+    public function archiveDocument(Document $document, string $reason, int $userId, string $ip, string $userAgent): void
+    {
+        if ($document->status === 'archived') {
+            throw new Exception('Bu belge zaten arşivlenmiş (obsolete) durumda.');
+        }
+
+        DB::transaction(function () use ($document, $reason, $userId, $ip, $userAgent) {
+            $oldStatus = $document->status;
+
+            $document->updateQuietly([
+                'status' => 'archived',
+                'is_locked' => false,
+                'locked_by' => null,
+                'locked_at' => null,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $userId,
+                'event' => 'document_archived',
+                'auditable_type' => Document::class,
+                'auditable_id' => $document->id,
+                'old_values' => ['status' => $oldStatus],
+                'new_values' => [
+                    'status' => 'archived',
+                    'reason' => $reason,
+                ],
+                'ip_address' => $ip,
+                'user_agent' => $userAgent,
+            ]);
+        });
     }
 }

@@ -224,9 +224,9 @@
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a href="{{ route('documents.create') }}" class="nav-link {{ request()->routeIs('documents.create') ? 'active' : '' }}">
+                            <a href="{{ route('documents.create') }}" class="nav-link {{ request()->routeIs('documents.create', 'documents.batch.*') ? 'active' : '' }}">
                                 <i data-lucide="upload-cloud" class="nav-icon"></i>
-                                <span class="nav-text">{{ __('Yeni Belge Yükle') }}</span>
+                                <span class="nav-text">{{ __('Toplu Yükleme & Revizyon') }}</span>
                             </a>
                         </li>
                     @endcan
@@ -322,6 +322,15 @@
                             </li>
                         @endcan
 
+                        @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) || auth()->user()->hasAnyPermission(['document.manage_all', 'document.restore', 'document.force_delete']))
+                            <li class="nav-item">
+                                <a href="{{ route('trash.index') }}" class="nav-link {{ request()->routeIs('trash.*') ? 'active' : '' }}">
+                                    <i data-lucide="trash-2" class="nav-icon"></i>
+                                    <span class="nav-text">{{ __('Çöp Kutusu') }}</span>
+                                </a>
+                            </li>
+                        @endif
+
                         @if (auth()->user()->hasRole('Super Admin'))
                             <li class="nav-item">
                                 <a href="{{ route('system.logs.index') }}" class="nav-link {{ request()->routeIs('system.logs.index') ? 'active' : '' }}">
@@ -365,7 +374,7 @@
                         <div class="notification-wrapper" style="position: relative;">
                             {{-- YENİ: ÇAN İKONU (Eğer okunmamış varsa has-unread class'ı alır) --}}
                             @php
-                                $unreadCount = auth()->user()->unreadNotifications->count();
+                                $unreadCount = auth()->user()->unreadNotifications()->count();
                             @endphp
                             <button id="notificationBtn" class="notification-btn {{ $unreadCount > 0 ? 'has-unread' : '' }}" style="background: none; border: none; cursor: pointer; color: var(--text-color); position: relative; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; transition: background 0.2s;">
                                 <i data-lucide="bell"></i>

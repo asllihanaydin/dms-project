@@ -50,7 +50,17 @@ class CheckDocumentRetention extends Command
     private function notifyStakeholders($document, $daysLeft)
     {
         $owner = $document->currentVersion?->createdBy;
-        $departmentManager = $document->relatedDepartment?->manager;
+        $departmentManagers = collect();
+
+        if (!empty($document->related_department_id)) {
+            $departmentManagers = \App\Models\User::where('department_id', $document->related_department_id)
+                ->where('is_active', true)
+                ->whereHas('roles', function ($q) {
+                    $q->whereIn('name', ['Direktör', 'Müdür', 'Yönetici', 'Admin', 'Super Admin'])
+                      ->orWhere('hierarchy_level', '>=', 50);
+                })
+                ->get();
+        }
 
         // 1. Belge Sahibine Gönder
         if ($owner) {
@@ -58,10 +68,12 @@ class CheckDocumentRetention extends Command
             $this->line("-> Uyarı gönderildi: {$owner->name}");
         }
 
-        // 2. Departman Müdürüne Gönder (Belge sahibi ile aynı kişi değilse)
-        if ($departmentManager && $departmentManager->id !== $owner?->id) {
-            $departmentManager->notify(new DocumentRetentionNotification($document, $daysLeft));
-            $this->line("-> Uyarı gönderildi (Yönetici): {$departmentManager->name}");
+        // 2. Departman Yöneticilerine Gönder (Belge sahibi ile aynı kişi değilse)
+        foreach ($departmentManagers as $departmentManager) {
+            if ($departmentManager->id !== $owner?->id) {
+                $departmentManager->notify(new DocumentRetentionNotification($document, $daysLeft));
+                $this->line("-> Uyarı gönderildi (Yönetici): {$departmentManager->name}");
+            }
         }
     }
 }

@@ -38,15 +38,13 @@ class FavoriteController extends Controller
         // Arama kelimesini yakala
         $keyword = $request->input('fav_search');
 
-        // Sadece favorileri çek, arama yap ve yetki (Policy) filtresinden geçir
+        // Sadece favorileri çek, arama yap ve SQL seviyesinde yetki (authorizedForUser) filtresinden geçir (N+1 önlendi)
         $favoriteDocuments = $user->favorites()
-            ->with(['documentType', 'currentVersion'])
-            ->searchInFavorites($keyword) // YENİ: Arama filtresi eklendi
+            ->with(['documentType', 'currentVersion.createdBy', 'folder'])
+            ->authorizedForUser($user)
+            ->searchInFavorites($keyword)
             ->latest('document_user_favorites.created_at')
-            ->get()
-            ->filter(function ($document) use ($user) {
-                return $user->can('view', $document);
-            });
+            ->get();
 
         // Keyword'ü de gönderiyoruz ki partial view içinde 'Arama sonucu bulunamadı' mesajı doğru çalışsın
         return view('dashboard.partials.favorites-list', compact('favoriteDocuments', 'keyword'))->render();

@@ -12,10 +12,13 @@ return [
     'core_permissions' => [
         'document.view_all',          // Tüm belgeleri (gizlilik hariç) görme
         'document.manage_all',        // Tüm belgeleri yönetme
+        'document.delete',            // Belge silme (Çöp kutusuna taşıma)
         'document.manage_versions',   // YENİ: Versiyon Yönetimi (Edit/Delete)
         'document.force_unlock',      // Kilitli belgeleri zorla açma
         'notify.global',              // Tüm departmanlara bildirim gönderebilme
         'document.manage_attachments', // Ek belgeleri ve versiyonlarını yönetme
+        'document.restore',           // Çöp kutusundan belge/klasör geri yükleme
+        'document.force_delete',      // Çöp kutusundan kalıcı imha etme
 
         // --- BPM (SÜREÇ/GÖREV) YETKİLERİ ---
         'task' => [
@@ -99,6 +102,8 @@ return [
         'document.force_unlock'               => ['icon' => '⚠️', 'color' => '#b45309', 'label' => 'KİLİT AÇMA YETKİSİ'],
         'notify.global'                       => ['icon' => '🌐', 'color' => '#0284c7', 'label' => 'KÜRESEL BİLDİRİM YETKİSİ'],
         'document.manage_attachments' => ['icon' => '📎', 'color' => '#059669', 'label' => 'EK BELGE YÖNETİMİ'],
+        'document.restore'            => ['icon' => '♻️', 'color' => '#16a34a', 'label' => 'ÇÖP KUTUSU GERİ YÜKLEME'],
+        'document.force_delete'       => ['icon' => '🔥', 'color' => '#dc2626', 'label' => 'KALICI İMHA YETKİSİ'],
 
         // SÜREÇ (BPM) YETKİLERİ
         'task.view_all'                       => ['icon' => '👁️', 'color' => '#6366f1', 'label' => 'TÜM SÜREÇLERİ GÖRME (GOD MODE)'],

@@ -121,7 +121,7 @@ class TaskController extends Controller
         $validated = $request->validate([
             'current_stage_id' => 'required|exists:process_stages,id',
             'transition_note'  => 'nullable|string|max:500',
-            'attachment'       => 'nullable|file|extensions:pdf,xls,xlsx,jpg,jpeg,udf|max:20480'
+            'attachment'       => 'nullable|file|extensions:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,udf|max:20480'
         ]);
 
         // YENİ: Kanban taşıma yetkisi Policy üzerinden kontrol ediliyor
@@ -150,7 +150,7 @@ class TaskController extends Controller
             if ($request->hasFile('attachment')) {
                 $file = $request->file('attachment');
                 $originalName = $file->getClientOriginalName();
-                $extension = $file->getClientOriginalExtension();
+                $extension = $file->extension() ?: strtolower($file->getClientOriginalExtension());
                 $safeName = time() . '_' . \Illuminate\Support\Str::slug(pathinfo($originalName, PATHINFO_FILENAME)) . '.' . $extension;
 
                 $path = $file->storeAs("tasks/attachments/{$task->id}", $safeName, 'local');
@@ -169,7 +169,8 @@ class TaskController extends Controller
                 $attachmentLogText = "<br><br><span style='color: #0284c7; font-size: 0.85rem; font-weight:600; display:flex; align-items:center; gap:5px;'><i data-lucide='paperclip' style='width:14px;'></i> Ek Belge Yüklendi: <a href='{$fileUrl}' target='_blank' style='color:#2563eb; text-decoration:underline;'>{$originalName}</a></span>";
             }
 
-            $task->update(['current_stage_id' => $targetStage->id]);
+            // TaskObserver ile mükerrer log oluşmaması için updateQuietly kullanılır; zengin log aşağıda yazılır
+            $task->updateQuietly(['current_stage_id' => $targetStage->id]);
 
             $logDescription = "İşlem yeni aşamaya taşındı: <strong>{$targetStage->name}</strong>.";
             if (!empty($validated['transition_note'])) {
