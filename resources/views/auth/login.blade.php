@@ -148,7 +148,7 @@
 
                 <div class="form-group"
                     style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 25px; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid var(--border-color);">
-                    <input type="checkbox" name="kvkk" id="kvkkCheckbox" required
+                    <input type="checkbox" name="kvkk" id="kvkkCheckbox" {{ app()->isLocal() ? 'checked' : 'required' }}
                         style="width: 18px; height: 18px; margin-top: 2px; cursor: pointer; accent-color: var(--accent-color);">
                     <label for="kvkkCheckbox" class="kvkk-label">
                         <a href="#"
@@ -156,9 +156,11 @@
                     </label>
                 </div>
 
-                <div class="form-group" style="display: flex; justify-content: center; margin-bottom: 25px;">
-                    <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}"></div>
-                </div>
+                @unless (app()->isLocal())
+                    <div class="form-group" style="display: flex; justify-content: center; margin-bottom: 25px;">
+                        <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}"></div>
+                    </div>
+                @endunless
 
                 <div class="form-actions">
                     <button type="submit" class="btn btn-primary"
@@ -194,7 +196,7 @@
             </div>
 
             <div style="flex: 1; position: relative; background: #e2e8f0;">
-                <iframe src="{{ asset('docs/kvkk_aydinlatma_metni.pdf') }}#toolbar=0&navpanes=0&scrollbar=0&view=FitH"
+                <iframe id="kvkkPdfIframe" data-src="{{ asset('docs/kvkk_aydinlatma_metni.pdf') }}#toolbar=0&navpanes=0&scrollbar=0&view=FitH"
                     style="width: 100%; height: 100%; border: none; position: absolute; top: 0; left: 0;"></iframe>
             </div>
 
@@ -209,7 +211,9 @@
         </div>
     </div>
 
-    <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+    @unless (app()->isLocal())
+        <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+    @endunless
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             // Lucide ikonlarını oluştur
@@ -225,6 +229,10 @@
                 // Modalı Aç
                 openBtn.addEventListener('click', function(e) {
                     e.preventDefault();
+                    const iframe = document.getElementById('kvkkPdfIframe');
+                    if (iframe && !iframe.getAttribute('src')) {
+                        iframe.setAttribute('src', iframe.getAttribute('data-src'));
+                    }
                     modal.style.display = 'flex';
                 });
 

@@ -56,7 +56,7 @@ class BatchUploadItemRequest extends FormRequest
                 'max:' . $maxKb,
             ],
             'revision_type' => ['nullable', 'string', Rule::in(['minor', 'major'])],
-            'revision_reason' => [$mode === 'revision' ? 'required' : 'nullable', 'string', $mode === 'revision' ? 'min:5' : 'min:0', 'max:1000'],
+            'revision_reason' => ['nullable', 'string', 'max:1000'],
             'title' => [$mode === 'new' ? 'required' : 'nullable', 'string', 'max:255'],
             'target_document_id' => [$mode === 'revision' ? 'required' : 'nullable', 'integer', 'exists:documents,id'],
             'folder_id' => [$mode === 'new' ? 'required' : 'nullable', 'integer', 'exists:folders,id'],

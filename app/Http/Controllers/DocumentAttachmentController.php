@@ -118,6 +118,41 @@ class DocumentAttachmentController extends Controller
         }
     }
 
+    public function updateVersion(Request $request, DocumentAttachmentVersion $version)
+    {
+        Gate::authorize('manageAttachment', [$version->attachment->document, $version->attachment]);
+
+        $request->validate([
+            'version_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9]+(\.[0-9]+)?$/'],
+            'revision_reason' => ['nullable', 'string', 'max:1000'],
+            'file' => [
+                'nullable',
+                'file',
+                'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html',
+                'max:20480',
+            ],
+        ], [
+            'version_number.regex' => 'Versiyon numarası geçerli bir formatta olmalıdır (Örn: 1, 2, 1.1).',
+            'file.mimes' => 'Ek belge olarak sadece PDF, Word, Excel, Görsel (JPG/PNG) ve ZIP/RAR yüklenebilir.',
+            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.',
+        ]);
+
+        try {
+            $this->attachmentService->updateAttachmentVersion(
+                $version,
+                $request->input('revision_reason'),
+                $request->file('file'),
+                Auth::id(),
+                $request->ip() ?? '0.0.0.0',
+                $request->input('version_number')
+            );
+
+            return back()->with('success', __('Ek belgenin ilgili revizyonu başarıyla güncellendi.'));
+        } catch (Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
     public function destroyVersion(DocumentAttachmentVersion $version)
     {
         Gate::authorize('manageAttachment', [$version->attachment->document, $version->attachment]);

@@ -180,28 +180,14 @@ class DocumentService
     }
 
     /**
-     * Major / Minor Semantik Versiyon Hesaplayıcı (ISO 9001 Standartlarında)
-     * - minor: 1.0 -> 1.1, 1.2 -> 1.3, 2 -> 2.1
-     * - major: 1.0 -> 2.0, 1.2 -> 2.0, 2 -> 3.0
+     * Versiyon Hesaplayıcı (Eski Standart: 1 -> 2 -> 3)
      */
     public function calculateNextVersion(?string $currentVersion, string $revisionType = 'minor'): string
     {
-        $clean = trim((string) $currentVersion);
-        if ($clean === '' || $clean === '0') {
-            return '1.0';
-        }
+        $clean = ltrim(trim((string) $currentVersion), 'vV');
+        $currentMaxVersion = $clean !== '' ? (int) $clean : 0;
 
-        // Başta 'v' veya 'V' varsa temizle
-        $clean = ltrim($clean, 'vV');
-        $parts = explode('.', $clean);
-        $major = max(1, (int) ($parts[0] ?? 1));
-        $minor = isset($parts[1]) ? max(0, (int) $parts[1]) : 0;
-
-        if (strtolower($revisionType) === 'major') {
-            return ($major + 1) . '.0';
-        }
-
-        return $major . '.' . ($minor + 1);
+        return (string) ($currentMaxVersion + 1);
     }
 
     /**
@@ -212,10 +198,11 @@ class DocumentService
         // Bildirim atılacak onaycıları transaction dışında toplamak için boş bir dizi oluşturuyoruz
         $firstStepUsersToNotify = [];
 
-        DB::transaction(function () use ($document, $file, $reason, $userId, $revisionType, &$firstStepUsersToNotify) {
+        DB::transaction(function () use ($document, $file, $reason, $userId, &$firstStepUsersToNotify) {
             // Fiziksel olarak en son eklenen (en büyük ID'li) versiyonu buluyoruz.
             $lastVersion = $document->versions()->withTrashed()->latest('id')->first();
-            $newVersionNumber = $this->calculateNextVersion($lastVersion?->version_number ?? '1.0', $revisionType);
+            $currentMaxVersion = $lastVersion ? (int) $lastVersion->version_number : 0;
+            $newVersionNumber = $currentMaxVersion + 1;
 
             // Belgenin halihazırda bir onay akışı (workflow) var mı?
             $hasApprovals = $document->approvals()->exists();
@@ -713,23 +700,50 @@ class DocumentService
         ];
     }
     /**
-     * Spesifik bir versiyonun (revizyonun) bilgilerini veya dosyasını günceller.
+     * Spesifik bir versiyonun (revizyonun) versiyon numarasını, revizyon notunu veya fiziksel dosyasını günceller.
      */
-    public function updateVersion(Document $document, DocumentVersion $version, ?string $reason, ?UploadedFile $file, int $userId, string $ip, string $userAgent): void
-    {
+    public function updateVersion(
+        Document $document,
+        DocumentVersion $version,
+        ?string $reason,
+        ?UploadedFile $file,
+        int $userId,
+        string $ip,
+        string $userAgent,
+        ?string $newVersionNumber = null
+    ): void {
         // Güvenlik: Versiyon gerçekten bu belgeye mi ait?
         if ($version->document_id !== $document->id) {
             throw new Exception("Güvenlik İhlali: Bu versiyon belirtilen belgeye ait değil.");
         }
 
-        DB::transaction(function () use ($document, $version, $reason, $file, $userId, $ip, $userAgent) {
+        $cleanVersionNumber = $newVersionNumber !== null && trim($newVersionNumber) !== ''
+            ? ltrim(trim($newVersionNumber), 'vV')
+            : null;
+
+        if ($cleanVersionNumber !== null && $cleanVersionNumber !== (string) $version->version_number) {
+            $existsConflict = $document->versions()
+                ->where('id', '!=', $version->id)
+                ->where('version_number', $cleanVersionNumber)
+                ->exists();
+
+            if ($existsConflict) {
+                throw new Exception("Bu belgede v{$cleanVersionNumber} numaralı bir sürüm zaten mevcut. Lütfen farklı bir versiyon numarası girin.");
+            }
+        }
+
+        DB::transaction(function () use ($document, $version, $reason, $file, $userId, $ip, $userAgent, $cleanVersionNumber) {
             $oldValues = $version->toArray();
             $newValues = ['revision_reason' => $reason];
 
+            if ($cleanVersionNumber !== null) {
+                $newValues['version_number'] = $cleanVersionNumber;
+            }
+
             // 1. EĞER YENİ DOSYA YÜKLENMİŞSE (Fiziksel Dosya Güncellemesi)
             if ($file) {
-                // Eski dosya storage'da bırakılır (Soft Delete felsefesi), sadece veritabanındaki yol güncellenir.
-                $fileName = Str::uuid() . '.' . $file->extension();
+                $ext = $file->extension() ?: strtolower($file->getClientOriginalExtension());
+                $fileName = Str::uuid() . '.' . $ext;
                 $directory = 'secure_documents/' . date('Y/m');
                 $filePath = $file->storeAs($directory, $fileName, 'local');
 
@@ -753,13 +767,15 @@ class DocumentService
                 'auditable_type' => Document::class,
                 'auditable_id' => $document->id,
                 'old_values' => [
-                    'version_number' => $oldValues['version_number'], 
-                    'revision_reason' => $oldValues['revision_reason']
+                    'version_number' => $oldValues['version_number'],
+                    'revision_reason' => $oldValues['revision_reason'],
+                    'original_file_name' => $oldValues['original_file_name'] ?? null,
                 ],
                 'new_values' => [
-                    'version_number' => $version->version_number, 
-                    'revision_reason' => $version->revision_reason, 
-                    'file_changed' => $file ? true : false
+                    'version_number' => $version->version_number,
+                    'revision_reason' => $version->revision_reason,
+                    'original_file_name' => $version->original_file_name,
+                    'file_changed' => $file ? true : false,
                 ],
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,

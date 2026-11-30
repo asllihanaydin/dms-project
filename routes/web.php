@@ -232,6 +232,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/document-attachments/{attachment}', [\App\Http\Controllers\DocumentAttachmentController::class, 'destroy'])->name('document-attachments.destroy');
         Route::post('/document-attachments/{attachment}/checkin', [\App\Http\Controllers\DocumentAttachmentController::class, 'checkin'])->name('document-attachments.checkin');
         Route::get('/document-attachments/{attachment}/download', [\App\Http\Controllers\DocumentAttachmentController::class, 'download'])->name('document-attachments.download')->middleware('sensitive');
+        Route::put('/document-attachments/versions/{version}', [\App\Http\Controllers\DocumentAttachmentController::class, 'updateVersion'])->name('document-attachments.versions.update');
         Route::delete('/document-attachments/versions/{version}', [\App\Http\Controllers\DocumentAttachmentController::class, 'destroyVersion'])->name('document-attachments.versions.destroy');
 
         // Çok Gizli Kasa (Vault)

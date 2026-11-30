@@ -226,7 +226,7 @@
                         <li class="nav-item">
                             <a href="{{ route('documents.create') }}" class="nav-link {{ request()->routeIs('documents.create', 'documents.batch.*') ? 'active' : '' }}">
                                 <i data-lucide="upload-cloud" class="nav-icon"></i>
-                                <span class="nav-text">{{ __('Toplu Yükleme & Revizyon') }}</span>
+                                <span class="nav-text">{{ __('Yeni Belge Yükle') }}</span>
                             </a>
                         </li>
                     @endcan

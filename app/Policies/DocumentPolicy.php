@@ -352,15 +352,36 @@ class DocumentPolicy
      */
     public function updateVersion(User $user, Document $document, \App\Models\DocumentVersion $version): bool
     {
-        if ($user->hasAnyRole(['Super Admin', 'Admin'])) return true;
-
-        try { // YENİ: Global Spatie Yetkisi
-            if ($user->hasPermissionTo('document.manage_versions')) return true;
-        } catch (PermissionDoesNotExist $e) {
+        if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
         }
 
-        // YENİ: Matris Yetkisi (Artık can_edit değil, YENİ SÜTUNUMUZ can_manage_versions kontrol ediliyor)
-        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_manage_versions')) {
+        foreach (['document.manage_versions', 'document.manage_all'] as $perm) {
+            try {
+                if ($user->hasPermissionTo($perm)) {
+                    return true;
+                }
+            } catch (PermissionDoesNotExist $e) {
+            }
+        }
+
+        // Kullanıcıya bu belge için özel olarak "edit" (Düzenleme) yetkisi verilmişse
+        $granularPermission = $document->specificUsers()->where('user_id', $user->id)->first();
+        if ($granularPermission && $granularPermission->pivot->access_level === 'edit') {
+            return true;
+        }
+
+        // Matris Yetkisi (can_manage_versions veya can_edit)
+        if ($document->document_type_id && $document->documentType) {
+            if (
+                $this->hasMatrixPermission($user, $document->documentType->name, 'can_manage_versions') ||
+                $this->hasMatrixPermission($user, $document->documentType->name, 'can_edit')
+            ) {
+                return true;
+            }
+        }
+
+        if ($document->currentVersion && $document->currentVersion->created_by === $user->id) {
             return true;
         }
 
@@ -372,14 +393,20 @@ class DocumentPolicy
      */
     public function deleteVersion(User $user, Document $document, \App\Models\DocumentVersion $version): bool
     {
-        if ($user->hasAnyRole(['Super Admin', 'Admin'])) return true;
-
-        try { // YENİ: Global Spatie Yetkisi
-            if ($user->hasPermissionTo('document.manage_versions')) return true;
-        } catch (PermissionDoesNotExist $e) {
+        if ($user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
         }
 
-        // YENİ: Matris Yetkisi (Artık can_delete değil, YENİ SÜTUNUMUZ can_manage_versions kontrol ediliyor)
+        foreach (['document.manage_versions', 'document.manage_all'] as $perm) {
+            try {
+                if ($user->hasPermissionTo($perm)) {
+                    return true;
+                }
+            } catch (PermissionDoesNotExist $e) {
+            }
+        }
+
+        // Matris Yetkisi (can_manage_versions)
         if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_manage_versions')) {
             return true;
         }

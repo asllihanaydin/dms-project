@@ -248,6 +248,7 @@
                     this.bulkExpireAt.disabled = e.target.checked;
                     this.bulkExpireAt.style.background = e.target.checked ? '#f1f5f9' : '#ffffff';
                     if (e.target.checked) this.bulkExpireAt.value = '';
+                    this.applyBulkSettingsToCards(false);
                 });
             }
 
@@ -256,15 +257,28 @@
                 this.btnAddBulkApprover.addEventListener('click', () => this.addBulkApproverRow());
             }
 
-            // Sağ Panel: Seçili Ayarları Kartlara Uygula
+            // Sağ Panel: Seçili Ayarları Kartlara Uygula (Buton varsa veya alanlar değiştiğinde canlı uygula)
             if (this.btnApplyBulk) {
                 this.btnApplyBulk.addEventListener('click', () => this.applyBulkSettingsToCards(true));
             }
 
-            // Sağ Panel: Doküman Tipi değiştiğinde dinamik özel alanları göster
+            [
+                this.bulkFolderId,
+                this.bulkDepartmentId,
+                this.bulkPrivacyLevel,
+                this.bulkExpireAt,
+                this.bulkReviewAt
+            ].forEach(el => {
+                if (el) {
+                    el.addEventListener('change', () => this.applyBulkSettingsToCards(false));
+                }
+            });
+
+            // Sağ Panel: Doküman Tipi değiştiğinde dinamik özel alanları göster ve kartlara uygula
             if (this.bulkDocumentTypeId) {
                 this.bulkDocumentTypeId.addEventListener('change', e => {
                     this.loadBulkCustomFields(e.target.value);
+                    this.applyBulkSettingsToCards(false);
                 });
             }
 
@@ -419,21 +433,21 @@
                     ext,
                     sizeMB,
                     title: baseTitle,
-                    mode: 'new', // 'new' | 'revision' | 'conflict'
+                    mode: 'new',
                     targetDocument: null,
                     folderId: defaults.folderId,
                     documentTypeId: defaults.documentTypeId,
                     departmentId: defaults.departmentId,
                     privacyLevel: defaults.privacyLevel,
-                    revisionType: defaults.revisionType,
+                    revisionType: 'minor',
                     customizedRevisionType: false,
-                    revisionReason: defaults.revisionReason,
+                    revisionReason: '',
                     isIndefinite: defaults.isIndefinite,
                     expireAt: defaults.expireAt,
                     reviewAt: defaults.reviewAt,
                     metadata: {},
                     thumbDataUrl: null,
-                    status: validationError ? 'error' : 'analyzing', // 'analyzing' | 'pending' | 'uploading' | 'processing' | 'completed' | 'error'
+                    status: validationError ? 'error' : 'pending',
                     progress: 0,
                     errorMessage: validationError,
                     invalidClientSide: Boolean(validationError),
@@ -442,15 +456,6 @@
 
                 this.items.push(item);
                 this.renderCardElement(item);
-
-                if (!validationError) {
-                    newlyAddedForAnalysis.push({
-                        client_id: item.clientId,
-                        name: file.name,
-                        size: file.size,
-                        type: file.type || ''
-                    });
-                }
 
                 // PDF veya Görsel önizlemesini lazy kuyruğa ekle
                 if (ext === 'pdf') {
@@ -461,10 +466,6 @@
             });
 
             this.updateStatsAndToolbar();
-
-            if (newlyAddedForAnalysis.length > 0) {
-                this.analyzeFilesOnServer(newlyAddedForAnalysis);
-            }
         }
 
         async analyzeFilesOnServer(filesPayload) {
@@ -663,19 +664,12 @@
                 const typeLabel = docTypeObj ? docTypeObj.name : 'Tip Seçilmedi';
 
                 modeBannerHtml = `<div class="dms-mode-banner banner-new">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <strong>✨ Yeni Belge Olarak Oluştur</strong>
-                        <span class="dms-version-transition" style="color:#1d4ed8;">v1.0</span>
-                    </div>
-                    <div style="font-size:0.73rem; color:#1e40af; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    <div style="font-size:0.74rem; color:#1e40af; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                         📁 ${this.escapeHtml(folderLabel)} &bull; 📄 ${this.escapeHtml(typeLabel)}
                     </div>
-                    <div style="display:flex; gap:6px; margin-top:3px;">
-                        <button type="button" class="btn-card-action" data-action="customize" data-id="${item.clientId}" style="font-size:0.72rem; background:#fff; border:1px solid #93c5fd; color:#1e40af; border-radius:5px; padding:2px 7px; cursor:pointer; font-weight:600;">
-                            Detay / Özelleştir
-                        </button>
-                        <button type="button" class="btn-card-action" data-action="switch-to-rev" data-id="${item.clientId}" style="font-size:0.72rem; background:transparent; border:1px solid #bfdbfe; color:#1d4ed8; border-radius:5px; padding:2px 7px; cursor:pointer;">
-                            Mevcut Belgeyle Eşleştir
+                    <div style="display:flex; gap:6px; margin-top:4px;">
+                        <button type="button" class="btn-card-action" data-action="customize" data-id="${item.clientId}" style="font-size:0.72rem; background:#fff; border:1px solid #93c5fd; color:#1e40af; border-radius:5px; padding:2px 8px; cursor:pointer; font-weight:600;">
+                            Detay / Özel Ayar
                         </button>
                     </div>
                 </div>`;
@@ -1151,9 +1145,9 @@
             if (this.btnStartUpload) {
                 this.btnStartUpload.disabled = this.isUploading || pendingOrReadyCount === 0;
                 if (!this.isUploading) {
-                    this.btnStartText.textContent = total > 0
-                        ? `Toplu Yüklemeyi Başlat (${pendingOrReadyCount} Dosya)`
-                        : 'Toplu Yüklemeyi Başlat';
+                    this.btnStartText.textContent = pendingOrReadyCount > 0
+                        ? `Belgeleri Sisteme Yükle (${pendingOrReadyCount} Dosya)`
+                        : 'Belgeleri Sisteme Yükle';
                 }
             }
         }

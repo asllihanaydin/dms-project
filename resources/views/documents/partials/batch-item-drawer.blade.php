@@ -4,7 +4,7 @@
             <div>
                 <h3 style="margin: 0; font-size: 1.05rem; color: var(--primary-color, #1e3a8a); display: flex; align-items: center; gap: 8px;">
                     <i data-lucide="file-sliders" style="width: 19px; color: var(--accent-color, #2563eb);"></i>
-                    {{ __('Belge Kartı Özelleştirme') }}
+                    {{ __('Belge Bilgilerini Özelleştir') }}
                 </h3>
                 <div id="drawerFilenameSubtitle" style="font-size: 0.78rem; color: #64748b; margin-top: 2px;"></div>
             </div>
@@ -14,49 +14,6 @@
         <div style="padding: 20px 22px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 15px;">
             <input type="hidden" id="drawerItemClientId" value="">
 
-            {{-- İŞLEM MODU (Yeni Belge vs Mevcut Belgeye Revizyon) --}}
-            <div>
-                <label style="font-size: 0.82rem; font-weight: 700; color: #334155; display: block; margin-bottom: 6px;">
-                    {{ __('Yükleme Modu') }}
-                </label>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                    <button type="button" id="drawerModeBtnNew" class="btn btn-sm btn-outline-primary" style="padding: 9px; font-weight: 600;">
-                        ✨ {{ __('Yeni Belge Oluştur') }}
-                    </button>
-                    <button type="button" id="drawerModeBtnRev" class="btn btn-sm btn-outline-secondary" style="padding: 9px; font-weight: 600;">
-                        🔄 {{ __('Mevcut Belgeye Revizyon') }}
-                    </button>
-                </div>
-            </div>
-
-            {{-- REVİZYON HEDEF BELGE SEÇİCİ & MAJOR/MINOR --}}
-            <div id="drawerRevisionSection" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 14px; border-radius: 10px; flex-direction: column; gap: 12px;">
-                <div>
-                    <label style="font-size: 0.82rem; font-weight: 700; color: #065f46; display: block; margin-bottom: 5px;">
-                        {{ __('Hedef Belge (Kod veya Başlık ile Ara)') }} <span class="text-danger">*</span>
-                    </label>
-                    <select id="drawerTargetDocSelect" placeholder="{{ __('Örn: PR-OPX-001 veya Satınalma...') }}"></select>
-                </div>
-
-                <div id="drawerConflictWarning" style="display: none; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 10px; border-radius: 7px; font-size: 0.8rem; font-weight: 600;"></div>
-
-                <div>
-                    <label style="font-size: 0.82rem; font-weight: 700; color: #065f46; display: block; margin-bottom: 5px;">
-                        {{ __('Versiyon Artış Tipi') }}
-                    </label>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                        <label style="display: flex; align-items: center; gap: 6px; background: #fff; padding: 8px 10px; border-radius: 6px; border: 1px solid #a7f3d0; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
-                            <input type="radio" name="drawer_revision_type" value="minor" checked>
-                            <span id="drawerMinorLabel">Minor (+0.1)</span>
-                        </label>
-                        <label style="display: flex; align-items: center; gap: 6px; background: #fff; padding: 8px 10px; border-radius: 6px; border: 1px solid #a7f3d0; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
-                            <input type="radio" name="drawer_revision_type" value="major">
-                            <span id="drawerMajorLabel">Major (+1.0)</span>
-                        </label>
-                    </div>
-                </div>
-            </div>
-
             {{-- BELGE BAŞLIĞI --}}
             <div>
                 <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
@@ -65,7 +22,7 @@
                 <input type="text" id="drawerTitleInput" class="form-control" style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.88rem;">
             </div>
 
-            {{-- YENİ BELGE METADATA ALANLARI --}}
+            {{-- BELGE METADATA ALANLARI --}}
             <div id="drawerNewDocFields" style="display: flex; flex-direction: column; gap: 14px;">
                 <div>
                     <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
@@ -137,17 +94,17 @@
                     </label>
                 </div>
                 <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                    {{ __('Periyodik Gözden Geçirme Tarihi (ISO 9001)') }}
+                    {{ __('Periyodik Gözden Geçirme Tarihi (Opsiyonel)') }}
                 </label>
                 <input type="date" id="drawerReviewAt" class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
             </div>
 
             <div>
                 <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                    {{ __('Revizyon / Yükleme Açıklaması') }}
+                    {{ __('Yükleme Açıklaması / Not (Opsiyonel)') }}
                 </label>
                 <textarea id="drawerRevisionReason" class="form-control" rows="3"
-                    placeholder="{{ __('Bu belge veya revizyon için özel açıklama notu...') }}"
+                    placeholder="{{ __('Bu belge için özel açıklama notu...') }}"
                     style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;"></textarea>
             </div>
         </div>
@@ -157,7 +114,7 @@
                 {{ __('Vazgeç') }}
             </button>
             <button type="button" id="btnSaveItemDrawer" class="btn btn-primary" style="padding: 9px 22px; font-weight: 600;">
-                {{ __('Kart Bilgilerini Kaydet') }}
+                {{ __('Kaydet') }}
             </button>
         </div>
     </div>

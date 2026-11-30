@@ -855,7 +855,11 @@
                                 {{-- GÜVENLİK KALKANI: GÜNCELLEME YETKİSİ --}}
                                 @can('updateVersion', [$document, $version])
                                     <button type="button" class="btn btn-sm btn-outline-warning" style="font-size: 0.8rem;"
-                                        onclick="openEditVersionModal('{{ route('documents.versions.update', [$document->id, $version->id]) }}', '{{ addslashes($version->revision_reason) }}')">
+                                        data-action="{{ route('documents.versions.update', [$document->id, $version->id]) }}"
+                                        data-version-number="{{ $version->version_number }}"
+                                        data-reason="{{ $version->revision_reason }}"
+                                        data-filename="{{ $version->original_file_name ?? '' }}"
+                                        onclick="openEditVersionModalFromBtn(this)">
                                         <i data-lucide="edit" style="width: 14px;"></i> {{ __('Düzenle') }}
                                     </button>
                                 @endcan
@@ -1833,6 +1837,15 @@
                                                         <i data-lucide="download" style="width: 14px;"></i>
                                                     </a>
                                                     @can('manageAttachment', [$document, $attachment])
+                                                        <button type="button" class="btn btn-sm btn-outline-warning"
+                                                            title="{{ __('Revizyonu Düzenle') }}"
+                                                            data-action="{{ route('documents.document-attachments.versions.update', $ver->id) }}"
+                                                            data-version-number="{{ $ver->version_number }}"
+                                                            data-reason="{{ $ver->revision_reason }}"
+                                                            data-filename="{{ $ver->original_name ?? '' }}"
+                                                            onclick="openEditVersionModalFromBtn(this)">
+                                                            <i data-lucide="edit" style="width: 14px;"></i>
+                                                        </button>
                                                         <form
                                                             action="{{ route('documents.document-attachments.versions.destroy', $ver->id) }}"
                                                             method="POST"
@@ -1955,35 +1968,12 @@
                     </div>
                 </div>
 
-                <div style="margin-bottom: 18px;">
-                    @php
-                        $lastVerStr = (string) ($document->versions->sortByDesc('id')->first()?->version_number ?? '1.0');
-                        $docSvc = app(\App\Services\DocumentService::class);
-                        $nextMinorVer = $docSvc->calculateNextVersion($lastVerStr, 'minor');
-                        $nextMajorVer = $docSvc->calculateNextVersion($lastVerStr, 'major');
-                    @endphp
-                    <label style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">
-                        {{ __('Versiyon Artış Tipi') }} <span style="color: var(--danger-color);">*</span>
-                    </label>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                        <label style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 7px; background: #f8fafc; cursor: pointer; font-size: 0.85rem; font-weight: 600;">
-                            <input type="radio" name="revision_type" value="minor" checked>
-                            <span>Minor (v{{ $lastVerStr }} → v{{ $nextMinorVer }})</span>
-                        </label>
-                        <label style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 7px; background: #f8fafc; cursor: pointer; font-size: 0.85rem; font-weight: 600;">
-                            <input type="radio" name="revision_type" value="major">
-                            <span>Major (v{{ $lastVerStr }} → v{{ $nextMajorVer }})</span>
-                        </label>
-                    </div>
-                </div>
-
                 <div style="margin-bottom: 25px;">
                     <label
-                        style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">{{ __('Revizyon Nedeni / Değişiklikler (Zorunlu)') }}
-                        <span style="color: var(--danger-color);">*</span></label>
-                    <textarea name="revision_reason" rows="3" required minlength="5"
+                        style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">{{ __('Revizyon Nedeni / Değişiklikler (Opsiyonel)') }}</label>
+                    <textarea name="revision_reason" rows="3"
                         style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit;"
-                        placeholder="{{ __('ISO 9001 gereği bu revizyonda yapılan değişiklikleri kısaca açıklayın (en az 5 karakter)...') }}"></textarea>
+                        placeholder="{{ __('Bu versiyonda yapılan değişiklikleri kısaca açıklayabilirsiniz (opsiyonel)...') }}"></textarea>
                 </div>
 
                 <button type="submit" id="checkinSubmitBtn" class="btn btn-success"
@@ -2175,14 +2165,14 @@
             </form>
         </div>
     </div>
-    {{-- VERSİYON DÜZENLEME MODALI --}}
+    {{-- VERSİYON (REVİZYON) DÜZENLEME MODALI --}}
     <div id="editVersionModal" class="modal-overlay"
         style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;">
         <div class="modal-content"
-            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 500px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
+            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 520px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
 
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 1.25rem;">{{ __('Versiyonu Düzenle') }}</h2>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+                <h2 id="editVersionModalTitle" style="font-size: 1.25rem; margin: 0;">{{ __('Revizyonu Düzenle') }}</h2>
                 <button type="button" class="close-modal version-close" onclick="closeVersionModal()"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
             </div>
@@ -2192,29 +2182,43 @@
                 @method('PUT')
 
                 <div class="alert alert-warning"
-                    style="font-size: 0.85rem; margin-bottom: 15px; padding: 10px; border-radius: 6px; background: #fffbeb; border-left: 4px solid #f59e0b; color: #92400e;">
+                    style="font-size: 0.84rem; margin-bottom: 15px; padding: 10px 12px; border-radius: 6px; background: #fffbeb; border-left: 4px solid #f59e0b; color: #92400e;">
                     <i data-lucide="info" style="width: 14px; vertical-align: middle;"></i>
-                    {{ __('Not: Eğer fiziksel dosyayı değiştirmek istiyorsanız yeni bir dosya seçin. Sadece revizyon notunu değiştirecekseniz dosya seçimi yapmanıza gerek yoktur.') }}
+                    {{ __('Not: Bu revizyonun versiyon numarasını, revizyon açıklamasını veya fiziksel dosyasını güncelleyebilirsiniz. Dosyayı değiştirmeyecekseniz dosya alanını boş bırakın.') }}
                 </div>
 
-                <div style="margin-bottom: 20px;">
+                <div id="editVersionCurrentFileBox"
+                    style="display: none; margin-bottom: 15px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 0.83rem; color: #334155;">
+                    <strong>{{ __('Mevcut Dosya:') }}</strong> <span id="editVersionCurrentFileName"></span>
+                </div>
+
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px;">
+                        {{ __('Versiyon Numarası') }}
+                    </label>
+                    <input type="text" name="version_number" id="editVersionNumber" class="form-control"
+                        placeholder="Örn: 1.0, 1.1, 2.0"
+                        style="width: 100%; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 6px; font-weight: 600;">
+                </div>
+
+                <div style="margin-bottom: 16px;">
                     <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">{{ __('Yeni Dosya (Opsiyonel)') }}</label>
-                    <input type="file" name="file" class="form-control"
+                        style="display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px;">{{ __('Yeni Fiziksel Dosya (Opsiyonel)') }}</label>
+                    <input type="file" name="file" id="editVersionFileInput" class="form-control"
                         style="width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;">
                 </div>
 
-                <div style="margin-bottom: 25px;">
+                <div style="margin-bottom: 22px;">
                     <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">{{ __('Revizyon Nedeni / Değişiklik Özeti') }}</label>
+                        style="display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px;">{{ __('Revizyon Nedeni / Değişiklik Özeti') }}</label>
                     <textarea name="revision_reason" id="editVersionReason" rows="3"
                         style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit;"
                         placeholder="{{ __('Bu versiyonda neler değişti?') }}"></textarea>
                 </div>
 
                 <button type="submit" class="btn btn-warning"
-                    style="width: 100%; padding: 12px; justify-content: center; font-size: 1rem; color: #fff;">
-                    <i data-lucide="save" style="width: 18px;"></i> {{ __('Değişiklikleri Kaydet') }}
+                    style="width: 100%; padding: 12px; justify-content: center; font-size: 1rem; color: #fff; font-weight: 600;">
+                    <i data-lucide="save" style="width: 18px;"></i> {{ __('Revizyon Değişikliklerini Kaydet') }}
                 </button>
             </form>
         </div>
@@ -3109,10 +3113,43 @@
             };
             window.openPhysicalModal = openModal;
             // --- VERSİYON DÜZENLEME MODAL FONKSİYONLARI ---
-            window.openEditVersionModal = function(actionUrl, currentReason) {
-                document.getElementById('editVersionForm').action = actionUrl;
-                document.getElementById('editVersionReason').value = currentReason;
+            window.openEditVersionModal = function(actionUrl, currentReason, versionNumber = '', fileName = '') {
+                const form = document.getElementById('editVersionForm');
+                const reasonEl = document.getElementById('editVersionReason');
+                const verNumEl = document.getElementById('editVersionNumber');
+                const titleEl = document.getElementById('editVersionModalTitle');
+                const fileBox = document.getElementById('editVersionCurrentFileBox');
+                const fileNameEl = document.getElementById('editVersionCurrentFileName');
+                const fileInput = document.getElementById('editVersionFileInput');
+
+                if (form) form.action = actionUrl;
+                if (reasonEl) reasonEl.value = currentReason || '';
+                if (verNumEl) verNumEl.value = versionNumber || '';
+                if (fileInput) fileInput.value = '';
+                if (titleEl) {
+                    titleEl.textContent = versionNumber
+                        ? 'Revizyonu Düzenle (v' + versionNumber + ')'
+                        : 'Revizyonu Düzenle';
+                }
+                if (fileBox && fileNameEl) {
+                    if (fileName) {
+                        fileNameEl.textContent = fileName;
+                        fileBox.style.display = 'block';
+                    } else {
+                        fileBox.style.display = 'none';
+                    }
+                }
                 document.getElementById('editVersionModal').style.display = 'flex';
+            };
+
+            window.openEditVersionModalFromBtn = function(btn) {
+                if (!btn) return;
+                window.openEditVersionModal(
+                    btn.getAttribute('data-action') || '',
+                    btn.getAttribute('data-reason') || '',
+                    btn.getAttribute('data-version-number') || '',
+                    btn.getAttribute('data-filename') || ''
+                );
             };
 
             window.closeVersionModal = function() {

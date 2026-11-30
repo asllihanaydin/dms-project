@@ -10,14 +10,14 @@
         style="background: var(--surface-color); padding: 22px 26px; border-radius: 14px; border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 22px; flex-wrap: wrap; gap: 15px;">
         <div style="display: flex; align-items: center; gap: 16px;">
             <div style="background: #dbeafe; color: #2563eb; padding: 14px; border-radius: 14px; display: flex; align-items: center; justify-content: center;">
-                <i data-lucide="layers" style="width: 30px; height: 30px;"></i>
+                <i data-lucide="upload-cloud" style="width: 30px; height: 30px;"></i>
             </div>
             <div>
                 <h1 class="page-title" style="margin: 0 0 4px 0; font-size: 1.45rem; color: var(--primary-color);">
-                    {{ __('Toplu Belge Yükleme ve Akıllı Revizyon Merkezi') }}
+                    {{ __('Yeni Belge Yükle') }}
                 </h1>
                 <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
-                    {{ __('Çoklu dosyaları sürükleyip bırakın; sistem doküman kodlarından otomatik revizyon eşleştirmesi yapsın veya yeni belge olarak numaralandırsın.') }}
+                    {{ __('Tekli veya çoklu dosyalarınızı sürükleyip bırakın, sağ panelden klasör ve doküman tipini seçerek sisteme kaydedin.') }}
                 </p>
             </div>
         </div>
@@ -29,11 +29,11 @@
 
     @include('partials.alerts')
 
-    {{-- 2. MOD SEÇİCİ SEKMELER (iLovePDF Toplu Yükleme/Revizyon vs Akıllı Form PDF Üretimi) --}}
+    {{-- 2. MOD SEÇİCİ SEKMELER (Dosya Yükleme vs Akıllı Form PDF Üretimi) --}}
     <div class="dms-batch-mode-tabs">
         <button type="button" class="dms-batch-tab-btn active" id="tabBtnBatchUpload" data-pane="batchUploadWorkspacePane">
             <i data-lucide="upload-cloud" style="width: 19px;"></i>
-            <span>{{ __('Toplu Dosya Yükleme & Akıllı Revizyon (Drag & Drop)') }}</span>
+            <span>{{ __('Dosya Yükle (Tekli / Çoklu)') }}</span>
         </button>
         <button type="button" class="dms-batch-tab-btn" id="tabBtnSmartForm" data-pane="smartFormGeneratorPane">
             <i data-lucide="file-signature" style="width: 19px;"></i>

@@ -124,6 +124,90 @@ class DocumentAttachmentService
     }
 
     /**
+     * 3.5 UPDATE VERSION: Ek belgenin mevcut bir versiyonunun (revizyonunun) notunu, numarasını veya dosyasını günceller.
+     */
+    public function updateAttachmentVersion(
+        DocumentAttachmentVersion $version,
+        ?string $reason,
+        ?UploadedFile $file,
+        int $userId,
+        string $ip,
+        ?string $newVersionNumber = null
+    ): void {
+        if ($file) {
+            $this->validateMimeType($file);
+        }
+
+        $attachment = $version->attachment;
+        $cleanVersionNumber = $newVersionNumber !== null && trim($newVersionNumber) !== ''
+            ? ltrim(trim($newVersionNumber), 'vV')
+            : null;
+
+        if ($cleanVersionNumber !== null && $cleanVersionNumber !== (string) $version->version_number) {
+            $existsConflict = $attachment->versions()
+                ->where('id', '!=', $version->id)
+                ->where('version_number', $cleanVersionNumber)
+                ->exists();
+
+            if ($existsConflict) {
+                throw new Exception("Bu ek belgede v{$cleanVersionNumber} numaralı bir sürüm zaten mevcut.");
+            }
+        }
+
+        DB::transaction(function () use ($attachment, $version, $reason, $file, $userId, $ip, $cleanVersionNumber) {
+            $oldValues = [
+                'attachment_title' => $attachment->title,
+                'version_number' => $version->version_number,
+                'revision_reason' => $version->revision_reason,
+                'original_name' => $version->original_name,
+            ];
+
+            $updateData = [
+                'revision_reason' => $reason,
+            ];
+
+            if ($cleanVersionNumber !== null) {
+                $updateData['version_number'] = $cleanVersionNumber;
+            }
+
+            if ($file) {
+                $safeExt = $file->extension() ?: strtolower($file->getClientOriginalExtension());
+                $fileName = Str::uuid() . '.' . $safeExt;
+                $directory = 'secure_documents/attachments/' . date('Y/m');
+                $savedPath = $file->storeAs($directory, $fileName, 'local');
+
+                if (!$savedPath) {
+                    throw new Exception("Yeni ek dosyası sunucuya yazılırken hata oluştu.");
+                }
+
+                $updateData['file_path'] = $savedPath;
+                $updateData['original_name'] = $file->getClientOriginalName();
+                $updateData['mime_type'] = $file->getMimeType() ?? $file->getClientMimeType();
+                $updateData['file_size'] = $file->getSize();
+            }
+
+            $version->updateQuietly($updateData);
+
+            AuditLog::create([
+                'user_id' => $userId,
+                'event' => 'attachment_version_updated',
+                'auditable_type' => Document::class,
+                'auditable_id' => $attachment->document_id,
+                'old_values' => $oldValues,
+                'new_values' => [
+                    'attachment_title' => $attachment->title,
+                    'version_number' => $version->version_number,
+                    'revision_reason' => $version->revision_reason,
+                    'original_name' => $version->original_name,
+                    'file_changed' => $file ? true : false,
+                ],
+                'ip_address' => $ip,
+                'user_agent' => request()->userAgent(),
+            ]);
+        });
+    }
+
+    /**
      * 4. DELETE VERSION (Rollback Destekli): Ek belgenin bir versiyonunu siler.
      */
     public function deleteAttachmentVersion(DocumentAttachmentVersion $version, int $userId, string $ip): void

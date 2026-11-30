@@ -72,22 +72,6 @@
 
         <form id="rollbackVersionForm" method="POST" action="">
             @csrf
-            <div style="margin-bottom: 16px;">
-                <label style="display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px;">
-                    {{ __('Yeni Sürüm Numaralandırma Tipi') }}
-                </label>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                    <label style="display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--border-color); border-radius: 7px; cursor: pointer; background: #f8fafc; font-size: 0.85rem; font-weight: 600;">
-                        <input type="radio" name="revision_type" value="minor" checked>
-                        <span>Minor (+0.1)</span>
-                    </label>
-                    <label style="display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--border-color); border-radius: 7px; cursor: pointer; background: #f8fafc; font-size: 0.85rem; font-weight: 600;">
-                        <input type="radio" name="revision_type" value="major">
-                        <span>Major (+1.0)</span>
-                    </label>
-                </div>
-            </div>
-
             <div style="margin-bottom: 20px;">
                 <label style="display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px;">
                     {{ __('Geri Dönüş (Rollback) Gerekçesi (Zorunlu)') }} <span style="color: var(--danger-color);">*</span>

@@ -884,25 +884,30 @@ class DocumentController extends Controller
         }
     }
     /**
-     * Geçmiş veya mevcut bir versiyonu günceller (Sadece dosya veya sadece not değiştirilebilir)
+     * Geçmiş veya mevcut bir versiyonu günceller (Versiyon numarası, revizyon notu veya fiziksel dosya değiştirilebilir)
      */
     public function updateVersion(Request $request, Document $document, \App\Models\DocumentVersion $version): RedirectResponse
     {
-        // Adım 1'de yazdığımız Policy kuralı devreye giriyor
         Gate::authorize('updateVersion', [$document, $version]);
 
-        // Veri Doğrulama
         $request->validate([
+            'version_number' => [
+                'nullable',
+                'string',
+                'max:20',
+                'regex:/^[0-9]+(\.[0-9]+)?$/',
+            ],
             'revision_reason' => 'nullable|string|max:1000',
             'file' => [
                 'nullable',
                 'file',
-                'mimes:pdf,doc,docx,jpg,jpeg,png,html',
-                'max:20480' // Maksimum 20 MB
-            ]
+                'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html',
+                'max:20480',
+            ],
         ], [
-            'file.mimes' => 'Sisteme sadece PDF, Word, JPG, PNG ve HTML eklenebilir.',
-            'file.max' => 'Yükleyeceğiniz dosya boyutu 20 MB sınırını aşamaz.'
+            'version_number.regex' => 'Versiyon numarası geçerli bir formatta olmalıdır (Örn: 1.0, 1.1, 2.0).',
+            'file.mimes' => 'Sisteme sadece PDF, Word, Excel, JPG, PNG, ZIP/RAR ve HTML eklenebilir.',
+            'file.max' => 'Yükleyeceğiniz dosya boyutu 20 MB sınırını aşamaz.',
         ]);
 
         try {
@@ -913,9 +918,11 @@ class DocumentController extends Controller
                 $request->file('file'),
                 Auth::id(),
                 $request->ip() ?? '0.0.0.0',
-                $request->userAgent() ?? 'Unknown'
+                $request->userAgent() ?? 'Unknown',
+                $request->input('version_number')
             );
 
+            $version->refresh();
             return back()->with('success', "v{$version->version_number} numaralı revizyon başarıyla güncellendi.");
         } catch (Exception $e) {
             Log::error('Versiyon Güncelleme Hatası: ' . $e->getMessage());
