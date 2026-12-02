@@ -285,6 +285,217 @@ class DocumentService
     }
 
     /**
+     * 2.5 ÇOKLU / ÖZEL NUMARALI CHECK-IN:
+     * Tek bir kilitleme işleminde bir veya birden fazla revizyonu (ör. geçmiş revizyonlar v2, v3, v4)
+     * kullanıcı tarafından belirlenen revizyon numaraları ve açıklamalarıyla atomik olarak yükler.
+     *
+     * @param Document $document
+     * @param array<int, array{file: UploadedFile, version_number?: ?string, revision_reason?: ?string}> $entries
+     * @param int $userId
+     * @return array<int, DocumentVersion>
+     */
+    public function checkinMultipleVersions(Document $document, array $entries, int $userId): array
+    {
+        if (empty($entries)) {
+            throw new Exception('Lütfen en az bir revizyon dosyası seçin.');
+        }
+
+        // Mevcut (silinmemiş) versiyon numaralarını ve mevcut aktif sürümü al
+        $existingVersions = $document->versions()->get();
+        $existingNumbers = $existingVersions->pluck('version_number')->map(fn($v) => ltrim(trim((string) $v), 'vV'))->all();
+        $currentActiveVersion = $existingVersions->where('is_current', true)->sortByDesc('id')->first();
+
+        $lastVersionAny = $document->versions()->withTrashed()->latest('id')->first();
+        $runningMaxInt = $lastVersionAny ? (int) ltrim(trim((string) $lastVersionAny->version_number), 'vV') : 0;
+        foreach ($existingNumbers as $numStr) {
+            $intVal = (int) $numStr;
+            if ($intVal > $runningMaxInt) {
+                $runningMaxInt = $intVal;
+            }
+        }
+
+        // 1. Girdileri normalize et ve çakışmaları önceden yakala
+        $normalized = [];
+        $seenInBatch = [];
+
+        foreach ($entries as $entry) {
+            /** @var UploadedFile|null $file */
+            $file = $entry['file'] ?? null;
+            if (!$file instanceof UploadedFile) {
+                continue;
+            }
+
+            $rawVer = isset($entry['version_number']) ? trim((string) $entry['version_number']) : '';
+            $cleanVer = ltrim($rawVer, 'vV');
+
+            if ($cleanVer === '') {
+                $runningMaxInt++;
+                $cleanVer = (string) $runningMaxInt;
+            } else {
+                $intVal = (int) $cleanVer;
+                if ($intVal > $runningMaxInt) {
+                    $runningMaxInt = $intVal;
+                }
+            }
+
+            if (in_array($cleanVer, $existingNumbers, true)) {
+                throw new Exception("Bu belgede v{$cleanVer} numaralı sürüm zaten kayıtlı. Lütfen farklı bir revizyon numarası girin.");
+            }
+
+            if (in_array($cleanVer, $seenInBatch, true)) {
+                throw new Exception("Aynı yükleme içinde v{$cleanVer} revizyon numarası birden fazla kez girildi. Her dosya için benzersiz bir revizyon numarası belirleyin.");
+            }
+
+            $seenInBatch[] = $cleanVer;
+            $normalized[] = [
+                'file' => $file,
+                'version_number' => $cleanVer,
+                'revision_reason' => isset($entry['revision_reason']) && trim((string) $entry['revision_reason']) !== ''
+                    ? trim((string) $entry['revision_reason'])
+                    : null,
+            ];
+        }
+
+        if (empty($normalized)) {
+            throw new Exception('Yüklenecek geçerli bir dosya bulunamadı.');
+        }
+
+        // 2. Küçük revizyon numarasından büyük revizyon numarasına doğru sırala (v2 -> v3 -> v4)
+        usort($normalized, fn($a, $b) => version_compare($a['version_number'], $b['version_number']));
+
+        $firstStepUsersToNotify = [];
+        $createdVersions = [];
+        $storedPaths = [];
+
+        try {
+            DB::transaction(function () use (
+                $document,
+                $normalized,
+                $userId,
+                $currentActiveVersion,
+                &$firstStepUsersToNotify,
+                &$createdVersions,
+                &$storedPaths
+            ) {
+                $hasApprovals = $document->approvals()->exists();
+                $highestBatchVersionNumber = $normalized[count($normalized) - 1]['version_number'];
+
+                // Yeni yüklenen en büyük sürüm, mevcut aktif sürümden daha yeni mi (veya aktif sürüm yoksa)?
+                $currentActiveNum = $currentActiveVersion ? ltrim(trim((string) $currentActiveVersion->version_number), 'vV') : null;
+                $shouldPromoteHighest = ($currentActiveNum === null)
+                    || version_compare($highestBatchVersionNumber, $currentActiveNum, '>');
+
+                // Sadece onay akışı yoksa ve daha yeni bir sürüm geliyorsa eskilerin aktifliğini kaldır
+                if (!$hasApprovals && $shouldPromoteHighest) {
+                    $document->versions()->update(['is_current' => false]);
+                }
+
+                $lastIndex = count($normalized) - 1;
+                foreach ($normalized as $idx => $item) {
+                    /** @var UploadedFile $file */
+                    $file = $item['file'];
+                    $ext = $file->extension() ?: strtolower($file->getClientOriginalExtension());
+                    $fileName = Str::uuid() . '.' . $ext;
+                    $filePath = $file->storeAs('secure_documents', $fileName, 'local');
+
+                    if (!$filePath) {
+                        throw new Exception("'{$file->getClientOriginalName()}' dosyası diske yazılırken hata oluştu.");
+                    }
+                    $storedPaths[] = $filePath;
+
+                    $isHighestInBatch = ($idx === $lastIndex);
+                    $isCurrentFlag = $isHighestInBatch && $shouldPromoteHighest && !$hasApprovals;
+
+                    $created = $document->versions()->create([
+                        'version_number' => $item['version_number'],
+                        'original_file_name' => $file->getClientOriginalName(),
+                        'file_path' => $filePath,
+                        'mime_type' => $file->getMimeType(),
+                        'file_size' => $file->getSize(),
+                        'created_by' => $userId,
+                        'is_current' => $isCurrentFlag,
+                        'revision_reason' => $item['revision_reason'],
+                    ]);
+
+                    $createdVersions[] = $created;
+                }
+
+                // Kilit ve Akış Güncellemesi
+                if (!$hasApprovals || !$shouldPromoteHighest) {
+                    $document->updateQuietly([
+                        'is_locked' => false,
+                        'locked_by' => null,
+                        'locked_at' => null,
+                        'status' => $document->status === 'pending_approval' ? $document->status : 'published',
+                    ]);
+                } else {
+                    $document->updateQuietly([
+                        'is_locked' => false,
+                        'locked_by' => null,
+                        'locked_at' => null,
+                        'status' => 'pending_approval',
+                    ]);
+
+                    $document->approvals()->update(['status' => 'pending']);
+
+                    $minStep = $document->approvals()->min('step_order');
+                    $firstStepUserIds = $document->approvals()->where('step_order', $minStep)->pluck('user_id');
+                    $firstStepUsersToNotify = User::whereIn('id', $firstStepUserIds)->get();
+                }
+
+                $uploadedNumbers = array_map(fn($v) => 'v' . $v->version_number, $createdVersions);
+                AuditLog::create([
+                    'user_id' => $userId,
+                    'event' => 'attachment_version_added',
+                    'auditable_type' => Document::class,
+                    'auditable_id' => $document->id,
+                    'old_values' => ['version' => $currentActiveNum ?? '1.0'],
+                    'new_values' => [
+                        'versions' => implode(', ', $uploadedNumbers),
+                        'count' => count($createdVersions),
+                        'revision_reason' => $createdVersions[count($createdVersions) - 1]->revision_reason,
+                        'status' => $document->status,
+                    ],
+                    'ip_address' => request()->ip(),
+                    'user_agent' => request()->userAgent(),
+                ]);
+
+                $latestCreated = $createdVersions[count($createdVersions) - 1];
+                if ($latestCreated->is_current) {
+                    \App\Jobs\ProcessDocumentForRAGJob::dispatch($latestCreated)->afterCommit();
+                }
+            });
+        } catch (Exception $e) {
+            foreach ($storedPaths as $orphanPath) {
+                Storage::disk('local')->delete($orphanPath);
+            }
+            throw $e;
+        }
+
+        // Transaction sonrası bildirimler ve OCR
+        $document->refresh();
+
+        $originalOwnerId = $document->versions()->orderBy('id', 'asc')->first()->created_by ?? null;
+        if ($originalOwnerId && (int) $originalOwnerId !== (int) $userId) {
+            $owner = User::find($originalOwnerId);
+            $actor = User::find($userId);
+
+            if ($owner && $actor) {
+                $owner->notify(new DocumentRevisionAlert($document, 'checked_in', $actor->name));
+            }
+        }
+
+        /** @var User $approverUser */
+        foreach ($firstStepUsersToNotify as $approverUser) {
+            $approverUser->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
+        }
+
+        ProcessDocumentOcr::dispatch($document)->afterCommit();
+
+        return $createdVersions;
+    }
+
+    /**
      * 3. FORCE UNLOCK: Yöneticiler için zorunlu gerekçeli ve bildirimli zorla kilit açma metodu.
      */
     public function forceUnlock(Document $document, int $userId, string $ip, string $userAgent, ?string $reason = null): void

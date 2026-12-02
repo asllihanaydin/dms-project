@@ -1407,8 +1407,21 @@
             this.isUploading = false;
             this.updateStatsAndToolbar();
 
-            const completedCount = this.items.filter(i => i.status === 'completed').length;
+            const completedItems = this.items.filter(i => i.status === 'completed');
+            const completedCount = completedItems.length;
             const errorCount = this.items.filter(i => i.status === 'error').length;
+
+            // Eğer tek bir belge hatasız yüklendiyse kullanıcıyı doğrudan o belgenin detay (show) sayfasına yönlendir
+            if (errorCount === 0 && completedCount === 1 && completedItems[0].resultData?.url) {
+                if (this.masterProgressText) {
+                    this.masterProgressBar?.classList.add('bar-success');
+                    this.masterProgressText.innerHTML = '🎉 <strong>Belge başarıyla yüklendi! Belge detay sayfasına yönlendiriliyorsunuz...</strong>';
+                }
+                setTimeout(() => {
+                    window.location.href = completedItems[0].resultData.url;
+                }, 450);
+                return;
+            }
 
             if (this.masterProgressText) {
                 if (errorCount === 0) {

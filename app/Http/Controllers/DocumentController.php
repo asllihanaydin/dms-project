@@ -624,7 +624,7 @@ class DocumentController extends Controller
     }
 
     /**
-     * Yeni versiyonu AJAX (Fetch) ile yükler ve kilidi açar (Check-in)
+     * Yeni versiyonu (tekli veya çoklu geçmiş revizyonlar halinde) AJAX ile yükler ve kilidi açar (Check-in)
      */
     public function checkin(CheckinDocumentRequest $request, Document $document): JsonResponse
     {
@@ -633,27 +633,59 @@ class DocumentController extends Controller
             return response()->json(['message' => 'Sadece belgeyi kilitleyen kişi yeni versiyon yükleyebilir.'], 403);
         }
 
-        // 2. Validasyon artık CheckinDocumentRequest tarafından otomatik ve kusursuz yapılıyor!
-        // Manuel validate() bloğunu sildik, kodumuz çok daha temiz (Skinny Controller).
-
         try {
-            // 3. İşi Service'e Devret! (Major / Minor versiyon tipiyle)
-            $this->documentService->checkinDocument(
+            if ($request->hasFile('files')) {
+                $files = $request->file('files');
+                $versionNumbers = (array) $request->input('version_numbers', []);
+                $revisionReasons = (array) $request->input('revision_reasons', []);
+                $fallbackReason = $request->input('revision_reason');
+
+                $entries = [];
+                foreach ($files as $idx => $uploadedFile) {
+                    $entries[] = [
+                        'file' => $uploadedFile,
+                        'version_number' => $versionNumbers[$idx] ?? null,
+                        'revision_reason' => ($revisionReasons[$idx] ?? null) !== null && trim((string) $revisionReasons[$idx]) !== ''
+                            ? trim((string) $revisionReasons[$idx])
+                            : $fallbackReason,
+                    ];
+                }
+
+                $createdVersions = $this->documentService->checkinMultipleVersions(
+                    $document,
+                    $entries,
+                    Auth::id()
+                );
+
+                $count = count($createdVersions);
+                return response()->json([
+                    'success' => true,
+                    'count' => $count,
+                    'message' => $count > 1
+                        ? "{$count} adet revizyon başarıyla yüklendi ve kilit kaldırıldı."
+                        : 'Yeni versiyon başarıyla yüklendi ve kilit kaldırıldı.',
+                ]);
+            }
+
+            // Tekil dosya geriye dönük uyumlu akış
+            $this->documentService->checkinMultipleVersions(
                 $document,
-                $request->file('file'),
-                $request->input('revision_reason'),
-                Auth::id(),
-                $request->input('revision_type', 'minor')
+                [[
+                    'file' => $request->file('file'),
+                    'version_number' => $request->input('version_number'),
+                    'revision_reason' => $request->input('revision_reason'),
+                ]],
+                Auth::id()
             );
 
-            // 4. Başarılı Yanıt
             return response()->json([
                 'success' => true,
-                'message' => 'Yeni versiyon başarıyla yüklendi ve zırhlı kontrolden geçti.'
+                'count' => 1,
+                'message' => 'Yeni versiyon başarıyla yüklendi ve kilit kaldırıldı.'
             ]);
         } catch (Exception $e) {
             Log::error('DMS Check-in Hatası: ' . $e->getMessage());
-            return response()->json(['message' => 'Sunucu hatası: ' . $e->getMessage()], 500);
+            return response()->json(['message' => $e->getMessage()], 422);
         }
     }
 

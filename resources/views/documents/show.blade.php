@@ -1936,12 +1936,33 @@
         </div>
     </div>
 
+    @php
+        $existingVersionNumbersList = $document->versions
+            ->pluck('version_number')
+            ->map(fn($v) => ltrim(trim((string) $v), 'vV'))
+            ->values()
+            ->all();
+        $highestExistingVersionInt = 0;
+        foreach ($existingVersionNumbersList as $vStr) {
+            $vInt = (int) $vStr;
+            if ($vInt > $highestExistingVersionInt) {
+                $highestExistingVersionInt = $vInt;
+            }
+        }
+        $nextSuggestedVersionInt = $highestExistingVersionInt + 1;
+    @endphp
+
     <div id="checkinModal" class="modal-overlay"
-        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;">
+        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center; padding: 16px;">
         <div class="modal-content"
-            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 500px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 1.25rem;">{{ __('Yeni Versiyon Yükle (Check-in)') }}</h2>
+            style="background: #fff; padding: 26px 28px; border-radius: 12px; width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.15);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <div>
+                    <h2 style="font-size: 1.25rem; margin: 0;">{{ __('Yeni Versiyon / Revizyon Yükle (Check-in)') }}</h2>
+                    <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 3px;">
+                        {{ __('Tek bir dosya veya geçmiş revizyonlarınız için birden fazla dosyayı tek seferde seçip revizyon numaralarını belirleyebilirsiniz.') }}
+                    </div>
+                </div>
                 <button type="button" class="close-modal checkin-close"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
             </div>
@@ -1949,35 +1970,56 @@
                 enctype="multipart/form-data">
                 @csrf
                 <div id="checkinError" class="alert alert-danger"
-                    style="display: none; margin-bottom: 15px; padding: 10px; border-radius: 6px; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;">
+                    style="display: none; margin-bottom: 15px; padding: 10px 12px; border-radius: 6px; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; font-size: 0.86rem;">
                 </div>
 
-                <div style="margin-bottom: 20px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">{{ __('Revize Edilmiş Dosya') }}
-                        <span style="color: var(--danger-color);">*</span></label>
-                    <div style="position: relative; width: 100%;">
-                        <input type="file" name="file" id="checkinFile" required
-                            style="position: absolute; margin: 0; padding: 0; width: 100%; height: 100%; outline: none; opacity: 0; cursor: pointer; z-index: 2;">
+                {{-- Dosya Seçme / Sürükle-Bırak Alanı --}}
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">
+                        {{ __('Revizyon Dosyaları (Tekli veya Çoklu)') }} <span style="color: var(--danger-color);">*</span>
+                    </label>
+                    <div id="checkinDropArea" style="position: relative; width: 100%;">
+                        <input type="file" id="checkinFile" multiple
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.rar,.html"
+                            style="position: absolute; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%; outline: none; opacity: 0; cursor: pointer; z-index: 2;">
                         <label for="checkinFile"
-                            style="display: flex; align-items: center; justify-content: center; padding: 20px; background-color: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 8px; color: var(--text-muted); font-size: 1rem; transition: all 0.3s ease; z-index: 1;">
-                            <i data-lucide="file-up"
-                                style="width: 24px; height: 24px; margin-right: 10px; color: var(--accent-color);"></i>
-                            <span id="checkin-file-name">{{ __('Dosya Seçin veya Sürükleyin') }}</span>
+                            style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px; background-color: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 8px; color: var(--text-muted); font-size: 0.92rem; transition: all 0.2s ease; cursor: pointer;">
+                            <div style="display: flex; align-items: center; gap: 8px; color: var(--primary-color); font-weight: 600;">
+                                <i data-lucide="file-up" style="width: 22px; height: 22px; color: var(--accent-color);"></i>
+                                <span id="checkin-file-name">{{ __('Dosya(ları) Seçin veya Buraya Sürükleyin') }}</span>
+                            </div>
+                            <span style="font-size: 0.78rem; color: #64748b;">
+                                {{ __('Mevcut sürümler:') }}
+                                {{ !empty($existingVersionNumbersList) ? implode(', ', array_map(fn($v) => 'v' . $v, $existingVersionNumbersList)) : 'v1.0' }}
+                                &bull; {{ __('Birden fazla revizyonu tek seferde ekleyebilirsiniz') }}
+                            </span>
                         </label>
                     </div>
                 </div>
 
-                <div style="margin-bottom: 25px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;">{{ __('Revizyon Nedeni / Değişiklikler (Opsiyonel)') }}</label>
-                    <textarea name="revision_reason" rows="3"
-                        style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit;"
-                        placeholder="{{ __('Bu versiyonda yapılan değişiklikleri kısaca açıklayabilirsiniz (opsiyonel)...') }}"></textarea>
+                {{-- Seçilen Revizyon Dosyaları Listesi (Her Dosya İçin Revizyon No + Opsiyonel Not) --}}
+                <div id="checkinFilesListWrapper" style="display: none; margin-bottom: 18px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary-color);">
+                            {{ __('Yüklenecek Revizyonlar') }} (<span id="checkinSelectedCount">0</span>)
+                        </span>
+                        <button type="button" id="checkinClearFilesBtn" class="btn btn-sm btn-outline-secondary"
+                            style="padding: 3px 10px; font-size: 0.76rem;">
+                            {{ __('Listeyi Temizle') }}
+                        </button>
+                    </div>
+
+                    <div id="checkinFilesRows" style="display: flex; flex-direction: column; gap: 10px; max-height: 290px; overflow-y: auto; padding-right: 4px;">
+                    </div>
+
+                    <div style="margin-top: 8px; font-size: 0.77rem; color: #475569; background: #eff6ff; border: 1px solid #bfdbfe; padding: 8px 10px; border-radius: 6px;">
+                        <i data-lucide="info" style="width: 13px; vertical-align: middle; color: #2563eb;"></i>
+                        {{ __('Yüklenen revizyonlar numaralarına göre sırayla kaydedilir; en yüksek revizyon numarası otomatik olarak aktif sürüm olur.') }}
+                    </div>
                 </div>
 
                 <button type="submit" id="checkinSubmitBtn" class="btn btn-success"
-                    style="width: 100%; padding: 12px; justify-content: center; font-size: 1rem;">
+                    style="width: 100%; padding: 12px; justify-content: center; font-size: 1rem; font-weight: 600;">
                     <i data-lucide="unlock" style="width: 18px;"></i> {{ __('Yükle ve Kilidi Kaldır') }}
                 </button>
             </form>
@@ -2778,44 +2820,210 @@
                 });
             });
 
-            // --- CHECK-IN DOSYA İSMİ GÖSTERİMİ ---
+            // --- CHECK-IN ÇOKLU / TEKLİ REVİZYON YÖNETİMİ ---
             const checkinFileInput = document.getElementById('checkinFile');
             const checkinFileName = document.getElementById('checkin-file-name');
-            if (checkinFileInput && checkinFileName) {
+            const checkinFilesListWrapper = document.getElementById('checkinFilesListWrapper');
+            const checkinFilesRows = document.getElementById('checkinFilesRows');
+            const checkinSelectedCount = document.getElementById('checkinSelectedCount');
+            const checkinClearFilesBtn = document.getElementById('checkinClearFilesBtn');
+            const checkinForm = document.getElementById('checkinForm');
+            const checkinError = document.getElementById('checkinError');
+            const checkinSubmitBtn = document.getElementById('checkinSubmitBtn');
+
+            const existingDocVersions = @json($existingVersionNumbersList ?? []);
+            let checkinNextSuggestedInt = {{ (int) ($nextSuggestedVersionInt ?? 2) }};
+            let checkinEntries = [];
+
+            function detectVersionFromFilename(filename) {
+                const match = filename.match(/(?:^|[\s._-])(?:rev|v|r)[\s._-]*(\d+(?:\.\d+)?)(?=[\s._-]|$|\.[^.]+$)/i);
+                return match ? match[1] : null;
+            }
+
+            function getNextUnusedVersionNumber() {
+                const usedSet = new Set([
+                    ...existingDocVersions.map(v => String(v).trim()),
+                    ...checkinEntries.map(e => String(e.versionNumber).trim())
+                ]);
+                let candidate = checkinNextSuggestedInt;
+                while (usedSet.has(String(candidate))) {
+                    candidate++;
+                }
+                return String(candidate);
+            }
+
+            function escapeCheckinHtml(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function renderCheckinEntries() {
+                if (!checkinFilesRows || !checkinFilesListWrapper) return;
+
+                if (checkinEntries.length === 0) {
+                    checkinFilesListWrapper.style.display = 'none';
+                    checkinFilesRows.innerHTML = '';
+                    if (checkinFileName) {
+                        checkinFileName.textContent = 'Dosya(ları) Seçin veya Buraya Sürükleyin';
+                        checkinFileName.style.color = '';
+                    }
+                    return;
+                }
+
+                checkinFilesListWrapper.style.display = 'block';
+                if (checkinSelectedCount) checkinSelectedCount.textContent = checkinEntries.length;
+                if (checkinFileName) {
+                    checkinFileName.textContent = checkinEntries.length + ' dosya seçildi (Daha fazla eklemek için tıklayın)';
+                    checkinFileName.style.color = 'var(--success-color)';
+                }
+
+                checkinFilesRows.innerHTML = checkinEntries.map((entry, idx) => {
+                    const sizeKB = (entry.file.size / 1024).toFixed(1);
+                    return `
+                        <div class="checkin-entry-row" data-idx="${idx}"
+                            style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                                <div style="font-size: 0.84rem; font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                                    title="${escapeCheckinHtml(entry.file.name)}">
+                                    📄 ${escapeCheckinHtml(entry.file.name)}
+                                    <span style="font-weight: 400; color: #64748b; font-size: 0.76rem;">(${sizeKB} KB)</span>
+                                </div>
+                                <button type="button" class="btn-remove-checkin-entry" data-idx="${idx}"
+                                    style="background: none; border: none; color: #dc2626; cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 2px 6px;" title="Kaldır">&times;</button>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center;">
+                                <div>
+                                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">REVİZYON NO *</label>
+                                    <input type="text" class="form-control checkin-ver-input" data-idx="${idx}"
+                                        value="${escapeCheckinHtml(entry.versionNumber)}" placeholder="Örn: 2"
+                                        style="width: 100%; padding: 6px 9px; font-size: 0.84rem; font-weight: 700; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff;">
+                                </div>
+                                <div>
+                                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">REVİZYON NOTU (OPSİYONEL)</label>
+                                    <input type="text" class="form-control checkin-reason-input" data-idx="${idx}"
+                                        value="${escapeCheckinHtml(entry.reason)}" placeholder="Bu revizyondaki değişiklik (opsiyonel)..."
+                                        style="width: 100%; padding: 6px 9px; font-size: 0.83rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff;">
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            if (checkinFileInput) {
                 checkinFileInput.addEventListener('change', function(e) {
-                    if (e.target.files.length > 0) {
-                        checkinFileName.textContent = e.target.files[0].name;
-                        checkinFileName.style.color = 'var(--success-color)';
-                        checkinFileName.style.fontWeight = 'bold';
-                    } else {
-                        checkinFileName.textContent = 'Dosya Seçin veya Sürükleyin';
-                        checkinFileName.style.color = 'var(--text-muted)';
-                        checkinFileName.style.fontWeight = 'normal';
+                    const selectedFiles = Array.from(e.target.files || []);
+                    selectedFiles.forEach(file => {
+                        const alreadyExists = checkinEntries.some(
+                            item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified
+                        );
+                        if (alreadyExists) return;
+
+                        const detected = detectVersionFromFilename(file.name);
+                        const usedSet = new Set([
+                            ...existingDocVersions.map(v => String(v).trim()),
+                            ...checkinEntries.map(it => String(it.versionNumber).trim())
+                        ]);
+                        const versionNumber = (detected && !usedSet.has(detected))
+                            ? detected
+                            : getNextUnusedVersionNumber();
+
+                        checkinEntries.push({
+                            file: file,
+                            versionNumber: versionNumber,
+                            reason: ''
+                        });
+                    });
+                    checkinFileInput.value = '';
+                    renderCheckinEntries();
+                });
+            }
+
+            if (checkinFilesRows) {
+                checkinFilesRows.addEventListener('input', function(e) {
+                    const idx = parseInt(e.target.getAttribute('data-idx'), 10);
+                    if (Number.isNaN(idx) || !checkinEntries[idx]) return;
+                    if (e.target.classList.contains('checkin-ver-input')) {
+                        checkinEntries[idx].versionNumber = e.target.value.trim();
+                    } else if (e.target.classList.contains('checkin-reason-input')) {
+                        checkinEntries[idx].reason = e.target.value;
+                    }
+                });
+
+                checkinFilesRows.addEventListener('click', function(e) {
+                    const removeBtn = e.target.closest('.btn-remove-checkin-entry');
+                    if (!removeBtn) return;
+                    const idx = parseInt(removeBtn.getAttribute('data-idx'), 10);
+                    if (!Number.isNaN(idx)) {
+                        checkinEntries.splice(idx, 1);
+                        renderCheckinEntries();
                     }
                 });
             }
 
-            // --- CHECK-IN AJAX (Sessiz Hata Yakalama) ---
-            const checkinForm = document.getElementById('checkinForm');
-            const checkinError = document.getElementById('checkinError');
-            const checkinSubmitBtn = document.getElementById('checkinSubmitBtn');
+            if (checkinClearFilesBtn) {
+                checkinClearFilesBtn.addEventListener('click', function() {
+                    checkinEntries = [];
+                    renderCheckinEntries();
+                });
+            }
 
             if (checkinForm) {
                 checkinForm.addEventListener('submit', function(e) {
                     e.preventDefault();
                     checkinError.style.display = 'none';
                     checkinError.textContent = '';
+
+                    if (checkinEntries.length === 0) {
+                        checkinError.style.display = 'block';
+                        checkinError.textContent = '⚠️ Lütfen yüklemek için en az bir revizyon dosyası seçin.';
+                        return;
+                    }
+
+                    // İstemci tarafı hızlı revizyon no kontrolü
+                    const batchSeen = new Set();
+                    for (let i = 0; i < checkinEntries.length; i++) {
+                        const cleanVer = String(checkinEntries[i].versionNumber || '').trim().replace(/^[vV]/, '');
+                        if (!cleanVer || !/^[0-9]+(\.[0-9]+)?$/.test(cleanVer)) {
+                            checkinError.style.display = 'block';
+                            checkinError.textContent = `⚠️ "${checkinEntries[i].file.name}" için geçerli bir revizyon numarası girin (Örn: 2, 3, 1.1).`;
+                            return;
+                        }
+                        if (existingDocVersions.includes(cleanVer)) {
+                            checkinError.style.display = 'block';
+                            checkinError.textContent = `⚠️ Bu belgede v${cleanVer} numaralı sürüm zaten kayıtlı. Lütfen farklı bir revizyon numarası girin.`;
+                            return;
+                        }
+                        if (batchSeen.has(cleanVer)) {
+                            checkinError.style.display = 'block';
+                            checkinError.textContent = `⚠️ Listede v${cleanVer} revizyon numarası birden fazla kez girilmiş.`;
+                            return;
+                        }
+                        batchSeen.add(cleanVer);
+                    }
+
                     checkinSubmitBtn.disabled = true;
                     checkinSubmitBtn.innerHTML =
-                        '<i data-lucide="loader" class="spin" style="width: 18px;"></i> Yükleniyor...';
-                    lucide.createIcons(); // Spini çizmek için
+                        '<i data-lucide="loader" class="spin" style="width: 18px;"></i> ' +
+                        (checkinEntries.length > 1 ? checkinEntries.length + ' Revizyon Yükleniyor...' : 'Yükleniyor...');
+                    lucide.createIcons();
 
-                    const formData = new FormData(this);
+                    const formData = new FormData();
+                    formData.append('_token', document.querySelector('input[name="_token"]').value);
+                    checkinEntries.forEach(entry => {
+                        formData.append('files[]', entry.file);
+                        formData.append('version_numbers[]', String(entry.versionNumber || '').trim().replace(/^[vV]/, ''));
+                        formData.append('revision_reasons[]', entry.reason || '');
+                    });
 
                     fetch(this.action, {
                             method: 'POST',
                             headers: {
                                 'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'application/json',
                                 'X-CSRF-TOKEN': document.querySelector('input[name="_token"]').value
                             },
                             body: formData
