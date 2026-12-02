@@ -256,6 +256,23 @@ class DocumentController extends Controller
         // B) Sık Kullanılan E-Postalar (Suggestion)
         $frequentEmails = $this->documentService->getFrequentExternalEmails($user->id);
 
+        // C) UYAP (.udf) Belge Özet Bilgisi (e-İmza & Mahkeme/Esas/Karar No)
+        $udfInfo = null;
+        $currentVerForUdf = $document->currentVersion;
+        if ($currentVerForUdf) {
+            $udfParser = app(\App\Services\UdfParserService::class);
+            if ($udfParser->isUdfFile($currentVerForUdf->file_path, $currentVerForUdf->original_file_name, $currentVerForUdf->mime_type)) {
+                $udfFullPath = Storage::disk('local')->path($currentVerForUdf->file_path);
+                if (file_exists($udfFullPath)) {
+                    $parsedUdf = $udfParser->parse($udfFullPath);
+                    $udfInfo = [
+                        'is_signed' => (bool) ($parsedUdf['is_signed'] ?? false),
+                        'metadata' => (array) ($parsedUdf['metadata'] ?? []),
+                    ];
+                }
+            }
+        }
+
         return view('documents.show', compact(
             'document',
             'breadcrumb',
@@ -266,7 +283,8 @@ class DocumentController extends Controller
             'activeVersion',
             'pendingVersion',
             'canViewPendingVersion',
-            'isPreviewingPending'
+            'isPreviewingPending',
+            'udfInfo'
         ));
     }
 
@@ -405,6 +423,10 @@ class DocumentController extends Controller
         $mimeType = Storage::disk('local')->mimeType($version->file_path);
 
         $isHtmlFile = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm']);
+        $udfParser = app(\App\Services\UdfParserService::class);
+        $isUdfFile = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
+        $requestedFormat = strtolower((string) $request->query('format', ''));
+
         // XSS Koruması: HTML dosyaları için tarayıcı içi (inline) önizlemeyi tamamen kapat, sadece indirmeye zorla.
         $isDownload = $request->has('download') || $isHtmlFile;
         $disposition = $isDownload ? 'attachment' : 'inline';
@@ -420,6 +442,49 @@ class DocumentController extends Controller
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->userAgent(),
             ]);
+        }
+
+        // =========================================================================
+        // 0. UYAP (.UDF) DÖNÜŞTÜRME VE İNDİRME AKIŞI
+        // =========================================================================
+        if ($isUdfFile) {
+            // Orijinal .udf (e-imzası bozulmamış) indirme istendiyse
+            if ($isDownload && $requestedFormat !== 'pdf') {
+                $udfFilename = preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.udf';
+                return response()->download($path, $udfFilename, [
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Content-Type' => \App\Services\UdfParserService::MIME_TYPE,
+                ]);
+            }
+
+            // Tarayıcı içi önizleme (inline) veya ?format=pdf indirmesi: .udf -> temiz A4 PDF
+            try {
+                $udfPdfBinary = $udfParser->renderAsPdf($path, $document);
+                $pdfFilename = preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.pdf';
+
+                if ($document->privacy_level === 'strictly_confidential') {
+                    $tmpUdfPdf = tempnam(sys_get_temp_dir(), 'dms_udf_');
+                    try {
+                        file_put_contents($tmpUdfPdf, $udfPdfBinary);
+                        $watermarkText = sprintf("Erişim: %s - IP: %s - Tarih: %s", Auth::user()->name, $request->ip(), now()->format('d.m.Y H:i'));
+                        $udfPdfBinary = $watermarkService->applyWatermark($tmpUdfPdf, 'application/pdf', $watermarkText);
+                    } finally {
+                        if ($tmpUdfPdf && file_exists($tmpUdfPdf)) {
+                            @unlink($tmpUdfPdf);
+                        }
+                    }
+                }
+
+                return response($udfPdfBinary)
+                    ->header('Content-Type', 'application/pdf')
+                    ->header('X-Content-Type-Options', 'nosniff')
+                    ->header('Content-Disposition', $disposition . '; filename="' . $pdfFilename . '"');
+            } catch (Exception $e) {
+                Log::error('UYAP UDF Önizleme Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
+                return response()->download($path, preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.udf', [
+                    'X-Content-Type-Options' => 'nosniff',
+                ]);
+            }
         }
 
         // =========================================================================
@@ -933,8 +998,26 @@ class DocumentController extends Controller
             'file' => [
                 'nullable',
                 'file',
-                'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html',
                 'max:20480',
+                function ($attribute, $value, $fail) {
+                    if (!$value instanceof \Illuminate\Http\UploadedFile) {
+                        return;
+                    }
+                    $ext = strtolower($value->getClientOriginalExtension());
+                    if ($ext === 'udf') {
+                        if (!app(\App\Services\UdfParserService::class)->validateUdfUpload($value)) {
+                            $fail('Geçersiz UYAP (.udf) dosyası.');
+                        }
+                        return;
+                    }
+                    $validator = \Illuminate\Support\Facades\Validator::make(
+                        ['file' => $value],
+                        ['file' => 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html']
+                    );
+                    if ($validator->fails()) {
+                        $fail('Sisteme sadece PDF, Word, Excel, JPG, PNG, ZIP/RAR, HTML ve UYAP (.udf) eklenebilir.');
+                    }
+                },
             ],
         ], [
             'version_number.regex' => 'Versiyon numarası geçerli bir formatta olmalıdır (Örn: 1.0, 1.1, 2.0).',

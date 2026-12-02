@@ -51,7 +51,7 @@
 
     {{-- SÜRÜKLE-BIRAK (DROPZONE) ALANI --}}
     <input type="file" id="batchHiddenFileInput" multiple style="display: none;"
-        accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.zip,.rar,.html">
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.zip,.rar,.udf,.html">
 
     <div class="dms-dropzone" id="batchDropzone">
         <div class="dms-dropzone-icon">
@@ -65,7 +65,7 @@
                 {{ __('Tek bir dosya veya birden fazla dosyayı aynı anda seçip yükleyebilirsiniz.') }}
                 <br>
                 <span style="font-size: 0.78rem; color: #94a3b8;">
-                    {{ __('İzinli Formatlar: PDF, Word, Excel, PNG, JPG, ZIP, RAR, HTML | Dosya Başına Maksimum: :max MB', ['max' => config('dms.uploads.max_single_file_size', 20)]) }}
+                    {{ __('İzinli Formatlar: PDF, Word, Excel, UYAP (.udf), PNG, JPG, ZIP, RAR, HTML | Dosya Başına Maksimum: :max MB', ['max' => config('dms.uploads.max_single_file_size', 20)]) }}
                 </span>
             </p>
         </div>

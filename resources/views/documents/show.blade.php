@@ -399,13 +399,59 @@
 
                 @php
                     $mimeType = $document->currentVersion->mime_type ?? '';
-                    $isPdf = str_contains($mimeType, 'pdf');
-                    $isImage = str_starts_with($mimeType, 'image/');
-                    $isWord = str_contains($mimeType, 'word') || str_contains($mimeType, 'officedocument.wordprocessingml');
+                    $origFileName = $document->currentVersion->original_file_name ?? '';
+                    $storedFilePath = $document->currentVersion->file_path ?? '';
+                    $isUdf = $mimeType === \App\Services\UdfParserService::MIME_TYPE
+                        || str_ends_with(strtolower($origFileName), '.udf')
+                        || str_ends_with(strtolower($storedFilePath), '.udf');
+                    $isPdf = !$isUdf && str_contains($mimeType, 'pdf');
+                    $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
+                    $isWord = !$isUdf && (str_contains($mimeType, 'word') || str_contains($mimeType, 'officedocument.wordprocessingml'));
                 @endphp
 
                 @if ($document->currentVersion)
-                    @if ($isPdf)
+                    @if ($isUdf)
+                        <div style="display: flex; flex-direction: column; height: 100%; gap: 8px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 6px; padding: 10px 14px;">
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.84rem;">
+                                    @if (!empty($udfInfo['is_signed']))
+                                        <span style="display: inline-flex; align-items: center; gap: 5px; background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 0.76rem;">
+                                            <i data-lucide="badge-check" style="width: 14px;"></i> {{ __('e-İmzalı UYAP Belgesi (.udf)') }}
+                                        </span>
+                                    @else
+                                        <span style="display: inline-flex; align-items: center; gap: 5px; background: #ccfbf1; color: #0f766e; border: 1px solid #99f6e4; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 0.76rem;">
+                                            <i data-lucide="scale" style="width: 14px;"></i> {{ __('UYAP Belgesi (.udf)') }}
+                                        </span>
+                                    @endif
+
+                                    @if (!empty($udfInfo['metadata']['mahkeme']))
+                                        <span style="color: #334155;"><strong>{{ __('Birim:') }}</strong> {{ $udfInfo['metadata']['mahkeme'] }}</span>
+                                    @endif
+                                    @if (!empty($udfInfo['metadata']['esas_no']))
+                                        <span style="color: #1e40af; background: #eff6ff; padding: 2px 8px; border-radius: 4px; font-weight: 600;">{{ __('Esas:') }} {{ $udfInfo['metadata']['esas_no'] }}</span>
+                                    @endif
+                                    @if (!empty($udfInfo['metadata']['karar_no']))
+                                        <span style="color: #6d28d9; background: #f5f3ff; padding: 2px 8px; border-radius: 4px; font-weight: 600;">{{ __('Karar:') }} {{ $udfInfo['metadata']['karar_no'] }}</span>
+                                    @endif
+                                </div>
+
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id }}&download=1&format=pdf"
+                                        class="btn btn-sm btn-outline-primary" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem;">
+                                        <i data-lucide="file-text" style="width: 14px;"></i> {{ __('PDF İndir') }}
+                                    </a>
+                                    <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id }}&download=1&format=udf"
+                                        class="btn btn-sm btn-outline-secondary" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem;">
+                                        <i data-lucide="download" style="width: 14px;"></i> {{ __('Orijinal .UDF İndir') }}
+                                    </a>
+                                </div>
+                            </div>
+                            <iframe
+                                src="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id }}&t={{ time() }}#toolbar=0&navpanes=0&view=FitH"
+                                width="100%" style="flex: 1; border: none; border-radius: 4px; overflow: hidden; background: #fff;">
+                            </iframe>
+                        </div>
+                    @elseif ($isPdf)
                         <iframe
                             src="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id }}&t={{ time() }} #toolbar=0&navpanes=0&scrollbar=0&view=FitH"
                             width="100%" height="100%" style="border: none; border-radius: 4px; overflow: hidden;">
@@ -1980,7 +2026,7 @@
                     </label>
                     <div id="checkinDropArea" style="position: relative; width: 100%;">
                         <input type="file" id="checkinFile" multiple
-                            accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.rar,.html"
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.rar,.udf,.html"
                             style="position: absolute; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%; outline: none; opacity: 0; cursor: pointer; z-index: 2;">
                         <label for="checkinFile"
                             style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px; background-color: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 8px; color: var(--text-muted); font-size: 0.92rem; transition: all 0.2s ease; cursor: pointer;">

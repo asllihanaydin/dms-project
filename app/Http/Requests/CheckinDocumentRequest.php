@@ -13,10 +13,35 @@ class CheckinDocumentRequest extends FormRequest
 
     public function rules(): array
     {
+        $standardMimeExts = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'zip', 'rar', 'html'];
+        $allowedExts = array_merge($standardMimeExts, ['udf']);
+
         $fileRules = [
             'file',
-            'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,zip,rar,html',
             'max:20480', // Dosya başına maksimum 20 MB
+            function ($attribute, $value, $fail) use ($allowedExts, $standardMimeExts) {
+                if (!$value instanceof \Illuminate\Http\UploadedFile) {
+                    return;
+                }
+                $ext = strtolower($value->getClientOriginalExtension());
+                if (!in_array($ext, $allowedExts, true)) {
+                    $fail('Sisteme sadece PDF, Word, Excel, Görsel, Arşiv, HTML ve UYAP (.udf) belgeleri yüklenebilir.');
+                    return;
+                }
+                if ($ext === 'udf') {
+                    if (!app(\App\Services\UdfParserService::class)->validateUdfUpload($value)) {
+                        $fail('Geçersiz UYAP (.udf) dosyası. Dosya geçerli bir UYAP içeriği barındırmıyor.');
+                    }
+                    return;
+                }
+                $validator = \Illuminate\Support\Facades\Validator::make(
+                    ['file' => $value],
+                    ['file' => 'mimes:' . implode(',', $standardMimeExts)]
+                );
+                if ($validator->fails()) {
+                    $fail('Sisteme sadece PDF, Word, Excel, Görsel, Arşiv, HTML ve UYAP (.udf) belgeleri yüklenebilir.');
+                }
+            },
         ];
 
         // Çoklu revizyon yüklemesi (files[]) gönderildiyse

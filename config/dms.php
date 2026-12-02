@@ -72,7 +72,8 @@ return [
             'jpg',
             'jpeg',
             'zip',
-            'rar'
+            'rar',
+            'udf'
         ],
     ],
 

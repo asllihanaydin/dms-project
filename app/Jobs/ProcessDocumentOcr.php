@@ -42,9 +42,11 @@ class ProcessDocumentOcr implements ShouldQueue
         if (!$version) return;
 
         $mimeType = $version->mime_type;
+        $udfParser = app(\App\Services\UdfParserService::class);
+        $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $mimeType);
         $supportedMimes = ['image/jpeg', 'image/png', 'application/pdf'];
 
-        if (!in_array($mimeType, $supportedMimes)) {
+        if (!$isUdf && !in_array($mimeType, $supportedMimes)) {
             return;
         }
 
@@ -58,7 +60,27 @@ class ProcessDocumentOcr implements ShouldQueue
         try {
             $extractedText = '';
 
-            if ($mimeType === 'application/pdf') {
+            if ($isUdf) {
+                $parsedUdf = $udfParser->parse($physicalPath);
+                $extractedText = $parsedUdf['text'] ?? '';
+
+                // Tespit edilen UYAP hukuki üst verilerini (mahkeme, esas_no, karar_no) mevcut metadata'yı ezmeden kaydet
+                $existingMeta = is_array($this->document->metadata) ? $this->document->metadata : [];
+                $udfMeta = $parsedUdf['metadata'] ?? [];
+                if (!empty($parsedUdf['is_signed'])) {
+                    $udfMeta['uyap_e_imza'] = 'e-İmzalı UYAP Belgesi';
+                }
+
+                if (!empty($udfMeta)) {
+                    $mergedMeta = $existingMeta;
+                    foreach ($udfMeta as $k => $v) {
+                        if (!isset($mergedMeta[$k]) || $mergedMeta[$k] === '' || $mergedMeta[$k] === null) {
+                            $mergedMeta[$k] = $v;
+                        }
+                    }
+                    $this->document->updateQuietly(['metadata' => $mergedMeta]);
+                }
+            } elseif ($mimeType === 'application/pdf') {
                 
                 // ADIM 1: Önce İşletim Sistemi Bağımsız "Pure PHP" ile metni çıkarmayı dene
                 $pdfParser = new PdfParser();

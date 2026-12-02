@@ -591,6 +591,7 @@
                 jpeg: { icon: 'image', color: '#7c3aed', bg: '#ede9fe' },
                 zip: { icon: 'archive', color: '#d97706', bg: '#fef3c7' },
                 rar: { icon: 'archive', color: '#d97706', bg: '#fef3c7' },
+                udf: { icon: 'scale', color: '#0f766e', bg: '#ccfbf1' },
                 html: { icon: 'code', color: '#0284c7', bg: '#e0f2fe' }
             };
             const cfg = map[ext] || { icon: 'file', color: '#475569', bg: '#e2e8f0' };

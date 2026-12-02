@@ -62,9 +62,9 @@
 @push('scripts')
     @php
         $rawAllowedExts = (array) config('dms.uploads.allowed_extensions', [
-            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar'
+            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'udf'
         ]);
-        $allowedExtsList = array_values(array_unique(array_merge($rawAllowedExts, ['html'])));
+        $allowedExtsList = array_values(array_unique(array_merge($rawAllowedExts, ['html', 'udf'])));
         $batchUsersList = $users->map(function ($u) {
             return ['id' => $u->id, 'name' => $u->name];
         })->values();

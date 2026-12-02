@@ -20,6 +20,25 @@ use App\Jobs\ProcessDocumentOcr;
 class DocumentService
 {
     /**
+     * Yüklenen dosya için güvenli kayıt uzantısını ve MIME tipini çözer
+     * (UYAP .udf dosyalarının PHP fileinfo tarafından .zip'e çevrilmesini engeller).
+     *
+     * @return array{0: string, 1: string} [extension, mimeType]
+     */
+    private function resolveStoredExtensionAndMime(UploadedFile $file): array
+    {
+        $clientExt = strtolower($file->getClientOriginalExtension());
+        if ($clientExt === 'udf') {
+            return ['udf', UdfParserService::MIME_TYPE];
+        }
+
+        $ext = $file->extension() ?: $clientExt;
+        $mime = $file->getMimeType() ?: ($file->getClientMimeType() ?: 'application/octet-stream');
+
+        return [$ext, $mime];
+    }
+
+    /**
      * Yeni bir doküman ve ilk versiyonunu oluşturur.
      * * @param array $data Doğrulanmış form verileri
      * @param UploadedFile $file Yüklenen fiziksel dosya
@@ -55,9 +74,9 @@ class DocumentService
                 $document->tags()->sync($data['tags']);
             }
 
-            // 2. Güvenli Dosya Yükleme (Magic Bytes tabanlı uzantı tespiti)
-            // GÜVENLİK YAMASI: getClientOriginalExtension() yerine extension() kullanıldı
-            $fileName = Str::uuid() . '.' . $file->extension();
+            // 2. Güvenli Dosya Yükleme
+            [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+            $fileName = Str::uuid() . '.' . $storedExt;
             $directory = 'secure_documents/' . date('Y/m');
 
             $savedPath = $file->storeAs($directory, $fileName, 'local');
@@ -69,12 +88,11 @@ class DocumentService
             // 3. İlk Versiyonu Oluştur
             try {
                 DocumentVersion::create([
-                    // DİKKAT: $document->id() değil, $document->id kullanıyoruz!
                     'document_id' => $document->id,
                     'version_number' => '1.0',
                     'original_file_name' => $file->getClientOriginalName(),
                     'file_path' => $savedPath,
-                    'mime_type' => $file->getMimeType(),
+                    'mime_type' => $storedMime,
                     'file_size' => $file->getSize(),
                     'created_by' => Auth::id(),
                     'is_current' => true,
@@ -212,14 +230,15 @@ class DocumentService
                 $document->versions()->update(['is_current' => false]);
             }
 
-            $fileName = Str::uuid() . '.' . $file->extension();
+            [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+            $fileName = Str::uuid() . '.' . $storedExt;
             $filePath = $file->storeAs('secure_documents', $fileName, 'local');
 
             $newVersion = $document->versions()->create([
                 'version_number' => $newVersionNumber,
                 'original_file_name' => $file->getClientOriginalName(),
                 'file_path' => $filePath,
-                'mime_type' => $file->getMimeType(),
+                'mime_type' => $storedMime,
                 'file_size' => $file->getSize(),
                 'created_by' => $userId,
                 'is_current' => !$hasApprovals, // Onay gerekiyorsa False olarak başlar!
@@ -394,8 +413,8 @@ class DocumentService
                 foreach ($normalized as $idx => $item) {
                     /** @var UploadedFile $file */
                     $file = $item['file'];
-                    $ext = $file->extension() ?: strtolower($file->getClientOriginalExtension());
-                    $fileName = Str::uuid() . '.' . $ext;
+                    [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+                    $fileName = Str::uuid() . '.' . $storedExt;
                     $filePath = $file->storeAs('secure_documents', $fileName, 'local');
 
                     if (!$filePath) {
@@ -410,7 +429,7 @@ class DocumentService
                         'version_number' => $item['version_number'],
                         'original_file_name' => $file->getClientOriginalName(),
                         'file_path' => $filePath,
-                        'mime_type' => $file->getMimeType(),
+                        'mime_type' => $storedMime,
                         'file_size' => $file->getSize(),
                         'created_by' => $userId,
                         'is_current' => $isCurrentFlag,
@@ -953,8 +972,8 @@ class DocumentService
 
             // 1. EĞER YENİ DOSYA YÜKLENMİŞSE (Fiziksel Dosya Güncellemesi)
             if ($file) {
-                $ext = $file->extension() ?: strtolower($file->getClientOriginalExtension());
-                $fileName = Str::uuid() . '.' . $ext;
+                [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+                $fileName = Str::uuid() . '.' . $storedExt;
                 $directory = 'secure_documents/' . date('Y/m');
                 $filePath = $file->storeAs($directory, $fileName, 'local');
 
@@ -964,7 +983,7 @@ class DocumentService
 
                 $newValues['file_path'] = $filePath;
                 $newValues['original_file_name'] = $file->getClientOriginalName();
-                $newValues['mime_type'] = $file->getMimeType();
+                $newValues['mime_type'] = $storedMime;
                 $newValues['file_size'] = $file->getSize();
             }
 
@@ -1151,7 +1170,8 @@ class DocumentService
                     $document->versions()->update(['is_current' => false]);
                 }
 
-                $fileName = Str::uuid() . '.' . $file->extension();
+                [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+                $fileName = Str::uuid() . '.' . $storedExt;
                 $directory = 'secure_documents/' . date('Y/m');
                 $filePath = $file->storeAs($directory, $fileName, 'local');
 
@@ -1163,7 +1183,7 @@ class DocumentService
                     'version_number' => $newVersionNumber,
                     'original_file_name' => $file->getClientOriginalName(),
                     'file_path' => $filePath,
-                    'mime_type' => $file->getMimeType(),
+                    'mime_type' => $storedMime,
                     'file_size' => $file->getSize(),
                     'created_by' => $user->id,
                     'is_current' => !$requiresApproval,

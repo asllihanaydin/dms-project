@@ -33,11 +33,14 @@ class BatchUploadItemRequest extends FormRequest
         $maxMb = (int) config('dms.uploads.max_single_file_size', 20);
         $maxKb = $maxMb * 1024;
         $allowedExts = (array) config('dms.uploads.allowed_extensions', [
-            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html'
+            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'udf', 'html'
         ]);
-        if (!in_array('html', $allowedExts, true)) {
-            $allowedExts[] = 'html';
+        foreach (['html', 'udf'] as $extraExt) {
+            if (!in_array($extraExt, $allowedExts, true)) {
+                $allowedExts[] = $extraExt;
+            }
         }
+        $standardMimeExts = array_values(array_diff($allowedExts, ['udf']));
 
         $privacyLevels = array_keys((array) SystemSetting::getByKey('privacy_levels', [
             'public' => 'Herkese Açık',
@@ -52,8 +55,30 @@ class BatchUploadItemRequest extends FormRequest
             'file' => [
                 'required',
                 'file',
-                'mimes:' . implode(',', $allowedExts),
                 'max:' . $maxKb,
+                function ($attribute, $value, $fail) use ($allowedExts, $standardMimeExts) {
+                    if (!$value instanceof \Illuminate\Http\UploadedFile) {
+                        return;
+                    }
+                    $ext = strtolower($value->getClientOriginalExtension());
+                    if (!in_array($ext, $allowedExts, true)) {
+                        $fail('Bu dosya uzantısına (.'.$ext.') izin verilmiyor.');
+                        return;
+                    }
+                    if ($ext === 'udf') {
+                        if (!app(\App\Services\UdfParserService::class)->validateUdfUpload($value)) {
+                            $fail('Geçersiz UYAP (.udf) dosyası. Dosya bozuk olabilir veya geçerli bir UYAP şablonu içermiyor.');
+                        }
+                        return;
+                    }
+                    $validator = \Illuminate\Support\Facades\Validator::make(
+                        ['file' => $value],
+                        ['file' => 'mimes:' . implode(',', $standardMimeExts)]
+                    );
+                    if ($validator->fails()) {
+                        $fail('Bu dosya formatı güvenlik doğrulamasından geçemedi.');
+                    }
+                },
             ],
             'revision_type' => ['nullable', 'string', Rule::in(['minor', 'major'])],
             'revision_reason' => ['nullable', 'string', 'max:1000'],

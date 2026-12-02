@@ -18,8 +18,21 @@ class DocumentAttachmentService
     private function validateMimeType(UploadedFile $file): void
     {
         $allowedExtensions = (array) config('dms.uploads.allowed_extensions', [
-            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html'
+            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'udf', 'html'
         ]);
+        foreach (['html', 'udf'] as $extra) {
+            if (!in_array($extra, $allowedExtensions, true)) {
+                $allowedExtensions[] = $extra;
+            }
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension());
+        if ($ext === 'udf') {
+            if (!app(UdfParserService::class)->validateUdfUpload($file)) {
+                throw new Exception("Geçersiz UYAP (.udf) dosyası.");
+            }
+            return;
+        }
 
         $allowedMimes = [
             'application/pdf',
@@ -37,7 +50,6 @@ class DocumentAttachmentService
             'text/plain',
         ];
 
-        $ext = strtolower($file->getClientOriginalExtension());
         $detectedMime = $file->getMimeType();
 
         if (!in_array($ext, $allowedExtensions) || ($detectedMime && !in_array($detectedMime, $allowedMimes))) {

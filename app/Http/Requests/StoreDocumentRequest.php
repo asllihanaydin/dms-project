@@ -46,9 +46,26 @@ class StoreDocumentRequest extends FormRequest
             'files.*' => [
                 'required_unless:is_form_based_submission,true',
                 'file',
-                'mimes:pdf,doc,docx,jpg,jpeg,png,html',
-                'mimetypes:application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,text/html',
-                'max:20480'
+                'max:20480',
+                function ($attribute, $value, $fail) {
+                    if (!$value instanceof \Illuminate\Http\UploadedFile) {
+                        return;
+                    }
+                    $ext = strtolower($value->getClientOriginalExtension());
+                    if ($ext === 'udf') {
+                        if (!app(\App\Services\UdfParserService::class)->validateUdfUpload($value)) {
+                            $fail('Geçersiz UYAP (.udf) dosyası.');
+                        }
+                        return;
+                    }
+                    $validator = \Illuminate\Support\Facades\Validator::make(
+                        ['file' => $value],
+                        ['file' => 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,zip,rar,html']
+                    );
+                    if ($validator->fails()) {
+                        $fail('Bu dosya formatına izin verilmiyor.');
+                    }
+                },
             ],
 
             // Eski 'title', 'document_type_id', 'expire_at', 'metadata' 
