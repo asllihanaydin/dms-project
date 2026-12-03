@@ -229,6 +229,18 @@
                                 <span class="nav-text">{{ __('Yeni Belge Yükle') }}</span>
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a href="{{ route('documents.calendar') }}" class="nav-link {{ request()->routeIs('documents.calendar') ? 'active' : '' }}">
+                                <i data-lucide="calendar-range" class="nav-icon"></i>
+                                <span class="nav-text">{{ __('Belge & Sözleşme Takvimi') }}</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('external-shares.index') }}" class="nav-link {{ request()->routeIs('external-shares.*') ? 'active' : '' }}">
+                                <i data-lucide="share-2" class="nav-icon"></i>
+                                <span class="nav-text">{{ __('Dış Paylaşım Merkezi') }}</span>
+                            </a>
+                        </li>
                     @endcan
 
                     @can('menu.folders')

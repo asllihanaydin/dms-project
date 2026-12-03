@@ -212,6 +212,8 @@ class DocumentController extends Controller
             'lockedBy',
             'outgoingRelations.targetDocument.currentVersion',
             'incomingRelations.sourceDocument.currentVersion',
+            'externalShares.creator',
+            'externalShares.revokedBy',
         ]);
 
         // --- FAZ 3: AKTİF SÜRÜM İZOLASYONU (Standart Okuyucu Daima is_current=true Görür) ---
@@ -959,23 +961,45 @@ class DocumentController extends Controller
             'external_emails.*' => ['email'], // Dizi içindeki her bir eleman geçerli bir e-posta olmalı
             'external_note' => ['nullable', 'string', 'max:1000'],
             'external_expires_at' => ['nullable', 'date', 'after:today'],
+            'external_pin' => ['nullable', 'string', 'min:4', 'max:12'],
+            'external_max_views' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ], [
             'external_emails.required' => __('Lütfen en az bir geçerli e-posta adresi girin.'),
             'external_emails.*.email' => __('Girdiğiniz değerlerden biri geçerli bir e-posta adresi değil.'),
-            'external_expires_at.after' => __('Geçerlilik tarihi bugünden sonraki bir tarih olmalıdır.')
+            'external_expires_at.after' => __('Geçerlilik tarihi bugünden sonraki bir tarih olmalıdır.'),
+            'external_pin.min' => __('PIN kodu en az 4 karakter olmalıdır.'),
+            'external_pin.max' => __('PIN kodu en fazla 12 karakter olmalıdır.'),
+            'external_max_views.min' => __('Maksimum görüntüleme limiti en az 1 olmalıdır.'),
         ]);
 
         // 3. Service'e Paslama
         try {
+            $pin = $request->filled('external_pin') ? trim((string) $request->input('external_pin')) : null;
+            $maxViews = $request->filled('external_max_views') ? (int) $request->input('external_max_views') : null;
+
             $documentService->shareWithExternalStakeholders(
                 $document,
                 $request->external_emails,
                 $request->external_note,
                 $request->external_expires_at,
-                Auth::id()
+                Auth::id(),
+                $pin,
+                $maxViews
             );
 
-            return back()->with('success', __('Belge, içindeki ek dosyalarla birlikte başarıyla dış paydaş(lar) ile paylaşıldı.'));
+            $successMsg = __('Belge, içindeki ek dosyalarla birlikte başarıyla dış paydaş(lar) ile paylaşıldı.');
+            if ($pin !== null) {
+                return back()
+                    ->with('success', $successMsg)
+                    ->with('shared_pin_notice', [
+                        'pin' => $pin,
+                        'emails' => implode(', ', $request->external_emails),
+                        'doc_title' => $document->title,
+                        'doc_number' => $document->document_number,
+                    ]);
+            }
+
+            return back()->with('success', $successMsg);
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }

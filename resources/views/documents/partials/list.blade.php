@@ -5,6 +5,10 @@
             <thead
                 style="background: #f8fafc; color: var(--text-muted); font-size: 0.85rem; text-transform: uppercase; border-bottom: 2px solid var(--border-color);">
                 <tr>
+                    <th style="padding: 15px 0 15px 16px; width: 38px; text-align: center;">
+                        <input type="checkbox" id="bulkSelectAllDocs" title="{{ __('Tümünü Seç') }}"
+                            style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary-color);">
+                    </th>
                     <th style="padding: 15px 20px;">{{ __('Doküman Bilgisi') }}</th>
                     <th style="padding: 15px 20px;">{{ __('Doküman Tipi') }}</th>
                     <th style="padding: 15px 20px;">{{ __('Gizlilik ve Konum') }}</th>
@@ -16,6 +20,12 @@
             <tbody>
                 @forelse($documents as $doc)
                     <tr style="border-bottom: 1px solid var(--border-color); transition: background 0.2s ease;">
+
+                        <td style="padding: 16px 0 15px 16px; vertical-align: top; text-align: center;">
+                            <input type="checkbox" class="bulk-doc-checkbox" value="{{ $doc->id }}"
+                                aria-label="{{ __('Belgeyi seç') }}: {{ $doc->title }}"
+                                style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary-color); margin-top: 2px;">
+                        </td>
 
                         {{-- 1. DOKÜMAN BİLGİSİ (Numara, Başlık, Yükleyen) --}}
                         <td style="padding: 15px 20px; vertical-align: top;">
@@ -162,7 +172,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" class="text-center py-50 text-muted"
+                        <td colspan="7" class="text-center py-50 text-muted"
                             style="padding: 60px 20px; text-align: center;">
                             <div
                                 style="display: flex; flex-direction: column; align-items: center; justify-content: center;">

@@ -115,8 +115,10 @@ class FolderController extends Controller
 
         // 5. EKLENEN KISIM: Alt klasör oluşturma formundaki Checkbox'lar için tüm departmanlar
         $departments = \App\Models\Department::orderBy('name')->get();
+        $flatFolders = app(\App\Services\FolderService::class)->getFlatFolderList();
+        $tags = \App\Models\Tag::orderBy('name')->get();
 
-        return view('folders.show', compact('folder', 'subfolders', 'documents', 'breadcrumbs', 'departments'));
+        return view('folders.show', compact('folder', 'subfolders', 'documents', 'breadcrumbs', 'departments', 'flatFolders', 'tags'));
     }
 
     /**

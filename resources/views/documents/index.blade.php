@@ -13,7 +13,11 @@
                 {{ __('Sistemdeki yetkili olduğunuz tüm dokümanlarda arama yapın, filtreleyin ve yönetin.') }}</p>
         </div>
 
-        <div class="header-actions">
+        <div class="header-actions" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <a href="{{ route('documents.calendar') }}" class="btn btn-outline-primary"
+                style="display: flex; align-items: center; gap: 8px; padding: 12px 18px; font-weight: 600;">
+                <i data-lucide="calendar-range" style="width: 18px;"></i> {{ __('Belge Takvimi') }}
+            </a>
             <a href="{{ route('documents.create') }}" class="btn btn-primary"
                 style="display: flex; align-items: center; gap: 8px; padding: 12px 24px; font-weight: 600; box-shadow: 0 4px 6px rgba(37, 99, 235, 0.2);">
                 <i data-lucide="upload-cloud" style="width: 18px;"></i> {{ __('Yeni Belge Yükle') }}
@@ -275,6 +279,10 @@
     </div>
 
     <div class="card glass-card p-20" style="min-height: 400px; box-shadow: 0 4px 6px rgba(0,0,0,0.02);">
+        @include('documents.partials.bulk-actions-bar', [
+            'flatFolders' => $flatFolders ?? [],
+            'tags' => $tags ?? collect(),
+        ])
         <div id="document-list-container" style="transition: opacity 0.2s ease;">
             @include('documents.partials.list')
         </div>

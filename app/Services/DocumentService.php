@@ -851,11 +851,20 @@ class DocumentService
     /**
      * Harici dış paydaşlar için kullanıcı seçimli esnek erişim jetonu üretir.
      */
-    private function processExternalShares(Document $document, array $emails, ?string $note, ?string $expiresAt, int $creatorId): void
-    {
-        // PHP 8.3 Tip Güvenliği ile string gelen tarihi güvenli bir şekilde Carbon nesnesine dönüştürüyoruz.
-        // Eğer Gizem Hanım tarihi boş bıraktıysa (is_indefinite mantığı), null kalır ve süresiz olur.
+    private function processExternalShares(
+        Document $document,
+        array $emails,
+        ?string $note,
+        ?string $expiresAt,
+        int $creatorId,
+        ?string $pin = null,
+        ?int $maxViews = null
+    ): void {
         $parsedExpiry = $expiresAt ? \Illuminate\Support\Carbon::parse($expiresAt) : null;
+        $cleanPin = $pin !== null && trim($pin) !== '' ? trim($pin) : null;
+        $hashedPin = $cleanPin !== null ? \Illuminate\Support\Facades\Hash::make($cleanPin) : null;
+        $encryptedPin = $cleanPin !== null ? \Illuminate\Support\Facades\Crypt::encryptString($cleanPin) : null;
+        $cleanMaxViews = ($maxViews !== null && $maxViews > 0) ? $maxViews : null;
 
         foreach ($emails as $email) {
             // Kriptografik güvenli benzersiz token
@@ -866,27 +875,31 @@ class DocumentService
                 'email' => $email,
                 'token' => $token,
                 'personal_note' => $note,
-                'expires_at' => $parsedExpiry, // Artık tamamen dinamik!
+                'access_pin' => $hashedPin,
+                'access_pin_encrypted' => $encryptedPin,
+                'max_views' => $cleanMaxViews,
+                'expires_at' => $parsedExpiry,
                 'created_by' => $creatorId
             ]);
 
             // Asenkron e-posta bildirimi fırlatılıyor
             \Illuminate\Support\Facades\Notification::route('mail', $email)
-                ->notify(new \App\Notifications\ExternalDocumentSharedNotification($document, $token, $note));
+                ->notify(new \App\Notifications\ExternalDocumentSharedNotification($document, $token, $note, $cleanPin !== null));
         }
     }
     /**
      * Dış Paydaşlar İçin Bağımsız Paylaşım Tetikleyicisi
      */
-    public function shareWithExternalStakeholders(Document $document, array $emails, ?string $note, ?string $expiresAt, int $userId): void
-    {
-        // Yetki veya statü kalkanları eklenebilir (Örn: Sadece yayınlanmış belgeler paylaşılabilir vb.)
-        // if ($document->privacy_level === 'strictly_confidential') {
-        //     throw new Exception("Çok gizli statüsündeki belgeler sistem dışına paylaşılamaz.");
-        // }
-
-        // Mevcut mükemmel token ve mail motorumuzu tetikliyoruz
-        $this->processExternalShares($document, $emails, $note, $expiresAt, $userId);
+    public function shareWithExternalStakeholders(
+        Document $document,
+        array $emails,
+        ?string $note,
+        ?string $expiresAt,
+        int $userId,
+        ?string $pin = null,
+        ?int $maxViews = null
+    ): void {
+        $this->processExternalShares($document, $emails, $note, $expiresAt, $userId, $pin, $maxViews);
     }
     /**
      * Dış paydaşlarla en sık paylaşılan e-posta adreslerini getirir

@@ -2,43 +2,123 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\DocumentExternalShare;
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\DocumentExternalShare;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Illuminate\Support\Facades\Storage;
 
 class SharedDocumentController extends Controller
 {
-    /**
-     * Dış paydaşlar için jeton kontrollü döküman izleme ekranı.
-     */
-    public function show(string $token, Request $request)
+    private function pinSessionKey(DocumentExternalShare $share): string
     {
-        // 1. Eager Loading ile 'versions', 'versions.createdBy' ve 'attachments.currentVersion' ilişkilerini çekiyoruz
-        $share = DocumentExternalShare::with(['document.versions.createdBy', 'document.attachments.currentVersion', 'creator'])
+        return 'shared_pin_verified_' . $share->id;
+    }
+
+    private function ensureShareAccessible(DocumentExternalShare $share, bool $checkViewLimit = false): void
+    {
+        if ($share->isRevoked()) {
+            abort(403, 'Bu paylaşım bağlantısı belge yetkilisi tarafından iptal edilmiştir.');
+        }
+
+        if ($share->isExpired()) {
+            abort(403, 'Bu paylaşım bağlantısının geçerlilik süresi dolmuştur.');
+        }
+
+        if ($checkViewLimit && $share->isViewLimitReached()) {
+            abort(403, 'Bu paylaşım bağlantısının maksimum görüntüleme limitine ulaşılmıştır.');
+        }
+    }
+
+    /**
+     * Dış paydaşlar için PIN doğrulama işlemi.
+     */
+    public function verifyPin(string $token, Request $request)
+    {
+        $share = DocumentExternalShare::with('document')
             ->where('token', $token)
-            ->where(function ($query) {
-                $query->whereNull('expires_at')
-                    ->orWhere('expires_at', '>', now());
-            })
             ->first();
 
         if (!$share || !$share->document || !$share->document->status) {
-            abort(404, 'Geçersiz veya süresi dolmuş güvenli erişim jetonu.');
+            abort(404, 'Geçersiz güvenli erişim bağlantısı.');
+        }
+
+        $this->ensureShareAccessible($share, true);
+
+        $request->validate([
+            'pin' => ['required', 'string', 'max:20'],
+        ], [
+            'pin.required' => 'Lütfen erişim PIN kodunu giriniz.',
+        ]);
+
+        if (!$share->verifyPin((string) $request->input('pin'))) {
+            AuditLog::create([
+                'user_id' => $share->created_by,
+                'event' => 'guest_external_pin_failed',
+                'auditable_type' => Document::class,
+                'auditable_id' => $share->document_id,
+                'new_values' => [
+                    'accessed_by_email' => $share->email,
+                    'share_id' => $share->id,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return back()->withErrors(['pin' => 'Girdiğiniz PIN kodu hatalı. Lütfen kontrol edip tekrar deneyin.']);
+        }
+
+        $request->session()->put($this->pinSessionKey($share), true);
+
+        return redirect()->route('shared.document.show', $token);
+    }
+
+    /**
+     * Dış paydaşlar için jeton kontrollü doküman izleme ekranı.
+     */
+    public function show(string $token, Request $request)
+    {
+        $share = DocumentExternalShare::with([
+            'document.versions.createdBy',
+            'document.attachments.currentVersion',
+            'creator',
+        ])
+            ->where('token', $token)
+            ->first();
+
+        if (!$share || !$share->document || !$share->document->status) {
+            abort(404, 'Geçersiz veya kaldırılmış güvenli erişim bağlantısı.');
+        }
+
+        $this->ensureShareAccessible($share, true);
+
+        // PIN koruması aktifse ve bu oturumda henüz doğrulanmadıysa PIN ekranına yönlendir
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return view('documents.shared-pin', [
+                'share' => $share,
+                'document' => $share->document,
+                'token' => $token,
+            ]);
         }
 
         $document = $share->document;
         $currentVersion = $document->currentVersion;
         $attachments = $document->attachments;
-        
-        // 2. Tüm versiyonları en yeniden en eskiye sıralayarak alıyoruz
         $versions = $document->versions->sortByDesc('version_number');
 
         if (!$currentVersion) {
             abort(404, 'Dokümana ait güncel bir fiziksel versiyon bulunamadı.');
         }
+
+        // Erişim sayacı ve son erişim bilgilerini güncelle
+        DocumentExternalShare::where('id', $share->id)->update([
+            'view_count' => $share->view_count + 1,
+            'last_accessed_at' => now(),
+            'last_accessed_ip' => $request->ip(),
+        ]);
+        $share->view_count++;
+        $share->last_accessed_at = now();
+        $share->last_accessed_ip = $request->ip();
 
         // --- DIŞ PAYLAŞIM AUDIT LOGGING ---
         AuditLog::create([
@@ -48,14 +128,15 @@ class SharedDocumentController extends Controller
             'auditable_id' => $document->id,
             'new_values' => [
                 'accessed_by_email' => $share->email,
+                'share_id' => $share->id,
                 'token' => $token,
-                'version' => $currentVersion->version_number
+                'version' => $currentVersion->version_number,
+                'view_count' => $share->view_count,
             ],
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),
         ]);
 
-        // 3. 'versions' değişkenini compact içine ekledik
         return view('documents.shared-view', compact('document', 'currentVersion', 'share', 'attachments', 'versions', 'token'));
     }
 
@@ -70,8 +151,11 @@ class SharedDocumentController extends Controller
     ) {
         $share = DocumentExternalShare::where('token', $token)->firstOrFail();
 
-        if ($share->isExpired()) {
-            abort(403, 'Bu bağlantının süresi dolmuştur.');
+        $this->ensureShareAccessible($share, false);
+
+        // PIN doğrulaması olmadan doğrudan indirme linkine erişimi engelle
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return redirect()->route('shared.document.show', $token);
         }
 
         $document = $share->document;
@@ -79,13 +163,11 @@ class SharedDocumentController extends Controller
             abort(404, 'Belge bulunamadı.');
         }
 
-        $versionId = $request->query('v'); // URL'den ?v=15 parametresini yakala
+        $versionId = $request->query('v');
 
-        // Güvenlik: İstenen versiyon ID'si var mı ve GERÇEKTEN bu dokümana mı ait?
         if ($versionId) {
             $versionToDownload = $document->versions()->where('id', $versionId)->firstOrFail();
         } else {
-            // Parametre yoksa aktif/güncel versiyonu ver
             $versionToDownload = $document->currentVersion;
         }
 
@@ -99,11 +181,20 @@ class SharedDocumentController extends Controller
         $downloadName = $versionToDownload->original_file_name ?? ($document->document_number . '_v' . $versionToDownload->version_number . '.' . $extension);
 
         $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm']);
-        $isDownload = $request->has('download') || $request->has('v') || $isHtml || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/'));
+        $udfParser = app(\App\Services\UdfParserService::class);
+        $isUdf = $udfParser->isUdfFile($versionToDownload->file_path, $versionToDownload->original_file_name, $versionToDownload->mime_type);
+        $isInlinePreviewRequest = $request->boolean('preview') && !$isHtml;
+        $isDownload = !$isInlinePreviewRequest && ($request->has('download') || $request->has('v') || $isHtml || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
         $disposition = $isDownload ? 'attachment' : 'inline';
 
-        // --- DIŞ PAYLAŞIM İNDİRME AUDIT LOGGING ---
+        // --- DIŞ PAYLAŞIM İNDİRME SAYACI & AUDIT LOGGING ---
         if ($isDownload) {
+            DocumentExternalShare::where('id', $share->id)->update([
+                'download_count' => $share->download_count + 1,
+                'last_accessed_at' => now(),
+                'last_accessed_ip' => $request->ip(),
+            ]);
+
             AuditLog::create([
                 'user_id' => $share->created_by,
                 'event' => 'guest_external_download',
@@ -111,12 +202,49 @@ class SharedDocumentController extends Controller
                 'auditable_id' => $document->id,
                 'new_values' => [
                     'accessed_by_email' => $share->email,
+                    'share_id' => $share->id,
                     'token' => $token,
-                    'version' => $versionToDownload->version_number
+                    'version' => $versionToDownload->version_number,
                 ],
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->userAgent(),
             ]);
+        }
+
+        // 0. UYAP (.UDF) Dış Paylaşım Önizleme (PDF) veya Orijinal .UDF İndirme
+        if ($isUdf) {
+            if ($isDownload) {
+                $udfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.udf';
+                return response()->download($path, $udfName, [
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Content-Type' => \App\Services\UdfParserService::MIME_TYPE,
+                ]);
+            }
+
+            try {
+                $udfPdfBinary = $udfParser->renderAsPdf($path, $document);
+                $pdfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.pdf';
+
+                if ($document->privacy_level === 'strictly_confidential') {
+                    $tmpUdfPdf = tempnam(sys_get_temp_dir(), 'dms_ext_udf_');
+                    try {
+                        file_put_contents($tmpUdfPdf, $udfPdfBinary);
+                        $watermarkText = sprintf("Dış Erişim: %s - IP: %s - Tarih: %s", $share->email, $request->ip(), now()->format('d.m.Y H:i'));
+                        $udfPdfBinary = $watermarkService->applyWatermark($tmpUdfPdf, 'application/pdf', $watermarkText);
+                    } finally {
+                        if ($tmpUdfPdf && file_exists($tmpUdfPdf)) {
+                            @unlink($tmpUdfPdf);
+                        }
+                    }
+                }
+
+                return response($udfPdfBinary)
+                    ->header('Content-Type', 'application/pdf')
+                    ->header('X-Content-Type-Options', 'nosniff')
+                    ->header('Content-Disposition', 'inline; filename="' . $pdfName . '"');
+            } catch (\Exception $e) {
+                \Illuminate\Support\Facades\Log::error('Dış Paylaşım UYAP Önizleme Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
+            }
         }
 
         // 1. On-the-fly ISO Antet Basımı (PDF Dosyaları İçin)
@@ -192,11 +320,12 @@ class SharedDocumentController extends Controller
     {
         $share = DocumentExternalShare::where('token', $token)->firstOrFail();
 
-        if ($share->isExpired()) {
-            abort(403, 'Bu bağlantının süresi dolmuştur.');
+        $this->ensureShareAccessible($share, false);
+
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return redirect()->route('shared.document.show', $token);
         }
 
-        // Dış paydaşın indirmek istediği ek, gerçekten paylaşılan dokümana mı ait?
         $attachment = \App\Models\DocumentAttachment::with('currentVersion')
             ->where('id', $attachmentId)
             ->where('document_id', $share->document_id)
@@ -208,6 +337,12 @@ class SharedDocumentController extends Controller
             abort(404, 'Ek belge dosyası sunucuda bulunamadı.');
         }
 
+        DocumentExternalShare::where('id', $share->id)->update([
+            'download_count' => $share->download_count + 1,
+            'last_accessed_at' => now(),
+            'last_accessed_ip' => $request->ip(),
+        ]);
+
         AuditLog::create([
             'user_id' => $share->created_by,
             'event' => 'guest_external_attachment_download',
@@ -215,9 +350,10 @@ class SharedDocumentController extends Controller
             'auditable_id' => $share->document_id,
             'new_values' => [
                 'accessed_by_email' => $share->email,
+                'share_id' => $share->id,
                 'attachment_id' => $attachment->id,
                 'attachment_title' => $attachment->title,
-                'version' => $currentVersion->version_number
+                'version' => $currentVersion->version_number,
             ],
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),

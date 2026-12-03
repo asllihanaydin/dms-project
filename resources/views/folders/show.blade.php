@@ -96,11 +96,26 @@
         @endif
 
         <div
-            style="display: flex; align-items: center; gap: 8px; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 2px solid #e2e8f0;">
-            <i data-lucide="files" style="color: var(--text-muted); width: 20px;"></i>
-            <h3 class="explorer-section-title" style="margin: 0; font-size: 1.1rem; color: var(--secondary-color);">
-                {{ __('Belgeler') }}</h3>
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 2px solid #e2e8f0; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="files" style="color: var(--text-muted); width: 20px;"></i>
+                <h3 class="explorer-section-title" style="margin: 0; font-size: 1.1rem; color: var(--secondary-color);">
+                    {{ __('Belgeler') }}</h3>
+            </div>
+            @if ($documents->count() > 0)
+                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; color: #475569; cursor: pointer; user-select: none; background: #f8fafc; padding: 5px 10px; border-radius: 8px; border: 1px solid #cbd5e1;">
+                    <input type="checkbox" id="bulkSelectAllDocs" style="width: 15px; height: 15px; cursor: pointer; accent-color: var(--primary-color);">
+                    {{ __('Bu Sayfadakilerin Tümünü Seç') }}
+                </label>
+            @endif
         </div>
+
+        @if ($documents->count() > 0)
+            @include('documents.partials.bulk-actions-bar', [
+                'flatFolders' => $flatFolders ?? [],
+                'tags' => $tags ?? collect(),
+            ])
+        @endif
         {{-- UX İyileştirmesi: Sürükle Bırak İpucu (Sadece hem alt klasör hem belge varsa gösterilir) --}}
         @if ($subfolders->count() > 0 && $documents->count() > 0)
             <div class="alert alert-secondary flex mb-15 drag-drop-hint"
@@ -124,6 +139,14 @@
                     <a href="{{ route('documents.show', $doc->id) }}" class="explorer-item document-item" draggable="true"
                         data-document-id="{{ $doc->id }}"
                         style="background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 10px; padding: 15px; display: flex; align-items: center; text-decoration: none; position: relative; transition: all 0.2s ease; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
+                        <div class="bulk-checkbox-stop"
+                            onclick="if (event.target.tagName !== 'INPUT') { event.preventDefault(); event.stopPropagation(); const cb = this.querySelector('input'); if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); } }"
+                            style="margin-right: 12px; display: flex; align-items: center; align-self: flex-start; padding: 4px; margin-left: -4px; cursor: pointer;">
+                            <input type="checkbox" class="bulk-doc-checkbox" value="{{ $doc->id }}"
+                                aria-label="{{ __('Belgeyi seç') }}: {{ $doc->title }}"
+                                onclick="event.stopPropagation();"
+                                style="width: 17px; height: 17px; cursor: pointer; accent-color: var(--primary-color);">
+                        </div>
                         <div class="item-icon"
                             style="background: #eef2ff; padding: 12px; border-radius: 8px; color: var(--accent-color); margin-right: 15px;">
                             @if ($doc->documentType?->name === 'Sözleşme')

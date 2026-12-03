@@ -4,9 +4,9 @@
 # {{ $greeting }}
 @else
 @if (isset($level) && $level === 'error')
-# Eyvah Bir Hata Oluştu!
+# İşlem Uyarısı
 @else
-# Merhaba!
+# Merhaba,
 @endif
 @endif
 
@@ -39,12 +39,18 @@ $color = $level;
 @endforeach
 @endisset
 
-
+{{-- Salutation --}}
+@if (! empty($salutation))
+{!! nl2br(e($salutation)) !!}
+@else
+Saygılarımızla,<br>
+**KÖKSAN DMS**
+@endif
 
 {{-- Subcopy --}}
 @isset($actionText)
 <x-slot:subcopy>
-"{{ $actionText }}" butonuna tıklamakta sorun yaşıyorsanız, aşağıdaki bağlantıyı kopyalayıp web tarayıcınıza yapıştırın:
+"{{ $actionText }}" butonuna tıklamakta sorun yaşıyorsanız, aşağıdaki bağlantıyı kopyalayıp tarayıcınızın adres çubuğuna yapıştırabilirsiniz:
 
 <span class="break-all">[{{ $actionUrl ?? '' }}]({{ $actionUrl ?? '' }})</span>
 </x-slot:subcopy>

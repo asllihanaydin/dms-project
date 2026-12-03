@@ -2,7 +2,7 @@
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')">
-{{ config('app.name') }}
+KÖKSAN DMS
 </x-mail::header>
 </x-slot:header>
 
@@ -21,7 +21,11 @@
 {{-- Footer --}}
 <x-slot:footer>
 <x-mail::footer>
-© {{ date('Y') }} {{ config('app.name') }}. Tüm hakları saklıdır.
+**KÖKSAN — Kurumsal Doküman Yönetim Sistemi (DMS)**
+
+Bu e-posta sistem tarafından otomatik olarak oluşturulmuştur. Lütfen bu adrese doğrudan yanıt vermeyiniz.
+
+© {{ date('Y') }} KÖKSAN. Tüm hakları saklıdır.
 </x-mail::footer>
 </x-slot:footer>
 </x-mail::layout>

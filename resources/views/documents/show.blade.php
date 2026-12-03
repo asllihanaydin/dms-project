@@ -32,6 +32,42 @@
         </div>
     @endif
 
+    @if (session('shared_pin_notice'))
+        @php
+            $pinNotice = session('shared_pin_notice');
+            $pinValue = (string) ($pinNotice['pin'] ?? '');
+            $pinEmails = (string) ($pinNotice['emails'] ?? '');
+            $pinDocTitle = (string) ($pinNotice['doc_title'] ?? $document->title);
+            $readyMsg = "Merhaba, \"{$pinDocTitle}\" belgesine erişim için PIN kodunuz: {$pinValue}";
+        @endphp
+        <div class="mb-20"
+            style="background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%); border: 1px solid #93c5fd; border-left: 5px solid #2563eb; border-radius: 10px; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+            <div>
+                <div style="font-size: 0.78rem; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
+                    🔒 {{ __('Dış Paylaşım Erişim PIN Kodu Oluşturuldu') }}
+                </div>
+                <div style="font-size: 0.88rem; color: #334155;">
+                    {{ __('Alıcı:') }} <strong>{{ $pinEmails }}</strong> —
+                    {{ __('PIN Kodu:') }}
+                    <span style="display: inline-block; background: #1e293b; color: #fff; font-family: monospace; font-size: 1.05rem; font-weight: 800; letter-spacing: 0.16em; padding: 3px 12px; border-radius: 6px; margin-left: 4px;">{{ $pinValue }}</span>
+                </div>
+                <div style="font-size: 0.76rem; color: #64748b; margin-top: 4px;">
+                    {{ __('Bu kodu unutursanız istediğiniz zaman "Dış Paylaşımlar" sekmesinden veya Dış Paylaşım Merkezi\'nden tekrar görüntüleyebilir / yenileyebilirsiniz.') }}
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-sm btn-primary"
+                    onclick="navigator.clipboard?.writeText(@js($pinValue)); this.textContent='PIN Kopyalandı!'; setTimeout(() => this.textContent='PIN Kopyala', 1600);">
+                    {{ __('PIN Kopyala') }}
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-primary"
+                    onclick="navigator.clipboard?.writeText(@js($readyMsg)); this.textContent='Mesaj Kopyalandı!'; setTimeout(() => this.textContent='Hazır Mesajı Kopyala', 1600);">
+                    {{ __('Hazır Mesajı Kopyala') }}
+                </button>
+            </div>
+        </div>
+    @endif
+
     @if (session('error'))
         <div class="alert alert-danger mb-20 flex"
             style="align-items: center; gap: 10px; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; padding: 15px; border-radius: 8px;">
@@ -375,6 +411,29 @@
                     <i data-lucide="map-pin" style="width: 18px;"></i> {{ __('Fiziksel Zimmet') }}
                 </li>
 
+                @php
+                    $canViewExternalSharesTab = auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür'])
+                        || $isOwner
+                        || auth()->user()->can('update', $document);
+                    $docExternalShares = $document->externalShares->sortByDesc('created_at');
+                    $activeExternalSharesCount = $docExternalShares->filter(fn($s) => $s->isActive())->count();
+                @endphp
+
+                @if ($canViewExternalSharesTab)
+                    <li class="tab-item" data-target="tab-external-shares"
+                        style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <i data-lucide="share-2" style="width: 18px;"></i> {{ __('Dış Paylaşımlar') }}
+                        </div>
+                        @if ($docExternalShares->count() > 0)
+                            <span class="badge badge-secondary"
+                                style="font-size: 0.7rem; background: {{ $activeExternalSharesCount > 0 ? '#dcfce7' : '#e2e8f0' }}; color: {{ $activeExternalSharesCount > 0 ? '#166534' : '#475569' }};">
+                                {{ $activeExternalSharesCount }}/{{ $docExternalShares->count() }}
+                            </span>
+                        @endif
+                    </li>
+                @endif
+
                 @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür']) || $isOwner)
                     <div class="sidebar-section-title mt-20"
                         style="padding: 20px 20px 10px 20px; font-size: 0.75rem; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px;">
@@ -407,6 +466,17 @@
                     $isPdf = !$isUdf && str_contains($mimeType, 'pdf');
                     $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
                     $isWord = !$isUdf && (str_contains($mimeType, 'word') || str_contains($mimeType, 'officedocument.wordprocessingml'));
+                    $lowerOrigName = strtolower($origFileName);
+                    $lowerStoredPath = strtolower($storedFilePath);
+                    $isExcel = !$isUdf && !$isWord && (
+                        str_contains($mimeType, 'spreadsheetml')
+                        || str_contains($mimeType, 'ms-excel')
+                        || str_contains($mimeType, 'excel')
+                        || str_ends_with($lowerOrigName, '.xlsx')
+                        || str_ends_with($lowerOrigName, '.xls')
+                        || str_ends_with($lowerStoredPath, '.xlsx')
+                        || str_ends_with($lowerStoredPath, '.xls')
+                    );
                 @endphp
 
                 @if ($document->currentVersion)
@@ -493,6 +563,318 @@
                                         })
                                         .catch(e => {
                                              document.getElementById('docx-loading').innerHTML = 'Dosya yüklenirken hata oluştu.';
+                                        });
+                                });
+                            </script>
+                        @endpush
+                    @elseif ($isExcel)
+                        <div id="excel-preview-wrapper" style="display: flex; flex-direction: column; height: 100%; background: #fff; border-radius: 6px; border: 1px solid #e2e8f0; overflow: hidden;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <span style="display: inline-flex; align-items: center; gap: 6px; background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 0.76rem;">
+                                        <i data-lucide="sheet" style="width: 14px;"></i> {{ __('Excel Canlı Önizleme') }}
+                                    </span>
+                                    <span id="excel-stats-badge" style="font-size: 0.78rem; color: #475569; font-weight: 500;">{{ __('Yükleniyor...') }}</span>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <div style="position: relative;">
+                                        <i data-lucide="search" style="width: 14px; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none;"></i>
+                                        <input type="text" id="excel-search-input" placeholder="{{ __('Tabloda ara...') }}"
+                                            style="padding: 5px 10px 5px 28px; font-size: 0.8rem; border: 1px solid #cbd5e1; border-radius: 6px; width: 200px; outline: none; background: #fff;">
+                                    </div>
+                                    <a href="{{ route('documents.download', ['document' => $document->id, 'v' => $document->currentVersion?->id, 'download' => 1]) }}"
+                                        class="btn btn-sm btn-outline-primary" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem;">
+                                        <i data-lucide="download" style="width: 14px;"></i> {{ __('Excel İndir') }}
+                                    </a>
+                                </div>
+                            </div>
+
+                            <div id="excel-sheet-tabs" style="display: none; gap: 4px; padding: 8px 12px 0; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; overflow-x: auto; flex-shrink: 0;"></div>
+
+                            <div id="excel-row-limit-notice" style="display: none; padding: 6px 14px; background: #fffbeb; color: #92400e; border-bottom: 1px solid #fde68a; font-size: 0.78rem; align-items: center; gap: 6px;">
+                                <i data-lucide="info" style="width: 14px; flex-shrink: 0;"></i>
+                                <span id="excel-row-limit-text"></span>
+                            </div>
+
+                            <div id="excel-table-viewport" style="flex: 1; overflow: auto; position: relative; background: #fff;">
+                                <div id="excel-loading" style="display: flex; justify-content: center; align-items: center; height: 100%; color: var(--text-muted); gap: 10px;">
+                                    <i data-lucide="loader" class="spin" style="width: 24px; animation: spin 1s linear infinite;"></i>
+                                    <span>{{ __('Excel tablosu hazırlanıyor...') }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <style>
+                            .excel-preview-table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                font-size: 0.82rem;
+                                color: #1e293b;
+                            }
+                            .excel-preview-table thead th {
+                                position: sticky;
+                                top: 0;
+                                z-index: 2;
+                                background: #f1f5f9;
+                                color: #0f172a;
+                                font-weight: 700;
+                                text-align: left;
+                                padding: 8px 12px;
+                                border-bottom: 2px solid #cbd5e1;
+                                border-right: 1px solid #e2e8f0;
+                                white-space: nowrap;
+                            }
+                            .excel-preview-table tbody td {
+                                padding: 7px 12px;
+                                border-bottom: 1px solid #e2e8f0;
+                                border-right: 1px solid #f1f5f9;
+                                max-width: 360px;
+                                overflow: hidden;
+                                text-overflow: ellipsis;
+                                white-space: nowrap;
+                            }
+                            .excel-preview-table tbody tr:nth-child(even) {
+                                background: #f8fafc;
+                            }
+                            .excel-preview-table tbody tr:hover {
+                                background: #eff6ff;
+                            }
+                            .excel-preview-table .excel-row-num {
+                                background: #f8fafc;
+                                color: #64748b;
+                                font-weight: 600;
+                                text-align: center;
+                                width: 46px;
+                                min-width: 46px;
+                                border-right: 1px solid #cbd5e1;
+                                user-select: none;
+                            }
+                            .excel-sheet-tab-btn {
+                                padding: 6px 14px;
+                                border: 1px solid transparent;
+                                border-bottom: none;
+                                border-radius: 6px 6px 0 0;
+                                background: transparent;
+                                color: #475569;
+                                font-size: 0.8rem;
+                                font-weight: 600;
+                                cursor: pointer;
+                                white-space: nowrap;
+                                transition: background 0.15s, color 0.15s;
+                            }
+                            .excel-sheet-tab-btn:hover {
+                                background: #e2e8f0;
+                                color: #0f172a;
+                            }
+                            .excel-sheet-tab-btn.active {
+                                background: #fff;
+                                color: #166534;
+                                border-color: #cbd5e1;
+                                position: relative;
+                                bottom: -1px;
+                            }
+                        </style>
+
+                        @push('scripts')
+                            <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+                            <script>
+                                document.addEventListener('DOMContentLoaded', function() {
+                                    const excelUrl = "{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id }}&t={{ time() }}";
+                                    const downloadUrl = "{{ route('documents.download', ['document' => $document->id, 'v' => $document->currentVersion?->id, 'download' => 1]) }}";
+                                    const MAX_RENDER_ROWS = 1000;
+
+                                    const viewport = document.getElementById('excel-table-viewport');
+                                    const tabsBar = document.getElementById('excel-sheet-tabs');
+                                    const statsBadge = document.getElementById('excel-stats-badge');
+                                    const searchInput = document.getElementById('excel-search-input');
+                                    const limitNotice = document.getElementById('excel-row-limit-notice');
+                                    const limitText = document.getElementById('excel-row-limit-text');
+
+                                    let workbook = null;
+                                    let activeSheetName = null;
+                                    let activeRows = [];
+
+                                    function colIndexToLetter(index) {
+                                        let letter = '';
+                                        let n = index;
+                                        while (n >= 0) {
+                                            letter = String.fromCharCode((n % 26) + 65) + letter;
+                                            n = Math.floor(n / 26) - 1;
+                                        }
+                                        return letter;
+                                    }
+
+                                    function renderTable(query) {
+                                        const normalizedQuery = (query || '').trim().toLowerCase();
+                                        viewport.innerHTML = '';
+
+                                        if (!activeRows || activeRows.length === 0) {
+                                            const emptyDiv = document.createElement('div');
+                                            emptyDiv.style.cssText = 'display:flex;align-items:center;justify-content:center;height:100%;color:#64748b;font-size:0.9rem;';
+                                            emptyDiv.textContent = 'Bu çalışma sayfasında veri bulunmuyor.';
+                                            viewport.appendChild(emptyDiv);
+                                            statsBadge.textContent = '0 satır × 0 sütun';
+                                            limitNotice.style.display = 'none';
+                                            return;
+                                        }
+
+                                        let maxCols = 0;
+                                        for (let i = 0; i < activeRows.length; i++) {
+                                            if (Array.isArray(activeRows[i]) && activeRows[i].length > maxCols) {
+                                                maxCols = activeRows[i].length;
+                                            }
+                                        }
+                                        if (maxCols === 0) {
+                                            maxCols = 1;
+                                        }
+
+                                        const headerRow = Array.isArray(activeRows[0]) ? activeRows[0] : [];
+                                        const dataRows = activeRows.slice(1);
+
+                                        const filteredRows = normalizedQuery
+                                            ? dataRows.filter(row => Array.isArray(row) && row.some(cell => String(cell ?? '').toLowerCase().includes(normalizedQuery)))
+                                            : dataRows;
+
+                                        const totalDataCount = filteredRows.length;
+                                        const truncated = totalDataCount > MAX_RENDER_ROWS;
+                                        const rowsToRender = truncated ? filteredRows.slice(0, MAX_RENDER_ROWS) : filteredRows;
+
+                                        if (truncated) {
+                                            limitText.textContent = 'Performans için ilk ' + MAX_RENDER_ROWS.toLocaleString('tr-TR') + ' satır gösteriliyor (Toplam: ' + totalDataCount.toLocaleString('tr-TR') + ' satır). Tüm veriler için dosyayı indirebilirsiniz.';
+                                            limitNotice.style.display = 'flex';
+                                        } else {
+                                            limitNotice.style.display = 'none';
+                                        }
+
+                                        statsBadge.textContent = (activeRows.length).toLocaleString('tr-TR') + ' satır × ' + maxCols + ' sütun' + (normalizedQuery ? (' (' + totalDataCount + ' eşleşme)') : '');
+
+                                        const table = document.createElement('table');
+                                        table.className = 'excel-preview-table';
+
+                                        const thead = document.createElement('thead');
+                                        const headTr = document.createElement('tr');
+                                        const cornerTh = document.createElement('th');
+                                        cornerTh.className = 'excel-row-num';
+                                        cornerTh.textContent = '#';
+                                        headTr.appendChild(cornerTh);
+
+                                        for (let c = 0; c < maxCols; c++) {
+                                            const th = document.createElement('th');
+                                            const rawHeader = headerRow[c];
+                                            th.textContent = (rawHeader !== undefined && rawHeader !== null && String(rawHeader).trim() !== '')
+                                                ? String(rawHeader)
+                                                : colIndexToLetter(c);
+                                            headTr.appendChild(th);
+                                        }
+                                        thead.appendChild(headTr);
+                                        table.appendChild(thead);
+
+                                        const tbody = document.createElement('tbody');
+                                        const fragment = document.createDocumentFragment();
+
+                                        if (rowsToRender.length === 0) {
+                                            const tr = document.createElement('tr');
+                                            const td = document.createElement('td');
+                                            td.colSpan = maxCols + 1;
+                                            td.style.cssText = 'text-align:center;padding:28px;color:#64748b;';
+                                            td.textContent = normalizedQuery ? 'Arama kriterine uygun satır bulunamadı.' : 'Başlık satırı dışında veri satırı bulunmuyor.';
+                                            tr.appendChild(td);
+                                            fragment.appendChild(tr);
+                                        } else {
+                                            for (let r = 0; r < rowsToRender.length; r++) {
+                                                const row = Array.isArray(rowsToRender[r]) ? rowsToRender[r] : [];
+                                                const tr = document.createElement('tr');
+
+                                                const numTd = document.createElement('td');
+                                                numTd.className = 'excel-row-num';
+                                                numTd.textContent = String(r + 2);
+                                                tr.appendChild(numTd);
+
+                                                for (let c = 0; c < maxCols; c++) {
+                                                    const td = document.createElement('td');
+                                                    const val = row[c] !== undefined && row[c] !== null ? String(row[c]) : '';
+                                                    td.textContent = val;
+                                                    if (val.length > 40) {
+                                                        td.title = val;
+                                                    }
+                                                    tr.appendChild(td);
+                                                }
+                                                fragment.appendChild(tr);
+                                            }
+                                        }
+
+                                        tbody.appendChild(fragment);
+                                        table.appendChild(tbody);
+                                        viewport.appendChild(table);
+                                    }
+
+                                    function selectSheet(sheetName) {
+                                        activeSheetName = sheetName;
+                                        const sheet = workbook.Sheets[sheetName];
+                                        activeRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+
+                                        Array.from(tabsBar.querySelectorAll('.excel-sheet-tab-btn')).forEach(btn => {
+                                            btn.classList.toggle('active', btn.dataset.sheet === sheetName);
+                                        });
+
+                                        renderTable(searchInput ? searchInput.value : '');
+                                    }
+
+                                    if (searchInput) {
+                                        let searchTimer = null;
+                                        searchInput.addEventListener('input', function() {
+                                            clearTimeout(searchTimer);
+                                            const val = this.value;
+                                            searchTimer = setTimeout(() => renderTable(val), 180);
+                                        });
+                                    }
+
+                                    fetch(excelUrl)
+                                        .then(response => {
+                                            if (!response.ok) throw new Error('Ağ hatası (' + response.status + ')');
+                                            return response.arrayBuffer();
+                                        })
+                                        .then(buffer => {
+                                            if (typeof XLSX === 'undefined') {
+                                                throw new Error('Excel görüntüleme kütüphanesi yüklenemedi.');
+                                            }
+                                            workbook = XLSX.read(buffer, { type: 'array' });
+                                            const sheetNames = workbook.SheetNames || [];
+                                            if (sheetNames.length === 0) {
+                                                throw new Error('Çalışma kitabı boş.');
+                                            }
+
+                                            if (sheetNames.length > 1) {
+                                                tabsBar.style.display = 'flex';
+                                                tabsBar.innerHTML = '';
+                                                sheetNames.forEach(name => {
+                                                    const btn = document.createElement('button');
+                                                    btn.type = 'button';
+                                                    btn.className = 'excel-sheet-tab-btn';
+                                                    btn.dataset.sheet = name;
+                                                    btn.textContent = name;
+                                                    btn.addEventListener('click', () => selectSheet(name));
+                                                    tabsBar.appendChild(btn);
+                                                });
+                                            }
+
+                                            selectSheet(sheetNames[0]);
+                                            if (typeof lucide !== 'undefined') lucide.createIcons();
+                                        })
+                                        .catch(err => {
+                                            viewport.innerHTML = '';
+                                            const errBox = document.createElement('div');
+                                            errBox.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:24px;text-align:center;color:var(--danger-color);gap:10px;';
+                                            const msg = document.createElement('p');
+                                            msg.textContent = 'Excel dosyası tarayıcıda önizlenemedi: ' + (err.message || 'Bilinmeyen hata');
+                                            const link = document.createElement('a');
+                                            link.href = downloadUrl;
+                                            link.className = 'btn btn-primary';
+                                            link.textContent = 'Dosyayı Bilgisayara İndir';
+                                            errBox.appendChild(msg);
+                                            errBox.appendChild(link);
+                                            viewport.appendChild(errBox);
+                                            statsBadge.textContent = 'Önizleme başarısız';
                                         });
                                 });
                             </script>
@@ -1715,6 +2097,196 @@
                     </div>
                 </div>
             @endif
+
+            @if ($canViewExternalSharesTab)
+                <div id="tab-external-shares" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
+                    <div class="flex-between" style="margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h2 style="font-size: 1.25rem; margin: 0 0 4px 0; display: flex; align-items: center; gap: 8px;">
+                                <i data-lucide="share-2" style="width: 20px; color: var(--primary-color);"></i>
+                                {{ __('Dış Paylaşım Bağlantıları ve İzlenebilirlik') }}
+                            </h2>
+                            <p class="text-muted" style="font-size: 0.86rem; margin: 0;">
+                                {{ __('Bu belge için kurum dışına üretilmiş tüm bağlantıları, erişim sayaçlarını, PIN durumunu ve anlık iptal işlemlerini yönetin.') }}
+                            </p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <a href="{{ route('external-shares.index', ['q' => $document->document_number]) }}" class="btn btn-sm btn-outline-secondary"
+                                style="display: inline-flex; align-items: center; gap: 5px;">
+                                <i data-lucide="external-link" style="width: 14px;"></i> {{ __('Kontrol Merkezinde Aç') }}
+                            </a>
+                            <button type="button" onclick="document.getElementById('openShareModal')?.click();" class="btn btn-sm btn-primary"
+                                style="display: inline-flex; align-items: center; gap: 5px;">
+                                <i data-lucide="plus" style="width: 14px;"></i> {{ __('Yeni Dış Paylaşım') }}
+                            </button>
+                        </div>
+                    </div>
+
+                    @if ($docExternalShares->isEmpty())
+                        <div style="text-align: center; padding: 48px 20px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; color: #64748b;">
+                            <i data-lucide="share-2" style="width: 36px; height: 36px; opacity: 0.45; margin-bottom: 10px;"></i>
+                            <div style="font-weight: 700; color: #334155;">{{ __('Bu belge henüz kurum dışına paylaşılmamış.') }}</div>
+                            <p style="font-size: 0.84rem; margin: 6px 0 14px 0;">{{ __('PIN korumalı, süreli veya görüntüleme limitli güvenli paylaşım linki oluşturabilirsiniz.') }}</p>
+                            <button type="button" onclick="document.getElementById('openShareModal')?.click();" class="btn btn-sm btn-primary">
+                                {{ __('Dış Paydaş ile Paylaş') }}
+                            </button>
+                        </div>
+                    @else
+                        <div style="border: 1px solid var(--border-color); border-radius: 10px; overflow-x: auto;">
+                            <table class="table" style="margin: 0; width: 100%; border-collapse: collapse; font-size: 0.84rem;">
+                                <thead style="background: #f8fafc; color: #475569; font-size: 0.74rem; text-transform: uppercase; border-bottom: 1px solid #e2e8f0;">
+                                    <tr>
+                                        <th style="padding: 12px 14px;">{{ __('Alıcı') }}</th>
+                                        <th style="padding: 12px 14px;">{{ __('Güvenlik & Geçerlilik') }}</th>
+                                        <th style="padding: 12px 14px;">{{ __('Erişim Sayacı & Son IP') }}</th>
+                                        <th style="padding: 12px 14px;">{{ __('Durum') }}</th>
+                                        <th style="padding: 12px 14px; text-align: right;">{{ __('İşlemler') }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($docExternalShares as $extShare)
+                                        @php
+                                            $extUrl = route('shared.document.show', $extShare->token);
+                                            $extStatusColors = [
+                                                'active' => ['#dcfce7', '#166534'],
+                                                'revoked' => ['#fee2e2', '#b91c1c'],
+                                                'expired' => ['#f1f5f9', '#475569'],
+                                                'limit_reached' => ['#fef3c7', '#92400e'],
+                                            ];
+                                            [$stBg, $stFg] = $extStatusColors[$extShare->status_key] ?? ['#f1f5f9', '#475569'];
+                                        @endphp
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 12px 14px; vertical-align: top;">
+                                                <div style="font-weight: 700; color: #0f172a;">{{ $extShare->email }}</div>
+                                                <div style="font-size: 0.74rem; color: #64748b;">
+                                                    {{ $extShare->creator?->name ?? __('Sistem') }} · {{ $extShare->created_at->format('d.m.Y H:i') }}
+                                                </div>
+                                            </td>
+                                            <td style="padding: 12px 14px; vertical-align: top;">
+                                                <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 3px;">
+                                                    @if ($extShare->hasPin())
+                                                        <span style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 1px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 700;">
+                                                            🔒 PIN
+                                                        </span>
+                                                    @endif
+                                                    @if ($extShare->max_views)
+                                                        <span style="background: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 1px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 700;">
+                                                            {{ $extShare->view_count }}/{{ $extShare->max_views }}
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                                <div style="font-size: 0.74rem; color: #475569;">
+                                                    {{ $extShare->expires_at ? __('Son: ') . $extShare->expires_at->format('d.m.Y H:i') : __('Süresiz') }}
+                                                </div>
+                                            </td>
+                                            <td style="padding: 12px 14px; vertical-align: top;">
+                                                <div style="font-weight: 700; color: #0f172a;">
+                                                    {{ $extShare->view_count }} {{ __('görüntüleme') }} · {{ $extShare->download_count }} {{ __('indirme') }}
+                                                </div>
+                                                <div style="font-size: 0.72rem; color: #64748b;">
+                                                    @if ($extShare->last_accessed_at)
+                                                        {{ $extShare->last_accessed_at->format('d.m.Y H:i') }} ({{ $extShare->last_accessed_ip ?? '-' }})
+                                                    @else
+                                                        {{ __('Henüz erişilmedi') }}
+                                                    @endif
+                                                </div>
+                                            </td>
+                                            <td style="padding: 12px 14px; vertical-align: top;">
+                                                <span style="display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: {{ $stBg }}; color: {{ $stFg }};">
+                                                    {{ $extShare->status_label }}
+                                                </span>
+                                            </td>
+                                            <td style="padding: 12px 14px; vertical-align: top; text-align: right;">
+                                                <div style="display: inline-flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end;">
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                        onclick="navigator.clipboard?.writeText('{{ $extUrl }}'); this.textContent='Kopyalandı!'; setTimeout(() => this.textContent='Link', 1400);"
+                                                        style="padding: 4px 8px; font-size: 0.74rem;">
+                                                        {{ __('Link') }}
+                                                    </button>
+                                                    @if ($extShare->hasPin())
+                                                        <button type="button" class="btn btn-sm btn-outline-primary doc-pin-reveal-btn"
+                                                            data-reveal-url="{{ route('external-shares.reveal-pin', $extShare->id) }}"
+                                                            data-regen-url="{{ route('external-shares.regenerate-pin', $extShare->id) }}"
+                                                            data-email="{{ $extShare->email }}"
+                                                            style="padding: 4px 8px; font-size: 0.74rem;">
+                                                            🔑 {{ __('PIN') }}
+                                                        </button>
+                                                    @endif
+                                                    @if (!$extShare->isRevoked())
+                                                        <form action="{{ route('external-shares.revoke', $extShare->id) }}" method="POST" style="margin: 0;"
+                                                            onsubmit="return confirm('{{ $extShare->email }} için paylaşım bağlantısını iptal etmek istediğinize emin misiniz?');">
+                                                            @csrf
+                                                            <button type="submit" class="btn btn-sm btn-outline-danger" style="padding: 4px 8px; font-size: 0.74rem;">
+                                                                {{ __('İptal Et') }}
+                                                            </button>
+                                                        </form>
+                                                    @else
+                                                        <form action="{{ route('external-shares.reactivate', $extShare->id) }}" method="POST" style="margin: 0;">
+                                                            @csrf
+                                                            <button type="submit" class="btn btn-sm btn-outline-success" style="padding: 4px 8px; font-size: 0.74rem;">
+                                                                {{ __('Aktifleştir') }}
+                                                            </button>
+                                                        </form>
+                                                    @endif
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+                <script>
+                    document.addEventListener('DOMContentLoaded', function() {
+                        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}';
+                        document.querySelectorAll('.doc-pin-reveal-btn').forEach(btn => {
+                            btn.addEventListener('click', async function() {
+                                const revealUrl = this.dataset.revealUrl;
+                                const regenUrl = this.dataset.regenUrl;
+                                const email = this.dataset.email;
+                                try {
+                                    const res = await fetch(revealUrl, {
+                                        method: 'POST',
+                                        headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                                    });
+                                    const data = await res.json();
+                                    if (data.success && data.pin) {
+                                        navigator.clipboard?.writeText(data.pin);
+                                        if (confirm(email + ' için mevcut PIN Kodu: ' + data.pin + '\n(Panoya kopyalandı)\n\nYeni bir PIN üretmek ister misiniz?')) {
+                                            const r2 = await fetch(regenUrl, {
+                                                method: 'POST',
+                                                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                                            });
+                                            const d2 = await r2.json();
+                                            if (d2.success && d2.pin) {
+                                                navigator.clipboard?.writeText(d2.pin);
+                                                alert('Yeni PIN Kodu: ' + d2.pin + '\n(Panoya kopyalandı)');
+                                            }
+                                        }
+                                    } else if (data.needs_regenerate) {
+                                        if (confirm((data.message || 'Eski PIN okunamadı.') + '\n\nŞimdi yeni 6 haneli PIN üretilsin mi?')) {
+                                            const r2 = await fetch(regenUrl, {
+                                                method: 'POST',
+                                                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                                            });
+                                            const d2 = await r2.json();
+                                            if (d2.success && d2.pin) {
+                                                navigator.clipboard?.writeText(d2.pin);
+                                                alert('Yeni PIN Kodu: ' + d2.pin + '\n(Panoya kopyalandı)');
+                                            }
+                                        }
+                                    } else {
+                                        alert(data.message || 'PIN alınamadı.');
+                                    }
+                                } catch (e) {
+                                    alert('PIN sorgulanırken hata oluştu.');
+                                }
+                            });
+                        });
+                    });
+                </script>
+            @endif
             <div id="tab-attachments" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
                 <div class="tab-header flex-between" style="margin-bottom: 25px;">
                     <div>
@@ -2227,7 +2799,7 @@
                         placeholder="{{ __('E-posta yazıp Enter\'a basın...') }}" style="width: 100%;"></select>
                 </div>
 
-                <div style="margin-bottom: 20px;">
+                <div style="margin-bottom: 18px;">
                     <label style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">
                         {{ __('Dokümana Karşı Tarafın Erişim Geçerlilik Tarihi') }}
                     </label>
@@ -2237,7 +2809,37 @@
                         style="color: var(--text-muted); font-size: 0.75rem;">{{ __('Boş bırakırsanız erişim bağlantısı süresiz geçerli olur.') }}</small>
                 </div>
 
-                <div style="margin-bottom: 25px;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px;">
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">
+                            🔒 {{ __('Erişim PIN Kodu (Opsiyonel)') }}
+                        </label>
+                        <div style="display: flex; gap: 6px;">
+                            <input type="text" id="externalPinInput" name="external_pin" minlength="4" maxlength="12"
+                                placeholder="{{ __('4-12 karakter') }}" class="form-control"
+                                style="flex: 1; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+                            <button type="button"
+                                onclick="document.getElementById('externalPinInput').value = String(Math.floor(100000 + Math.random() * 900000));"
+                                class="btn btn-sm btn-outline-primary" title="{{ __('Rastgele 6 haneli PIN üret') }}"
+                                style="white-space: nowrap; padding: 0 10px;">
+                                {{ __('Üret') }}
+                            </button>
+                        </div>
+                        <small style="color: var(--text-muted); font-size: 0.72rem;">{{ __('E-postada paylaşılmaz; alıcıya ayrı kanaldan iletin.') }}</small>
+                    </div>
+
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">
+                            👁️ {{ __('Maks. Görüntüleme Limiti') }}
+                        </label>
+                        <input type="number" name="external_max_views" min="1" max="1000" placeholder="{{ __('Sınırsız') }}"
+                            class="form-control"
+                            style="width: 100%; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+                        <small style="color: var(--text-muted); font-size: 0.72rem;">{{ __('Boş bırakırsanız sınırsız açılabilir.') }}</small>
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 22px;">
                     <label style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">
                         {{ __('Ekstra Paylaşım Notu (Opsiyonel)') }}
                     </label>

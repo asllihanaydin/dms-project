@@ -203,6 +203,16 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/documents/{document}/physical', [\App\Http\Controllers\DocumentPhysicalController::class, 'store'])->name('physical.store');
     Route::put('/physical-movements/{movement}', [\App\Http\Controllers\DocumentPhysicalController::class, 'update'])->name('physical.update');
 
+    // --- DIŞ PAYLAŞIM KONTROL MERKEZİ ---
+    Route::prefix('external-shares')->name('external-shares.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\ExternalShareController::class, 'index'])->name('index')->middleware('can:menu.documents');
+        Route::post('/{share}/revoke', [\App\Http\Controllers\ExternalShareController::class, 'revoke'])->name('revoke');
+        Route::post('/{share}/reactivate', [\App\Http\Controllers\ExternalShareController::class, 'reactivate'])->name('reactivate');
+        Route::post('/{share}/reveal-pin', [\App\Http\Controllers\ExternalShareController::class, 'revealPin'])->name('reveal-pin');
+        Route::post('/{share}/regenerate-pin', [\App\Http\Controllers\ExternalShareController::class, 'regeneratePin'])->name('regenerate-pin');
+        Route::patch('/{share}', [\App\Http\Controllers\ExternalShareController::class, 'update'])->name('update');
+    });
+
     // --- DOKÜMAN YÖNETİMİ ---
     Route::prefix('documents')->name('documents.')->group(function () {
         // YENİ: Sadece documents.index sayfasına Menü Kalkanı eklendi (Direkt link erişimlerini bozmamak için)
@@ -215,6 +225,20 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/batch/analyze', [\App\Http\Controllers\DocumentBatchController::class, 'analyze'])->name('batch.analyze');
         Route::get('/batch/search-targets', [\App\Http\Controllers\DocumentBatchController::class, 'searchTargets'])->name('batch.search-targets');
         Route::post('/batch/upload-item', [\App\Http\Controllers\DocumentBatchController::class, 'uploadItem'])->name('batch.upload-item');
+
+        // --- TOPLU SEÇİM İŞLEMLERİ (ZIP İNDİRME, TAŞIMA, ETİKET, ARŞİV, SİL) ---
+        Route::get('/bulk/download-zip', fn () => redirect()->route('documents.index')->with('info', 'Toplu ZIP indirme işlemi için Tüm Belgeler veya Klasör ekranından kutucuklarla belge seçip "ZIP İndir" butonuna tıklayın.'));
+        Route::post('/bulk/download-zip', [\App\Http\Controllers\DocumentBulkActionController::class, 'downloadZip'])->name('bulk.download-zip');
+        Route::post('/bulk/move', [\App\Http\Controllers\DocumentBulkActionController::class, 'move'])->name('bulk.move');
+        Route::post('/bulk/tags', [\App\Http\Controllers\DocumentBulkActionController::class, 'addTags'])->name('bulk.tags');
+        Route::post('/bulk/archive', [\App\Http\Controllers\DocumentBulkActionController::class, 'archive'])->name('bulk.archive');
+        Route::post('/bulk/delete', [\App\Http\Controllers\DocumentBulkActionController::class, 'destroy'])->name('bulk.delete');
+
+        // --- KURUMSAL BELGE VE SÖZLEŞME TAKVİMİ ---
+        Route::get('/calendar', [\App\Http\Controllers\DocumentCalendarController::class, 'index'])
+            ->name('calendar')
+            ->middleware('can:menu.documents');
+
         Route::get('/{document}/edit', [DocumentController::class, 'edit'])->name('edit');
         Route::put('/{document}', [DocumentController::class, 'update'])->name('update');
         Route::delete('/{document}', [DocumentController::class, 'destroy'])->name('destroy');
@@ -407,6 +431,9 @@ Route::middleware(['auth', 'can:menu.executive_cockpit'])->group(function () {
 // ==========================================================================
 Route::get('/shared-document/{token}', [\App\Http\Controllers\SharedDocumentController::class, 'show'])
     ->name('shared.document.show');
+Route::post('/shared-document/{token}/verify-pin', [\App\Http\Controllers\SharedDocumentController::class, 'verifyPin'])
+    ->name('shared.document.verify-pin')
+    ->middleware('throttle:10,1');
 // YENİ EKLENEN: Sadece token ile çalışan dış indirme tüneli
 Route::get('/shared-document/{token}/download', [\App\Http\Controllers\SharedDocumentController::class, 'download'])
     ->name('shared.document.download');
