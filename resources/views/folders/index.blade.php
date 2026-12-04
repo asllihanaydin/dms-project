@@ -77,9 +77,16 @@
                             </div>
                         </a>
 
-                        @can('delete', $folder)
-                            <div
-                                style="background: #f8fafc; border-top: 1px solid var(--border-color); padding: 12px 20px; display: flex; justify-content: flex-end;">
+                        <div
+                            style="background: #f8fafc; border-top: 1px solid var(--border-color); padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                onclick="window.openFolderShareModal(@js($folder->name), @js(route('folders.share', $folder->id)))"
+                                title="{{ __('Bu Klasörü ve Alt Klasörlerini Dış Paydaş ile Paylaş') }}"
+                                style="padding: 6px 12px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; background: #fff; font-weight: 600;">
+                                <i data-lucide="share-2" style="width: 15px;"></i> {{ __('Bilgilendirmede Bulun') }}
+                            </button>
+
+                            @can('delete', $folder)
                                 <form action="{{ route('folders.destroy', $folder->id) }}" method="POST" style="margin: 0;"
                                     onsubmit="return confirm('{{ __('Bu klasörü sistemden kaldırmak (Soft Delete) istediğinize emin misiniz?') }}');">
                                     @csrf
@@ -90,8 +97,8 @@
                                         <i data-lucide="trash-2" style="width: 16px;"></i> {{ __('Sil') }}
                                     </button>
                                 </form>
-                            </div>
-                        @endcan
+                            @endcan
+                        </div>
 
                     </div>
                 @endforeach
@@ -189,6 +196,7 @@
             </div>
         </div>
     </div>
+    @include('folders.partials.share-folder-modal')
 @endsection
 
 @push('scripts')

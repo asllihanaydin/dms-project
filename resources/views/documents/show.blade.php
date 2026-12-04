@@ -2338,11 +2338,17 @@
                                         </div>
                                         <div>
                                             <h4
-                                                style="margin: 0 0 5px 0; font-size: 1.1rem; color: var(--text-color); display: flex; align-items: center; gap: 8px;">
-                                                {{ $attachment->currentVersion?->original_name ?? $attachment->title }}
+                                                style="margin: 0 0 5px 0; font-size: 1.08rem; color: var(--text-color); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                                {{ $attachment->title ?: ($attachment->currentVersion?->original_name ?? __('Ek Belge')) }}
                                                 <span class="badge badge-success"
                                                     style="font-size: 0.7rem; padding: 3px 6px;">v{{ $attachment->currentVersion?->version_number ?? 1 }}</span>
                                             </h4>
+                                            @if ($attachment->currentVersion?->original_name && $attachment->currentVersion->original_name !== $attachment->title)
+                                                <div style="font-size: 0.78rem; color: #64748b; margin: 0 0 6px 0; display: flex; align-items: center; gap: 5px;">
+                                                    <i data-lucide="file" style="width: 13px;"></i>
+                                                    <span>{{ $attachment->currentVersion->original_name }}</span>
+                                                </div>
+                                            @endif
                                             @if ($attachment->description)
                                                 <p
                                                     style="margin: 0 0 10px 0; font-size: 0.85rem; color: var(--text-muted);">
@@ -2369,31 +2375,55 @@
                                     <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
                                         <a href="{{ route('documents.document-attachments.download', $attachment->id) }}"
                                             class="btn btn-sm btn-outline-primary" style="padding: 6px 12px;"
-                                            title="{{ __('Yazdır (Güncel Versiyon)') }}">
-                                            <i data-lucide="download" style="width: 16px;"></i> Yazdır
+                                            title="{{ __('İndir (Güncel Versiyon)') }}">
+                                            <i data-lucide="download" style="width: 16px;"></i> {{ __('İndir') }}
                                         </a>
 
                                         <button type="button" class="btn btn-sm btn-outline-secondary"
                                             onclick="toggleAttachmentHistory({{ $attachment->id }})"
                                             title="{{ __('Versiyon Geçmişi') }}">
-                                            <i data-lucide="history" style="width: 16px;"></i> Geçmiş
+                                            <i data-lucide="history" style="width: 16px;"></i> {{ __('Geçmiş') }}
                                         </button>
 
                                         @can('manageAttachment', [$document, $attachment])
+                                            <button type="button" class="btn btn-sm btn-outline-warning"
+                                                title="{{ __('Ek Belgeyi Düzenle (Başlık, Açıklama, Dosya)') }}"
+                                                data-id="{{ $attachment->id }}"
+                                                data-title="{{ $attachment->title }}"
+                                                data-desc="{{ $attachment->description ?? '' }}"
+                                                data-version="{{ $attachment->currentVersion?->version_number ?? '1' }}"
+                                                data-filename="{{ $attachment->currentVersion?->original_name ?? '' }}"
+                                                onclick="openEditAttachmentModalFromBtn(this)"
+                                                style="padding: 6px 11px; display: inline-flex; align-items: center; gap: 5px;">
+                                                <i data-lucide="edit-3" style="width: 15px;"></i> {{ __('Düzenle') }}
+                                            </button>
+
                                             <div class="dropdown-container" style="position: relative;">
                                                 <button type="button" class="btn btn-sm btn-outline-secondary"
                                                     onclick="toggleAttDropdown({{ $attachment->id }})">
                                                     <i data-lucide="more-vertical" style="width: 16px;"></i>
                                                 </button>
                                                 <div id="attDropdown_{{ $attachment->id }}" class="dropdown-menu"
-                                                    style="display: none; position: absolute; right: 0; top: 110%; width: 200px; background: #fff; border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); z-index: 50;">
+                                                    style="display: none; position: absolute; right: 0; top: 110%; width: 225px; background: #fff; border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); z-index: 50;">
                                                     <button type="button" class="dropdown-item w-100 text-left"
-                                                        onclick="openEditAttachmentModal({{ $attachment->id }}, '{{ addslashes($attachment->title) }}', '{{ addslashes($attachment->description) }}')">
-                                                        <i data-lucide="edit-3"></i> Başlık/Açıklama Düzenle
+                                                        data-id="{{ $attachment->id }}"
+                                                        data-title="{{ $attachment->title }}"
+                                                        data-desc="{{ $attachment->description ?? '' }}"
+                                                        data-version="{{ $attachment->currentVersion?->version_number ?? '1' }}"
+                                                        data-filename="{{ $attachment->currentVersion?->original_name ?? '' }}"
+                                                        onclick="openEditAttachmentModalFromBtn(this)">
+                                                        <i data-lucide="edit-3"></i> {{ __('Ek Belgeyi Düzenle') }}
                                                     </button>
+                                                    @php
+                                                        $attExistingVersions = $attachment->versions
+                                                            ->pluck('version_number')
+                                                            ->map(fn ($v) => ltrim(trim((string) $v), 'vV'))
+                                                            ->values()
+                                                            ->toArray();
+                                                    @endphp
                                                     <button type="button" class="dropdown-item w-100 text-left"
-                                                        onclick="openCheckinAttachmentModal({{ $attachment->id }})">
-                                                        <i data-lucide="upload-cloud"></i> Yeni Versiyon Yükle
+                                                        onclick="openCheckinAttachmentModal({{ $attachment->id }}, @js($attachment->title), @js($attExistingVersions))">
+                                                        <i data-lucide="upload-cloud"></i> Yeni Versiyon Yükle (Tekli/Toplu)
                                                     </button>
                                                     <div style="height: 1px; background: var(--border-color); margin: 4px 0;">
                                                     </div>
@@ -2720,51 +2750,68 @@
     {{-- FAZ 3: YAŞAM DÖNGÜSÜ MODALLARI (Force Unlock, ISO Rollback, Obsolete/Arşiv, Çok Adımlı Onay Akışı) --}}
     @include('documents.partials.lifecycle-modals')
 
-    {{-- YENİ EKLER İÇİN DOSYA YÜKLEME MODALI --}}
+    {{-- YENİ EKLER İÇİN TOPLU / TEKLİ DOSYA YÜKLEME MODALI --}}
     <div id="uploadAttachmentModal" class="modal-overlay"
-        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;">
+        style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(2px); z-index: 1000; justify-content: center; align-items: center; padding: 16px;">
         <div class="modal-content"
-            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 500px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 1.25rem;">{{ __('Yeni Ek Belge Yükle') }}</h2>
+            style="background: #fff; padding: 26px 28px; border-radius: 14px; width: 100%; max-width: 660px; max-height: 90vh; overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <div>
+                    <h2 style="font-size: 1.2rem; margin: 0; display: flex; align-items: center; gap: 8px;">
+                        <i data-lucide="paperclip" style="width: 20px; color: var(--primary-color);"></i>
+                        {{ __('Yeni Ek Belge Yükle (Tekli / Toplu)') }}
+                    </h2>
+                    <div style="font-size: 0.78rem; color: #64748b; margin-top: 2px;">
+                        {{ __('Tek bir dosya veya birden fazla ek dosyayı aynı anda sürükleyip başlık/açıklamalarını düzenleyerek yükleyebilirsiniz.') }}
+                    </div>
+                </div>
                 <button type="button" class="close-modal attachment-close"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
             </div>
+
+            <div id="attUploadError"
+                style="display: none; margin-bottom: 14px; padding: 10px 13px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 0.84rem; font-weight: 600;"></div>
+
             <form id="uploadAttachmentForm" action="{{ route('documents.document-attachments.store', $document->id) }}"
                 method="POST" enctype="multipart/form-data">
                 @csrf
-                <div style="margin-bottom: 15px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 5px;">{{ __('Ek Belge Başlığı / Adı') }}
-                        <span class="text-danger">*</span></label>
-                    <input type="text" name="title" class="form-control" required
-                        placeholder="Örn: Müşteri Kimlik Fotokopisi"
-                        style="width: 100%; padding: 10px; border-radius: 6px;">
-                </div>
-                <div style="margin-bottom: 15px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 5px;">{{ __('Açıklama (Opsiyonel)') }}</label>
-                    <textarea name="description" class="form-control" rows="2" placeholder="Belge hakkında kısa bilgi..."
-                        style="width: 100%; padding: 10px; border-radius: 6px;"></textarea>
-                </div>
-                <div style="margin-bottom: 20px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">{{ __('Fiziksel Dosya') }}
-                        <span style="color: var(--danger-color);">*</span></label>
-                    <div style="position: relative; width: 100%;">
-                        <input type="file" name="file" id="attachmentFile" required
-                            style="position: absolute; margin: 0; padding: 0; width: 100%; height: 100%; outline: none; opacity: 0; cursor: pointer; z-index: 2;">
-                        <label for="attachmentFile"
-                            style="display: flex; align-items: center; justify-content: center; padding: 20px; background-color: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 8px; color: var(--text-muted); font-size: 1rem; transition: all 0.3s ease; z-index: 1;">
-                            <i data-lucide="file-plus"
-                                style="width: 24px; height: 24px; margin-right: 10px; color: var(--accent-color);"></i>
-                            <span id="attachment-file-name">{{ __('Dosya Seçin veya Sürükleyin') }}</span>
-                        </label>
+
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 6px;">
+                        {{ __('Ek Dosyalar') }} <span style="color: var(--danger-color);">*</span>
+                    </label>
+                    <div id="attMultiDropzone"
+                        style="position: relative; width: 100%; padding: 22px 16px; background: #f8fafc; border: 2px dashed #93c5fd; border-radius: 10px; text-align: center; cursor: pointer; transition: all 0.2s;">
+                        <input type="file" id="attachmentFile" multiple
+                            style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 2;">
+                        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;">
+                            <i data-lucide="upload-cloud" style="width: 28px; height: 28px; color: var(--accent-color);"></i>
+                            <div style="font-size: 0.92rem; font-weight: 700; color: #1e293b;">
+                                {{ __('Dosyaları buraya sürükleyin veya seçmek için tıklayın') }}
+                            </div>
+                            <div style="font-size: 0.76rem; color: #64748b;">
+                                {{ __('Birden fazla dosya seçebilirsiniz (Maks. 30 dosya • Dosya başı 20 MB • PDF, Word, Excel, UYAP .udf, Görsel, ZIP/RAR)') }}
+                            </div>
+                        </div>
                     </div>
                 </div>
+
+                {{-- Seçilen Ek Dosyalar Listesi --}}
+                <div id="attEntriesContainer" style="display: none; flex-direction: column; gap: 10px; margin-bottom: 16px; max-height: 290px; overflow-y: auto; padding-right: 4px;"></div>
+
+                <div style="margin-bottom: 18px;">
+                    <label style="display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px; color: #475569;">
+                        {{ __('Ortak Açıklama (Opsiyonel)') }}
+                    </label>
+                    <textarea id="attCommonDescription" name="description" class="form-control" rows="2"
+                        placeholder="{{ __('Satır bazında açıklama girilmeyen dosyalara otomatik uygulanır...') }}"
+                        style="width: 100%; padding: 9px 10px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.85rem;"></textarea>
+                </div>
+
                 <button type="submit" id="attachmentSubmitBtn" class="btn btn-primary"
-                    style="width: 100%; padding: 12px; justify-content: center; font-size: 1rem;">
-                    <i data-lucide="upload" style="width: 18px;"></i> {{ __('Sisteme Yükle') }}
+                    style="width: 100%; padding: 12px; justify-content: center; font-size: 0.98rem; display: flex; align-items: center; gap: 8px;">
+                    <i data-lucide="upload" style="width: 18px;"></i>
+                    <span id="attachmentSubmitText">{{ __('Ek Belgeleri Sisteme Yükle') }}</span>
                 </button>
             </form>
         </div>
@@ -2913,70 +2960,133 @@
             </form>
         </div>
     </div>
-    {{-- EK BELGE METADATA DÜZENLEME MODALI --}}
+    {{-- EK BELGE DÜZENLEME (BAŞLIK, AÇIKLAMA, VERSİYON, FİZİKSEL DOSYA) MODALI --}}
     <div id="editAttachmentModal" class="modal-overlay"
-        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;">
+        style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(2px); z-index: 1000; justify-content: center; align-items: center; padding: 16px;">
         <div class="modal-content"
-            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 500px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 1.25rem;">{{ __('Ek Belge Bilgilerini Düzenle') }}</h2>
+            style="background: #fff; padding: 26px 28px; border-radius: 14px; width: 100%; max-width: 540px; max-height: 90vh; overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <h2 style="font-size: 1.2rem; margin: 0; display: flex; align-items: center; gap: 8px;">
+                    <i data-lucide="edit-3" style="width: 20px; color: var(--primary-color);"></i>
+                    {{ __('Ek Belgeyi Düzenle') }}
+                </h2>
                 <button type="button" class="close-modal" onclick="closeAttachmentModals()"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
             </div>
-            <form id="editAttachmentForm" method="POST">
+            <form id="editAttachmentForm" method="POST" enctype="multipart/form-data"
+                onsubmit="sessionStorage.setItem('dms_reopen_tab', 'tab-attachments');">
                 @csrf @method('PUT')
-                <div style="margin-bottom: 15px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 5px;">{{ __('Başlık / Ad') }}
-                        <span class="text-danger">*</span></label>
+
+                <div style="margin-bottom: 14px;">
+                    <label style="display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 5px;">
+                        {{ __('Ek Belge Başlığı / Adı') }} <span class="text-danger">*</span>
+                    </label>
                     <input type="text" name="title" id="editAttTitle" class="form-control" required
-                        style="width: 100%; padding: 10px; border-radius: 6px;">
+                        style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px;">
                 </div>
-                <div style="margin-bottom: 25px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 5px;">{{ __('Açıklama') }}</label>
-                    <textarea name="description" id="editAttDesc" class="form-control" rows="3"
-                        style="width: 100%; padding: 10px; border-radius: 6px;"></textarea>
+
+                <div style="margin-bottom: 14px;">
+                    <label style="display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 5px;">
+                        {{ __('Açıklama (Opsiyonel)') }}
+                    </label>
+                    <textarea name="description" id="editAttDesc" class="form-control" rows="2"
+                        placeholder="{{ __('Ek belge hakkında kısa açıklama...') }}"
+                        style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px;"></textarea>
                 </div>
+
+                <div style="display: grid; grid-template-columns: 160px 1fr; gap: 12px; margin-bottom: 14px;">
+                    <div>
+                        <label style="display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px;">
+                            {{ __('Aktif Versiyon No') }}
+                        </label>
+                        <input type="text" name="version_number" id="editAttVersion" class="form-control"
+                            placeholder="Örn: 1, 2, 1.1"
+                            style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-weight: 600;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px;">
+                            {{ __('Mevcut Dosya') }}
+                        </label>
+                        <div id="editAttCurrentFile"
+                            style="padding: 9px 11px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; font-size: 0.82rem; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                            -
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 20px;">
+                    <label style="display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 5px;">
+                        {{ __('Fiziksel Dosyayı Değiştir (Opsiyonel)') }}
+                    </label>
+                    <input type="file" name="file" id="editAttFileInput" class="form-control"
+                        style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px;">
+                    <small style="display: block; margin-top: 4px; font-size: 0.74rem; color: #64748b;">
+                        {{ __('Mevcut dosyayı korumak istiyorsanız boş bırakın. Yeni revizyon eklemek yerine mevcut aktif dosyanın üzerine yazar.') }}
+                    </small>
+                </div>
+
                 <button type="submit" class="btn btn-primary"
-                    style="width: 100%; padding: 12px; justify-content: center;">{{ __('Değişiklikleri Kaydet') }}</button>
+                    style="width: 100%; padding: 12px; justify-content: center; display: flex; align-items: center; gap: 7px; font-weight: 600;">
+                    <i data-lucide="save" style="width: 17px;"></i> {{ __('Değişiklikleri Kaydet') }}
+                </button>
             </form>
         </div>
     </div>
 
-    {{-- EK BELGE CHECK-IN (YENİ VERSİYON) MODALI --}}
+    {{-- EK BELGE CHECK-IN (TEKLİ / TOPLU YENİ VERSİYON) MODALI --}}
     <div id="checkinAttachmentModal" class="modal-overlay"
-        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;">
+        style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(2px); z-index: 1000; justify-content: center; align-items: center; padding: 16px;">
         <div class="modal-content"
-            style="background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 500px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 1.25rem;">{{ __('Ek Belge İçin Yeni Versiyon') }}</h2>
+            style="background: #fff; padding: 26px 28px; border-radius: 14px; width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <div>
+                    <h2 style="font-size: 1.2rem; margin: 0;">{{ __('Ek Belge İçin Yeni Versiyon (Tekli / Toplu)') }}</h2>
+                    <div id="checkinAttachmentSubtitle" style="font-size: 0.8rem; font-weight: 600; color: #2563eb; margin-top: 2px;"></div>
+                </div>
                 <button type="button" class="close-modal" onclick="closeAttachmentModals()"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
             </div>
+
+            <div class="alert alert-info"
+                style="font-size: 0.82rem; margin-bottom: 14px; padding: 10px 12px; border-radius: 7px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;">
+                <i data-lucide="info" style="width: 14px; vertical-align: middle;"></i>
+                {{ __('Tek seferde bir veya birden fazla revizyon dosyası seçip her birinin revizyon numarasını belirleyebilirsiniz. En yüksek revizyon otomatik aktif sürüm olur.') }}
+            </div>
+
+            <div id="attCheckinError"
+                style="display: none; margin-bottom: 12px; padding: 10px 13px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 0.84rem; font-weight: 600;"></div>
+
             <form id="checkinAttachmentForm" method="POST" enctype="multipart/form-data">
                 @csrf
-                <div class="alert alert-info"
-                    style="font-size: 0.85rem; margin-bottom: 15px; padding: 10px; border-radius: 6px; background: #e0f2fe; color: #0284c7;">
-                    <i data-lucide="info" style="width: 14px; vertical-align: middle;"></i> Eski dosya kaybolmaz,
-                    geçmişe aktarılır.
+                <div style="margin-bottom: 14px;">
+                    <label style="display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 6px;">
+                        {{ __('Revizyon Dosyaları') }} <span style="color: var(--danger-color);">*</span>
+                    </label>
+                    <div style="position: relative; width: 100%; padding: 18px 14px; background: #f8fafc; border: 2px dashed #86efac; border-radius: 10px; text-align: center; cursor: pointer;">
+                        <input type="file" id="attCheckinFileInput" multiple
+                            style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 2;">
+                        <div style="pointer-events: none; font-size: 0.88rem; font-weight: 700; color: #166534;">
+                            <i data-lucide="upload-cloud" style="width: 22px; vertical-align: middle; margin-right: 6px;"></i>
+                            {{ __('Revizyon dosyalarını sürükleyin veya seçin (Tekli / Çoklu)') }}
+                        </div>
+                    </div>
                 </div>
-                <div style="margin-bottom: 15px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">{{ __('Güncel Dosya') }}
-                        <span style="color: var(--danger-color);">*</span></label>
-                    <input type="file" name="file" class="form-control" required
-                        style="width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+
+                <div id="attCheckinEntriesContainer" style="display: none; flex-direction: column; gap: 9px; margin-bottom: 14px; max-height: 250px; overflow-y: auto; padding-right: 4px;"></div>
+
+                <div style="margin-bottom: 18px;">
+                    <label style="display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px; color: #475569;">
+                        {{ __('Ortak Revizyon Notu (Opsiyonel)') }}
+                    </label>
+                    <textarea id="attCheckinCommonReason" name="revision_reason" class="form-control" rows="2"
+                        placeholder="{{ __('Örn: İmza eklendi...') }}"
+                        style="width: 100%; padding: 9px 10px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.85rem;"></textarea>
                 </div>
-                <div style="margin-bottom: 25px;">
-                    <label
-                        style="display: block; font-size: 0.9rem; font-weight: 500; margin-bottom: 5px;">{{ __('Revizyon / Değişiklik Notu') }}</label>
-                    <textarea name="revision_reason" class="form-control" rows="2" placeholder="Örn: İmza eklendi..."
-                        style="width: 100%; padding: 10px; border-radius: 6px;"></textarea>
-                </div>
-                <button type="submit" class="btn btn-success"
-                    style="width: 100%; padding: 12px; justify-content: center;">
-                    <i data-lucide="upload-cloud" style="width: 18px;"></i> {{ __('Yeni Versiyon Olarak Yükle') }}
+
+                <button type="submit" id="attCheckinSubmitBtn" class="btn btn-success"
+                    style="width: 100%; padding: 12px; justify-content: center; display: flex; align-items: center; gap: 8px;">
+                    <i data-lucide="upload-cloud" style="width: 18px;"></i>
+                    <span id="attCheckinSubmitText">{{ __('Yeni Versiyon Olarak Yükle') }}</span>
                 </button>
             </form>
         </div>
@@ -3821,17 +3931,45 @@
                 dropdown.style.display = dropdown.style.display === 'none' ? 'block' : 'none';
             };
 
-            window.openEditAttachmentModal = function(id, title, desc) {
-                document.getElementById('editAttachmentForm').action = '{{ url('/documents/document-attachments') }}/' + id;
-                document.getElementById('editAttTitle').value = title;
-                document.getElementById('editAttDesc').value = desc;
-                document.getElementById('editAttachmentModal').style.display = 'flex';
+            window.openEditAttachmentModalFromBtn = function(btn) {
+                const id = btn.getAttribute('data-id');
+                const title = btn.getAttribute('data-title') || '';
+                const desc = btn.getAttribute('data-desc') || '';
+                const ver = btn.getAttribute('data-version') || '';
+                const filename = btn.getAttribute('data-filename') || '-';
+                window.openEditAttachmentModal(id, title, desc, ver, filename);
             };
 
-            window.openCheckinAttachmentModal = function(id) {
+            window.openEditAttachmentModal = function(id, title, desc, versionNumber = '', filename = '-') {
+                document.getElementById('editAttachmentForm').action = '{{ url('/documents/document-attachments') }}/' + id;
+                document.getElementById('editAttTitle').value = title || '';
+                document.getElementById('editAttDesc').value = desc || '';
+                const verInput = document.getElementById('editAttVersion');
+                if (verInput) verInput.value = versionNumber || '';
+                const fileBox = document.getElementById('editAttCurrentFile');
+                if (fileBox) fileBox.textContent = filename || '-';
+                const fileInput = document.getElementById('editAttFileInput');
+                if (fileInput) fileInput.value = '';
+                document.querySelectorAll('[id^="attDropdown_"]').forEach(d => d.style.display = 'none');
+                document.getElementById('editAttachmentModal').style.display = 'flex';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            };
+
+            let activeAttExistingVersions = [];
+            let attCheckinEntries = [];
+
+            window.openCheckinAttachmentModal = function(id, attTitle = '', existingVersions = []) {
                 document.getElementById('checkinAttachmentForm').action = '{{ url('/documents/document-attachments') }}/' +
                     id + '/checkin';
+                const subEl = document.getElementById('checkinAttachmentSubtitle');
+                if (subEl) subEl.textContent = attTitle ? ('📎 ' + attTitle) : '';
+                activeAttExistingVersions = Array.isArray(existingVersions) ? existingVersions.map(v => String(v)) : [];
+                attCheckinEntries = [];
+                if (typeof window.__renderAttCheckinEntries === 'function') window.__renderAttCheckinEntries();
+                const errEl = document.getElementById('attCheckinError');
+                if (errEl) errEl.style.display = 'none';
                 document.getElementById('checkinAttachmentModal').style.display = 'flex';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
             };
 
             window.closeAttachmentModals = function() {
@@ -4113,19 +4251,342 @@
                     openModal(action, id);
                 });
             });
-            // --- EKLER İÇİN DOSYA İSMİ GÖSTERİMİ ---
+            // --- SAYFA YENİLENDİKTEN SONRA İLGİLİ SEKMİYE OTOMATİK DÖN ---
+            const reopenTab = sessionStorage.getItem('dms_reopen_tab');
+            if (reopenTab) {
+                sessionStorage.removeItem('dms_reopen_tab');
+                const tabLi = document.querySelector(`.tab-item[data-target="${reopenTab}"]`);
+                if (tabLi) tabLi.click();
+            }
+
+            // --- TOPLU YENİ EK BELGE YÜKLEME MOTORU ---
             const attachmentFileInput = document.getElementById('attachmentFile');
-            const attachmentFileName = document.getElementById('attachment-file-name');
-            if (attachmentFileInput && attachmentFileName) {
+            const attEntriesContainer = document.getElementById('attEntriesContainer');
+            const uploadAttachmentForm = document.getElementById('uploadAttachmentForm');
+            const attUploadError = document.getElementById('attUploadError');
+            const attSubmitBtn = document.getElementById('attachmentSubmitBtn');
+            const attSubmitText = document.getElementById('attachmentSubmitText');
+            const attCommonDesc = document.getElementById('attCommonDescription');
+            let attUploadEntries = [];
+
+            function renderAttUploadEntries() {
+                if (!attEntriesContainer) return;
+                attEntriesContainer.innerHTML = '';
+
+                if (attUploadEntries.length === 0) {
+                    attEntriesContainer.style.display = 'none';
+                    if (attSubmitText) attSubmitText.textContent = 'Ek Belgeleri Sisteme Yükle';
+                    return;
+                }
+
+                attEntriesContainer.style.display = 'flex';
+                if (attSubmitText) {
+                    attSubmitText.textContent = attUploadEntries.length > 1
+                        ? (attUploadEntries.length + ' Ek Belgeyi Sisteme Yükle')
+                        : 'Ek Belgeyi Sisteme Yükle';
+                }
+
+                attUploadEntries.forEach((entry, idx) => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'border:1px solid #cbd5e1; border-radius:9px; padding:11px 13px; background:#f8fafc; display:flex; flex-direction:column; gap:8px;';
+
+                    const header = document.createElement('div');
+                    header.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px;';
+
+                    const fileMeta = document.createElement('div');
+                    fileMeta.style.cssText = 'font-size:0.78rem; color:#475569; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+                    fileMeta.textContent = (idx + 1) + '. ' + entry.file.name + ' (' + (entry.file.size / (1024 * 1024)).toFixed(2) + ' MB)';
+
+                    const removeBtn = document.createElement('button');
+                    removeBtn.type = 'button';
+                    removeBtn.textContent = '×';
+                    removeBtn.title = 'Listeden çıkar';
+                    removeBtn.style.cssText = 'background:#fee2e2; color:#b91c1c; border:none; border-radius:6px; width:24px; height:24px; font-weight:800; cursor:pointer; flex-shrink:0;';
+                    removeBtn.addEventListener('click', () => {
+                        attUploadEntries.splice(idx, 1);
+                        renderAttUploadEntries();
+                    });
+
+                    header.appendChild(fileMeta);
+                    header.appendChild(removeBtn);
+
+                    const rowInputs = document.createElement('div');
+                    rowInputs.style.cssText = 'display:grid; grid-template-columns:1fr 1fr; gap:8px;';
+
+                    const titleInput = document.createElement('input');
+                    titleInput.type = 'text';
+                    titleInput.value = entry.title;
+                    titleInput.placeholder = 'Ek Belge Başlığı *';
+                    titleInput.required = true;
+                    titleInput.style.cssText = 'width:100%; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.82rem; font-weight:600; background:#fff;';
+                    titleInput.addEventListener('input', e => { entry.title = e.target.value; });
+
+                    const descInput = document.createElement('input');
+                    descInput.type = 'text';
+                    descInput.value = entry.description;
+                    descInput.placeholder = 'Açıklama (Opsiyonel)';
+                    descInput.style.cssText = 'width:100%; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.82rem; background:#fff;';
+                    descInput.addEventListener('input', e => { entry.description = e.target.value; });
+
+                    rowInputs.appendChild(titleInput);
+                    rowInputs.appendChild(descInput);
+
+                    card.appendChild(header);
+                    card.appendChild(rowInputs);
+                    attEntriesContainer.appendChild(card);
+                });
+            }
+
+            if (attachmentFileInput) {
                 attachmentFileInput.addEventListener('change', function(e) {
-                    if (e.target.files.length > 0) {
-                        attachmentFileName.textContent = e.target.files[0].name;
-                        attachmentFileName.style.color = 'var(--primary-color)';
-                        attachmentFileName.style.fontWeight = 'bold';
-                    } else {
-                        attachmentFileName.textContent = 'Dosya Seçin veya Sürükleyin';
-                        attachmentFileName.style.color = 'var(--text-muted)';
-                        attachmentFileName.style.fontWeight = 'normal';
+                    const files = Array.from(e.target.files || []);
+                    files.forEach(file => {
+                        const dup = attUploadEntries.some(it => it.file.name === file.name && it.file.size === file.size && it.file.lastModified === file.lastModified);
+                        if (dup) return;
+                        if (attUploadEntries.length >= 30) return;
+                        const defaultTitle = file.name.replace(/\.[^/.]+$/, '');
+                        attUploadEntries.push({ file, title: defaultTitle, description: '' });
+                    });
+                    attachmentFileInput.value = '';
+                    if (attUploadError) attUploadError.style.display = 'none';
+                    renderAttUploadEntries();
+                });
+            }
+
+            if (uploadAttachmentForm) {
+                uploadAttachmentForm.addEventListener('submit', async function(e) {
+                    e.preventDefault();
+                    if (attUploadError) attUploadError.style.display = 'none';
+
+                    if (attUploadEntries.length === 0) {
+                        if (attUploadError) {
+                            attUploadError.textContent = '⚠️ Lütfen yüklemek için en az bir ek dosya seçin.';
+                            attUploadError.style.display = 'block';
+                        }
+                        return;
+                    }
+
+                    const fd = new FormData();
+                    fd.append('_token', '{{ csrf_token() }}');
+                    fd.append('description', attCommonDesc ? attCommonDesc.value.trim() : '');
+                    attUploadEntries.forEach(entry => {
+                        fd.append('files[]', entry.file);
+                        fd.append('titles[]', (entry.title || '').trim());
+                        fd.append('descriptions[]', (entry.description || '').trim());
+                    });
+
+                    const origBtnText = attSubmitText ? attSubmitText.textContent : '';
+                    if (attSubmitBtn) attSubmitBtn.disabled = true;
+                    if (attSubmitText) {
+                        attSubmitText.textContent = attUploadEntries.length > 1
+                            ? (attUploadEntries.length + ' Ek Belge Yükleniyor...')
+                            : 'Yükleniyor...';
+                    }
+
+                    try {
+                        const res = await fetch(uploadAttachmentForm.action, {
+                            method: 'POST',
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            body: fd
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok && data.success) {
+                            sessionStorage.setItem('dms_reopen_tab', 'tab-attachments');
+                            window.location.reload();
+                        } else {
+                            let errMsg = data.message || 'Ek belgeler yüklenirken hata oluştu.';
+                            if (data.errors) {
+                                const firstErr = Object.values(data.errors)[0];
+                                if (Array.isArray(firstErr) && firstErr[0]) errMsg = firstErr[0];
+                            }
+                            if (attUploadError) {
+                                attUploadError.textContent = '⚠️ ' + errMsg;
+                                attUploadError.style.display = 'block';
+                            }
+                        }
+                    } catch (err) {
+                        if (attUploadError) {
+                            attUploadError.textContent = '⚠️ Sunucuya bağlanırken ağ hatası oluştu.';
+                            attUploadError.style.display = 'block';
+                        }
+                    } finally {
+                        if (attSubmitBtn) attSubmitBtn.disabled = false;
+                        if (attSubmitText) attSubmitText.textContent = origBtnText;
+                    }
+                });
+            }
+
+            // --- TOPLU EK BELGE REVİZYON (CHECK-IN) MOTORU ---
+            const attCheckinFileInput = document.getElementById('attCheckinFileInput');
+            const attCheckinEntriesContainer = document.getElementById('attCheckinEntriesContainer');
+            const checkinAttachmentForm = document.getElementById('checkinAttachmentForm');
+            const attCheckinError = document.getElementById('attCheckinError');
+            const attCheckinSubmitBtn = document.getElementById('attCheckinSubmitBtn');
+            const attCheckinSubmitText = document.getElementById('attCheckinSubmitText');
+            const attCheckinCommonReason = document.getElementById('attCheckinCommonReason');
+
+            function nextSuggestedAttVersion() {
+                const nums = [...activeAttExistingVersions, ...attCheckinEntries.map(e => String(e.versionNumber || ''))]
+                    .map(v => parseInt(String(v).replace(/^[vV]/, ''), 10))
+                    .filter(n => !isNaN(n));
+                const maxNum = nums.length > 0 ? Math.max(...nums) : 0;
+                return String(maxNum + 1);
+            }
+
+            window.__renderAttCheckinEntries = function() {
+                if (!attCheckinEntriesContainer) return;
+                attCheckinEntriesContainer.innerHTML = '';
+
+                if (attCheckinEntries.length === 0) {
+                    attCheckinEntriesContainer.style.display = 'none';
+                    if (attCheckinSubmitText) attCheckinSubmitText.textContent = 'Yeni Versiyon Olarak Yükle';
+                    return;
+                }
+
+                attCheckinEntriesContainer.style.display = 'flex';
+                if (attCheckinSubmitText) {
+                    attCheckinSubmitText.textContent = attCheckinEntries.length > 1
+                        ? (attCheckinEntries.length + ' Revizyonu Yükle')
+                        : 'Yeni Versiyon Olarak Yükle';
+                }
+
+                attCheckinEntries.forEach((entry, idx) => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'border:1px solid #cbd5e1; border-radius:9px; padding:10px 12px; background:#f8fafc; display:flex; flex-direction:column; gap:7px;';
+
+                    const head = document.createElement('div');
+                    head.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px;';
+
+                    const nameEl = document.createElement('div');
+                    nameEl.style.cssText = 'font-size:0.78rem; color:#334155; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+                    nameEl.textContent = entry.file.name + ' (' + (entry.file.size / (1024 * 1024)).toFixed(2) + ' MB)';
+
+                    const rmBtn = document.createElement('button');
+                    rmBtn.type = 'button';
+                    rmBtn.textContent = '×';
+                    rmBtn.style.cssText = 'background:#fee2e2; color:#b91c1c; border:none; border-radius:6px; width:24px; height:24px; font-weight:800; cursor:pointer; flex-shrink:0;';
+                    rmBtn.addEventListener('click', () => {
+                        attCheckinEntries.splice(idx, 1);
+                        window.__renderAttCheckinEntries();
+                    });
+
+                    head.appendChild(nameEl);
+                    head.appendChild(rmBtn);
+
+                    const grid = document.createElement('div');
+                    grid.style.cssText = 'display:grid; grid-template-columns:120px 1fr; gap:8px;';
+
+                    const verInput = document.createElement('input');
+                    verInput.type = 'text';
+                    verInput.value = entry.versionNumber;
+                    verInput.placeholder = 'Rev. No (Örn: 2)';
+                    verInput.style.cssText = 'width:100%; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.82rem; font-weight:700; background:#fff;';
+                    verInput.addEventListener('input', e => { entry.versionNumber = e.target.value; });
+
+                    const noteInput = document.createElement('input');
+                    noteInput.type = 'text';
+                    noteInput.value = entry.reason;
+                    noteInput.placeholder = 'Revizyon Notu (Opsiyonel)';
+                    noteInput.style.cssText = 'width:100%; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.82rem; background:#fff;';
+                    noteInput.addEventListener('input', e => { entry.reason = e.target.value; });
+
+                    grid.appendChild(verInput);
+                    grid.appendChild(noteInput);
+
+                    card.appendChild(head);
+                    card.appendChild(grid);
+                    attCheckinEntriesContainer.appendChild(card);
+                });
+            };
+
+            if (attCheckinFileInput) {
+                attCheckinFileInput.addEventListener('change', function(e) {
+                    Array.from(e.target.files || []).forEach(file => {
+                        if (attCheckinEntries.length >= 30) return;
+                        attCheckinEntries.push({
+                            file,
+                            versionNumber: nextSuggestedAttVersion(),
+                            reason: ''
+                        });
+                    });
+                    attCheckinFileInput.value = '';
+                    if (attCheckinError) attCheckinError.style.display = 'none';
+                    window.__renderAttCheckinEntries();
+                });
+            }
+
+            if (checkinAttachmentForm) {
+                checkinAttachmentForm.addEventListener('submit', async function(e) {
+                    e.preventDefault();
+                    if (attCheckinError) attCheckinError.style.display = 'none';
+
+                    if (attCheckinEntries.length === 0) {
+                        if (attCheckinError) {
+                            attCheckinError.textContent = '⚠️ Lütfen yüklemek için en az bir revizyon dosyası seçin.';
+                            attCheckinError.style.display = 'block';
+                        }
+                        return;
+                    }
+
+                    const seen = new Set();
+                    for (const entry of attCheckinEntries) {
+                        const cleanVer = String(entry.versionNumber || '').trim().replace(/^[vV]/, '');
+                        if (!cleanVer || !/^[0-9]+(\.[0-9]+)?$/.test(cleanVer)) {
+                            attCheckinError.textContent = `⚠️ "${entry.file.name}" için geçerli bir revizyon numarası girin (Örn: 2, 3, 1.1).`;
+                            attCheckinError.style.display = 'block';
+                            return;
+                        }
+                        if (activeAttExistingVersions.includes(cleanVer)) {
+                            attCheckinError.textContent = `⚠️ Bu ek belgede v${cleanVer} numaralı sürüm zaten kayıtlı.`;
+                            attCheckinError.style.display = 'block';
+                            return;
+                        }
+                        if (seen.has(cleanVer)) {
+                            attCheckinError.textContent = `⚠️ Listede v${cleanVer} revizyon numarası birden fazla kez girilmiş.`;
+                            attCheckinError.style.display = 'block';
+                            return;
+                        }
+                        seen.add(cleanVer);
+                    }
+
+                    const fd = new FormData();
+                    fd.append('_token', '{{ csrf_token() }}');
+                    fd.append('revision_reason', attCheckinCommonReason ? attCheckinCommonReason.value.trim() : '');
+                    attCheckinEntries.forEach(entry => {
+                        fd.append('files[]', entry.file);
+                        fd.append('version_numbers[]', String(entry.versionNumber || '').trim().replace(/^[vV]/, ''));
+                        fd.append('revision_reasons[]', (entry.reason || '').trim());
+                    });
+
+                    const origText = attCheckinSubmitText ? attCheckinSubmitText.textContent : '';
+                    if (attCheckinSubmitBtn) attCheckinSubmitBtn.disabled = true;
+                    if (attCheckinSubmitText) attCheckinSubmitText.textContent = 'Yükleniyor...';
+
+                    try {
+                        const res = await fetch(checkinAttachmentForm.action, {
+                            method: 'POST',
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            body: fd
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok && data.success) {
+                            sessionStorage.setItem('dms_reopen_tab', 'tab-attachments');
+                            window.location.reload();
+                        } else {
+                            let errMsg = data.message || 'Revizyonlar yüklenirken hata oluştu.';
+                            if (data.errors) {
+                                const firstErr = Object.values(data.errors)[0];
+                                if (Array.isArray(firstErr) && firstErr[0]) errMsg = firstErr[0];
+                            }
+                            attCheckinError.textContent = '⚠️ ' + errMsg;
+                            attCheckinError.style.display = 'block';
+                        }
+                    } catch (err) {
+                        attCheckinError.textContent = '⚠️ Sunucuya bağlanırken ağ hatası oluştu.';
+                        attCheckinError.style.display = 'block';
+                    } finally {
+                        if (attCheckinSubmitBtn) attCheckinSubmitBtn.disabled = false;
+                        if (attCheckinSubmitText) attCheckinSubmitText.textContent = origText;
                     }
                 });
             }
@@ -4155,38 +4616,41 @@
 
                 new TomSelect(emailSelect, {
                     plugins: ['remove_button'],
-                    options: suggestionOptions, // <-- YENİ: Otomatik tamamlama seçenekleri
+                    options: suggestionOptions,
                     valueField: 'value',
                     labelField: 'text',
-                    searchField: 'text',
+                    searchField: ['text', 'value'],
+                    openOnFocus: true,
+                    maxOptions: 100,
+                    selectOnTab: true,
+                    createFilter: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
                     create: function(input) {
-                        // Regex ile geçerli bir e-posta formatı olup olmadığını kontrol et
-                        const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                        if (regex.test(input)) {
-                            return {
-                                value: input,
-                                text: input
-                            };
+                        const trimmed = input.trim();
+                        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                            return { value: trimmed, text: trimmed };
                         }
-                        // Geçersiz ise alert ver veya eklemeyi reddet
-                        alert('Lütfen geçerli bir e-posta adresi girin.');
                         return false;
                     },
                     createOnBlur: true,
                     persist: false,
-                    placeholder: "{{ __('E-posta yazıp Enter basın veya listeden seçin...') }}",
-                    // YENİ: Dropdown UI iyileştirmesi (Sık kullanılan e-postaların yanına bir ikon ekleyelim)
+                    placeholder: "{{ __('E-posta yazın veya daha önce kullandıklarınızdan seçin...') }}",
                     render: {
                         option: function(data, escape) {
                             return `
                                 <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px;">
-                                    <i data-lucide="history" style="width: 14px; color: var(--text-muted);"></i>
+                                    <i data-lucide="history" style="width: 14px; color: var(--text-muted); flex-shrink: 0;"></i>
                                     <span>${escape(data.text)}</span>
                                 </div>`;
+                        },
+                        option_create: function(data, escape) {
+                            return `<div class="create" style="padding: 8px 12px;">+ Yeni e-posta ekle: <strong>${escape(data.input)}</strong></div>`;
+                        },
+                        no_results: function() {
+                            return `<div class="no-results" style="padding: 8px 12px; color: #64748b; font-size: 0.82rem;">Geçerli bir e-posta adresi yazıp Enter'a basın...</div>`;
                         }
                     },
                     onDropdownOpen: function() {
-                        lucide.createIcons(); // Option içindeki ikonları yükle
+                        if (typeof lucide !== 'undefined') lucide.createIcons();
                     }
                 });
             }

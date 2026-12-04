@@ -69,17 +69,33 @@ class DocumentType extends Model
      */
     public function scopeVisibleToUser($query, $user)
     {
-        // Eğer kullanıcı Super Admin ise her şeyi görebilir (Opsiyonel Kurumsal Kural)
-        if ($user && $user->hasRole('Super Admin')) {
+        if ($user && ($user->id === 1 || $user->hasAnyRole(['Super Admin', 'Admin']))) {
             return $query;
         }
 
-        // Global şablonlar (Null) VEYA kullanıcının kendi departmanına atanmış şablonlar
-        return $query->where(function ($q) use ($user) {
+        // Global şablonlar (Null) VEYA kullanıcının (ve aktif vekillerinin) departmanına atanmış şablonlar
+        $deptIds = [];
+        if ($user) {
+            if ($user->department_id) {
+                $deptIds[] = $user->department_id;
+            }
+            if (method_exists($user, 'getActiveDelegatorIds')) {
+                $delegatorIds = $user->getActiveDelegatorIds();
+                if (!empty($delegatorIds)) {
+                    $delegatorDeptIds = User::whereIn('id', $delegatorIds)
+                        ->whereNotNull('department_id')
+                        ->pluck('department_id')
+                        ->toArray();
+                    $deptIds = array_values(array_unique(array_merge($deptIds, $delegatorDeptIds)));
+                }
+            }
+        }
+
+        return $query->where(function ($q) use ($deptIds) {
             $q->whereNull('department_id');
 
-            if ($user && $user->department_id) {
-                $q->orWhere('department_id', $user->department_id);
+            if (!empty($deptIds)) {
+                $q->orWhereIn('department_id', $deptIds);
             }
         });
     }

@@ -423,7 +423,7 @@ class DocumentPolicy
 
         // 2. Global Spatie İzni (config'e eklediğimiz yeni yetki)
         try {
-            if ($user->hasPermissionTo('document.manage_attachments')) return true;
+            if ($user->hasPermissionTo('document.manage_attachments') || $user->hasPermissionTo('document.manage_all')) return true;
         } catch (PermissionDoesNotExist $e) {
         }
 

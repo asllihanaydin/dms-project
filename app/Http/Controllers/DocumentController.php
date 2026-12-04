@@ -311,9 +311,6 @@ class DocumentController extends Controller
             ->get();
 
         $departments = Department::orderBy('name')->get();
-        $documentTypes = DocumentType::where('is_active', true)
-            ->orderBy('name')
-            ->get();
 
         /** @var User $user */
         $user = Auth::user();

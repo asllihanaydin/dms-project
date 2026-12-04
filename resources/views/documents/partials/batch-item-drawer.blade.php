@@ -39,23 +39,21 @@
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                     <div>
                         <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                            {{ __('Doküman Tipi') }} <span class="text-danger">*</span>
+                            {{ __('Belge Türü') }} <span class="text-danger">*</span>
                         </label>
                         <select id="drawerDocumentTypeId" class="form-control" style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
-                            <option value="">{{ __('-- Tip Seçin --') }}</option>
+                            <option value="">{{ __('-- Belge Türü Seçin --') }}</option>
                             @foreach ($documentTypes as $dt)
-                                @if (!$dt->is_form_based)
-                                    <option value="{{ $dt->id }}" data-req-exp="{{ $dt->requires_expiration_date ? '1' : '0' }}">
-                                        {{ $dt->name }}
-                                    </option>
-                                @endif
+                                <option value="{{ $dt->id }}" data-req-exp="{{ $dt->requires_expiration_date ? '1' : '0' }}">
+                                    {{ $dt->name }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
 
                     <div>
                         <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                            {{ __('İlgili Departman') }}
+                            {{ __('İlgili Departman (Opsiyonel)') }}
                         </label>
                         <select id="drawerDepartmentId" class="form-control" style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
                             <option value="">{{ __('-- Klasörden Miras --') }}</option>
@@ -84,7 +82,7 @@
             {{-- GEÇERLİLİK BİTİŞ TARİHİ, GÖZDEN GEÇİRME TARİHİ VE AÇIKLAMA --}}
             <div>
                 <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                    {{ __('Geçerlilik Bitiş Tarihi') }}
+                    {{ __('Geçerlilik Bitiş Tarihi (Opsiyonel)') }}
                 </label>
                 <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
                     <input type="date" id="drawerExpireAt" class="form-control" style="flex: 1; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">

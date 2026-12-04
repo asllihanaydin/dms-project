@@ -1,0 +1,614 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AuditLog;
+use App\Models\Document;
+use App\Models\DocumentAttachment;
+use App\Models\DocumentExternalShare;
+use App\Models\Folder;
+use App\Services\DocumentStamperService;
+use App\Services\SecurityWatermarkService;
+use App\Services\UdfParserService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use ZipArchive;
+
+class SharedFolderController extends Controller
+{
+    private function pinSessionKey(DocumentExternalShare $share): string
+    {
+        return 'shared_pin_verified_' . $share->id;
+    }
+
+    private function resolveShare(string $token): DocumentExternalShare
+    {
+        $share = DocumentExternalShare::with(['folder', 'creator'])
+            ->where('token', $token)
+            ->whereNotNull('folder_id')
+            ->first();
+
+        if (!$share || !$share->folder) {
+            abort(404, 'Geçersiz veya kaldırılmış güvenli klasör paylaşım bağlantısı.');
+        }
+
+        return $share;
+    }
+
+    private function ensureShareAccessible(DocumentExternalShare $share, bool $checkViewLimit = false): void
+    {
+        if ($share->isRevoked()) {
+            abort(403, 'Bu klasör paylaşım bağlantısı yetkili tarafından iptal edilmiştir.');
+        }
+
+        if ($share->isExpired()) {
+            abort(403, 'Bu klasör paylaşım bağlantısının geçerlilik süresi dolmuştur.');
+        }
+
+        if ($checkViewLimit && $share->isViewLimitReached()) {
+            abort(403, 'Bu klasör paylaşım bağlantısının maksimum görüntüleme limitine ulaşılmıştır.');
+        }
+    }
+
+    private function getAllowedFolderIds(DocumentExternalShare $share): array
+    {
+        if (!$share->folder) {
+            return [];
+        }
+
+        return $share->include_subfolders
+            ? $share->folder->getDescendantFolderIds(true)
+            : [(int) $share->folder_id];
+    }
+
+    /**
+     * Klasör paylaşımı için PIN doğrulaması.
+     */
+    public function verifyPin(string $token, Request $request)
+    {
+        $share = $this->resolveShare($token);
+        $this->ensureShareAccessible($share, true);
+
+        $request->validate([
+            'pin' => ['required', 'string', 'max:20'],
+        ], [
+            'pin.required' => 'Lütfen erişim PIN kodunu giriniz.',
+        ]);
+
+        if (!$share->verifyPin((string) $request->input('pin'))) {
+            AuditLog::create([
+                'user_id' => $share->created_by,
+                'event' => 'guest_external_pin_failed',
+                'auditable_type' => Folder::class,
+                'auditable_id' => $share->folder_id,
+                'new_values' => [
+                    'accessed_by_email' => $share->email,
+                    'share_id' => $share->id,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return back()->withErrors(['pin' => 'Girdiğiniz PIN kodu hatalı. Lütfen kontrol edip tekrar deneyin.']);
+        }
+
+        $request->session()->put($this->pinSessionKey($share), true);
+
+        return redirect()->route('shared.folder.show', $token);
+    }
+
+    /**
+     * Dış paydaş için klasör ve alt klasör ağacı görüntüleyici ekranı.
+     */
+    public function show(string $token, Request $request)
+    {
+        $share = $this->resolveShare($token);
+        $isNavigatingSubfolder = $request->filled('sub') || $request->filled('q');
+        $this->ensureShareAccessible($share, !$isNavigatingSubfolder);
+
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return view('folders.shared-pin', [
+                'share' => $share,
+                'folder' => $share->folder,
+                'token' => $token,
+            ]);
+        }
+
+        $rootFolder = $share->folder;
+        $allowedFolderIds = $this->getAllowedFolderIds($share);
+
+        $requestedSubId = $request->query('sub') ? (int) $request->query('sub') : (int) $rootFolder->id;
+        if (!in_array($requestedSubId, $allowedFolderIds, true)) {
+            abort(403, 'İstenen alt klasör bu paylaşım kapsamı dışındadır.');
+        }
+
+        $activeFolder = $requestedSubId === (int) $rootFolder->id
+            ? $rootFolder
+            : Folder::findOrFail($requestedSubId);
+
+        // Paylaşım kökü → aktif alt klasör arası göreceli breadcrumb
+        $relativeBreadcrumbs = collect();
+        $cursor = $activeFolder;
+        while ($cursor) {
+            $relativeBreadcrumbs->prepend($cursor);
+            if ((int) $cursor->id === (int) $rootFolder->id) {
+                break;
+            }
+            $cursor = $cursor->parent;
+        }
+
+        $searchQuery = trim((string) $request->query('q', ''));
+
+        // Alt klasörler (yalnızca include_subfolders aktifse)
+        $subfolders = $share->include_subfolders
+            ? $activeFolder->children()->withCount('children')->orderBy('name')->get()
+            : collect();
+
+        // Arama varsa tüm paylaşılan ağaçta ara; yoksa aktif klasörün belgelerini listele
+        $documentsQuery = Document::with(['currentVersion', 'versions', 'documentType', 'attachments.currentVersion', 'folder'])
+            ->whereNotIn('status', ['rejected'])
+            ->whereHas('currentVersion');
+
+        if ($searchQuery !== '') {
+            $documentsQuery->whereIn('folder_id', $allowedFolderIds)
+                ->where(function ($q) use ($searchQuery) {
+                    $q->where('title', 'like', '%' . $searchQuery . '%')
+                        ->orWhere('document_number', 'like', '%' . $searchQuery . '%');
+                });
+        } else {
+            $documentsQuery->where('folder_id', $activeFolder->id);
+        }
+
+        $documents = $documentsQuery->latest()->get();
+
+        // Toplam istatistikler
+        $totalSubfolderCount = max(0, count($allowedFolderIds) - 1);
+        $totalDocumentCount = Document::whereIn('folder_id', $allowedFolderIds)
+            ->whereNotIn('status', ['rejected'])
+            ->whereHas('currentVersion')
+            ->count();
+
+        // Erişim sayacı: Kök açılışta view_count artır, alt klasör geçişinde yalnızca son erişim bilgisini tazele
+        if (!$isNavigatingSubfolder) {
+            DocumentExternalShare::where('id', $share->id)->update([
+                'view_count' => $share->view_count + 1,
+                'last_accessed_at' => now(),
+                'last_accessed_ip' => $request->ip(),
+            ]);
+            $share->view_count++;
+
+            AuditLog::create([
+                'user_id' => $share->created_by,
+                'event' => 'guest_external_folder_view',
+                'auditable_type' => Folder::class,
+                'auditable_id' => $rootFolder->id,
+                'new_values' => [
+                    'accessed_by_email' => $share->email,
+                    'share_id' => $share->id,
+                    'view_count' => $share->view_count,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        } else {
+            DocumentExternalShare::where('id', $share->id)->update([
+                'last_accessed_at' => now(),
+                'last_accessed_ip' => $request->ip(),
+            ]);
+        }
+
+        return view('folders.shared-view', compact(
+            'share',
+            'token',
+            'rootFolder',
+            'activeFolder',
+            'relativeBreadcrumbs',
+            'subfolders',
+            'documents',
+            'searchQuery',
+            'totalSubfolderCount',
+            'totalDocumentCount'
+        ));
+    }
+
+    /**
+     * Paylaşılan klasör içindeki tekil bir belgeyi önizler veya indirir.
+     */
+    public function documentStream(
+        string $token,
+        Document $document,
+        Request $request,
+        SecurityWatermarkService $watermarkService,
+        DocumentStamperService $stamperService,
+        UdfParserService $udfParser
+    ) {
+        $share = $this->resolveShare($token);
+        $this->ensureShareAccessible($share, false);
+
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return redirect()->route('shared.folder.show', $token);
+        }
+
+        $allowedFolderIds = $this->getAllowedFolderIds($share);
+        if (!in_array((int) $document->folder_id, $allowedFolderIds, true) || $document->status === 'rejected') {
+            abort(403, 'Bu belge paylaşılan klasör kapsamı dışındadır.');
+        }
+
+        $versionId = $request->query('v');
+        $version = $versionId
+            ? $document->versions()->where('id', $versionId)->firstOrFail()
+            : $document->currentVersion;
+
+        if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+            abort(404, 'Fiziksel dosya sunucuda bulunamadı.');
+        }
+
+        $path = Storage::disk('local')->path($version->file_path);
+        $extension = pathinfo($path, PATHINFO_EXTENSION);
+        $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
+        $downloadName = $version->original_file_name ?? ($document->document_number . '_v' . $version->version_number . '.' . $extension);
+
+        $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm'], true);
+        $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
+        $isInlinePreview = $request->boolean('preview') && !$isHtml;
+        $isDownload = !$isInlinePreview && ($request->boolean('download') || $isHtml || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
+        $disposition = $isDownload ? 'attachment' : 'inline';
+
+        if ($isDownload) {
+            DocumentExternalShare::where('id', $share->id)->update([
+                'download_count' => $share->download_count + 1,
+                'last_accessed_at' => now(),
+                'last_accessed_ip' => $request->ip(),
+            ]);
+
+            AuditLog::create([
+                'user_id' => $share->created_by,
+                'event' => 'guest_external_download',
+                'auditable_type' => Document::class,
+                'auditable_id' => $document->id,
+                'new_values' => [
+                    'accessed_by_email' => $share->email,
+                    'share_id' => $share->id,
+                    'folder_share_id' => $share->folder_id,
+                    'version' => $version->version_number,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        }
+
+        // UYAP (.udf)
+        if ($isUdf) {
+            if ($isDownload) {
+                $udfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.udf';
+                return response()->download($path, $udfName, [
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Content-Type' => UdfParserService::MIME_TYPE,
+                ]);
+            }
+            try {
+                $udfPdfBinary = $udfParser->renderAsPdf($path, $document);
+                $pdfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.pdf';
+
+                if ($document->privacy_level === 'strictly_confidential') {
+                    $tmpUdf = tempnam(sys_get_temp_dir(), 'dms_fudf_');
+                    try {
+                        file_put_contents($tmpUdf, $udfPdfBinary);
+                        $wm = sprintf('Dış Erişim: %s - IP: %s - Tarih: %s', $share->email, $request->ip(), now()->format('d.m.Y H:i'));
+                        $udfPdfBinary = $watermarkService->applyWatermark($tmpUdf, 'application/pdf', $wm);
+                    } finally {
+                        if ($tmpUdf && file_exists($tmpUdf)) {
+                            @unlink($tmpUdf);
+                        }
+                    }
+                }
+
+                return response($udfPdfBinary)
+                    ->header('Content-Type', 'application/pdf')
+                    ->header('X-Content-Type-Options', 'nosniff')
+                    ->header('Content-Disposition', 'inline; filename="' . $pdfName . '"');
+            } catch (\Exception $e) {
+                Log::error('Klasör Dış Paylaşım UYAP Önizleme Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
+            }
+        }
+
+        // PDF ISO Antet Basımı
+        $stampedPdfBinary = null;
+        if ($mimeType === 'application/pdf') {
+            try {
+                $document->setRelation('currentVersion', $version);
+                $stampedPdfBinary = $stamperService->stampPdf($document);
+            } catch (\Exception $e) {
+                Log::error('Klasör Dış Paylaşım PDF Antet Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
+            }
+        }
+
+        // DLP Dinamik Filigran
+        if ($document->privacy_level === 'strictly_confidential') {
+            $supportedMimes = ['application/pdf', 'image/jpeg', 'image/png', 'text/html'];
+            if (in_array($mimeType, $supportedMimes, true)) {
+                $tmpPath = null;
+                try {
+                    $wm = sprintf('Dış Erişim: %s - IP: %s - Tarih: %s', $share->email, $request->ip(), now()->format('d.m.Y H:i'));
+                    $source = $path;
+                    if ($stampedPdfBinary !== null) {
+                        $tmpPath = tempnam(sys_get_temp_dir(), 'dms_fstamp_');
+                        file_put_contents($tmpPath, $stampedPdfBinary);
+                        $source = $tmpPath;
+                    }
+                    $content = $watermarkService->applyWatermark($source, $mimeType, $wm);
+
+                    return response($content)
+                        ->header('Content-Type', $isHtml ? 'application/octet-stream' : $mimeType)
+                        ->header('X-Content-Type-Options', 'nosniff')
+                        ->header('Content-Disposition', $disposition . '; filename="' . $downloadName . '"');
+                } catch (\Exception $e) {
+                    Log::error('Klasör Dış Paylaşım DLP Hatası: ' . $e->getMessage());
+                    abort(500, 'Güvenlik protokolü (Filigranlama) başarısız oldu.');
+                } finally {
+                    if ($tmpPath && file_exists($tmpPath)) {
+                        @unlink($tmpPath);
+                    }
+                }
+            }
+        }
+
+        if ($stampedPdfBinary !== null) {
+            return response($stampedPdfBinary)
+                ->header('Content-Type', 'application/pdf')
+                ->header('X-Content-Type-Options', 'nosniff')
+                ->header('Content-Disposition', $disposition . '; filename="' . $downloadName . '"');
+        }
+
+        if ($isDownload) {
+            return Storage::disk('local')->download(
+                $version->file_path,
+                $downloadName,
+                [
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Content-Type' => $isHtml ? 'application/octet-stream' : $mimeType,
+                ]
+            );
+        }
+
+        return response()->file($path, [
+            'Content-Type' => $mimeType,
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'inline; filename="' . $downloadName . '"',
+        ]);
+    }
+
+    /**
+     * Paylaşılan klasördeki bir belgenin ek dosyasını indirir.
+     */
+    public function downloadAttachment(string $token, Document $document, int $attachmentId, Request $request)
+    {
+        $share = $this->resolveShare($token);
+        $this->ensureShareAccessible($share, false);
+
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return redirect()->route('shared.folder.show', $token);
+        }
+
+        $allowedFolderIds = $this->getAllowedFolderIds($share);
+        if (!in_array((int) $document->folder_id, $allowedFolderIds, true)) {
+            abort(403, 'Bu belge paylaşılan klasör kapsamı dışındadır.');
+        }
+
+        $attachment = DocumentAttachment::with('currentVersion')
+            ->where('id', $attachmentId)
+            ->where('document_id', $document->id)
+            ->firstOrFail();
+
+        $currentVersion = $attachment->currentVersion;
+        if (!$currentVersion || !Storage::disk('local')->exists($currentVersion->file_path)) {
+            abort(404, 'Ek belge dosyası sunucuda bulunamadı.');
+        }
+
+        DocumentExternalShare::where('id', $share->id)->update([
+            'download_count' => $share->download_count + 1,
+            'last_accessed_at' => now(),
+            'last_accessed_ip' => $request->ip(),
+        ]);
+
+        AuditLog::create([
+            'user_id' => $share->created_by,
+            'event' => 'guest_external_attachment_download',
+            'auditable_type' => Document::class,
+            'auditable_id' => $document->id,
+            'new_values' => [
+                'accessed_by_email' => $share->email,
+                'share_id' => $share->id,
+                'attachment_id' => $attachment->id,
+                'attachment_title' => $attachment->title,
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        return Storage::disk('local')->download(
+            $currentVersion->file_path,
+            $currentVersion->original_name ?? $attachment->title,
+            ['X-Content-Type-Options' => 'nosniff']
+        );
+    }
+
+    /**
+     * Paylaşılan klasörün tamamını (alt klasör hiyerarşisini koruyarak) tek ZIP olarak indirir.
+     */
+    public function downloadZip(
+        string $token,
+        Request $request,
+        DocumentStamperService $stamperService,
+        SecurityWatermarkService $watermarkService,
+        UdfParserService $udfParser
+    ) {
+        $share = $this->resolveShare($token);
+        $this->ensureShareAccessible($share, false);
+
+        if ($share->hasPin() && !$request->session()->get($this->pinSessionKey($share), false)) {
+            return redirect()->route('shared.folder.show', $token);
+        }
+
+        if (!class_exists(ZipArchive::class)) {
+            abort(500, 'Sunucuda ZIP arşivleme eklentisi aktif değil.');
+        }
+
+        $rootFolder = $share->folder;
+        $allowedFolderIds = $this->getAllowedFolderIds($share);
+
+        // Her klasör ID'si için köke göre göreceli yol haritası oluştur
+        $foldersMap = Folder::whereIn('id', $allowedFolderIds)->get()->keyBy('id');
+        $relativePathForFolder = function (int $folderId) use ($foldersMap, $rootFolder): string {
+            $segments = [];
+            $curr = $foldersMap->get($folderId);
+            $guard = 0;
+            while ($curr && $guard < 25) {
+                $guard++;
+                if ((int) $curr->id === (int) $rootFolder->id) {
+                    break;
+                }
+                array_unshift($segments, Str::slug($curr->name) ?: ('klasor_' . $curr->id));
+                $curr = $curr->parent_id ? $foldersMap->get($curr->parent_id) : null;
+            }
+            return implode('/', $segments);
+        };
+
+        $documents = Document::with(['currentVersion'])
+            ->whereIn('folder_id', $allowedFolderIds)
+            ->whereNotIn('status', ['rejected'])
+            ->whereHas('currentVersion')
+            ->limit(100)
+            ->get();
+
+        if ($documents->isEmpty()) {
+            return back()->with('warning', 'Bu klasörde indirilebilecek belge bulunmuyor.');
+        }
+
+        $zipPath = tempnam(sys_get_temp_dir(), 'dms_fzip_');
+        @unlink($zipPath);
+        $zipPath .= '.zip';
+
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            abort(500, 'ZIP arşivi oluşturulamadı.');
+        }
+
+        $addedCount = 0;
+        $usedPaths = [];
+
+        try {
+            foreach ($documents as $doc) {
+                $version = $doc->currentVersion;
+                if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+                    continue;
+                }
+
+                $physicalPath = Storage::disk('local')->path($version->file_path);
+                $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
+                $ext = pathinfo($physicalPath, PATHINFO_EXTENSION);
+                $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
+                if ($isUdf) {
+                    $ext = 'udf';
+                } elseif (empty($ext) && !empty($version->original_file_name)) {
+                    $ext = pathinfo($version->original_file_name, PATHINFO_EXTENSION);
+                }
+
+                $subDir = $relativePathForFolder((int) $doc->folder_id);
+                $baseName = trim((string) ($doc->document_number ?: ('DOC-' . $doc->id)))
+                    . '_v' . $version->version_number
+                    . '_' . Str::limit(Str::slug($doc->title ?: 'belge'), 55, '');
+                $fileName = $ext ? ($baseName . '.' . $ext) : $baseName;
+                $zipEntry = $subDir !== '' ? ($subDir . '/' . $fileName) : $fileName;
+
+                $uniqueEntry = $zipEntry;
+                $counter = 2;
+                while (isset($usedPaths[strtolower($uniqueEntry)])) {
+                    $altName = $ext ? ($baseName . '_' . $counter . '.' . $ext) : ($baseName . '_' . $counter);
+                    $uniqueEntry = $subDir !== '' ? ($subDir . '/' . $altName) : $altName;
+                    $counter++;
+                }
+                $usedPaths[strtolower($uniqueEntry)] = true;
+
+                $binary = null;
+                if (!$isUdf && $mimeType === 'application/pdf') {
+                    try {
+                        $doc->setRelation('currentVersion', $version);
+                        $binary = $stamperService->stampPdf($doc);
+                    } catch (\Exception $e) {
+                        Log::warning('Klasör ZIP PDF Damgalama Hatası: ' . $e->getMessage(), ['document_id' => $doc->id]);
+                    }
+                }
+
+                if (!$isUdf && $doc->privacy_level === 'strictly_confidential') {
+                    $supported = ['application/pdf', 'image/jpeg', 'image/png', 'text/html'];
+                    if (in_array($mimeType, $supported, true)) {
+                        $tmp = null;
+                        try {
+                            $wm = sprintf('Dış Erişim: %s - IP: %s - Tarih: %s', $share->email, $request->ip(), now()->format('d.m.Y H:i'));
+                            $src = $physicalPath;
+                            if ($binary !== null) {
+                                $tmp = tempnam(sys_get_temp_dir(), 'dms_fzip_dlp_');
+                                file_put_contents($tmp, $binary);
+                                $src = $tmp;
+                            }
+                            $binary = $watermarkService->applyWatermark($src, $mimeType, $wm);
+                        } catch (\Exception $e) {
+                            Log::error('Klasör ZIP DLP Filigran Hatası (atlandı): ' . $e->getMessage(), ['document_id' => $doc->id]);
+                            continue;
+                        } finally {
+                            if ($tmp && file_exists($tmp)) {
+                                @unlink($tmp);
+                            }
+                        }
+                    }
+                }
+
+                if ($binary !== null) {
+                    $zip->addFromString($uniqueEntry, $binary);
+                } else {
+                    $zip->addFile($physicalPath, $uniqueEntry);
+                }
+                $addedCount++;
+            }
+        } finally {
+            $zip->close();
+        }
+
+        if ($addedCount === 0) {
+            if (file_exists($zipPath)) {
+                @unlink($zipPath);
+            }
+            abort(404, 'İndirilebilir dosya bulunamadı.');
+        }
+
+        DocumentExternalShare::where('id', $share->id)->update([
+            'download_count' => $share->download_count + 1,
+            'last_accessed_at' => now(),
+            'last_accessed_ip' => $request->ip(),
+        ]);
+
+        AuditLog::create([
+            'user_id' => $share->created_by,
+            'event' => 'guest_external_folder_zip_download',
+            'auditable_type' => Folder::class,
+            'auditable_id' => $rootFolder->id,
+            'new_values' => [
+                'accessed_by_email' => $share->email,
+                'share_id' => $share->id,
+                'document_count' => $addedCount,
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        $zipFilename = Str::slug($rootFolder->name ?: 'klasor') . '_' . now()->format('Ymd_His') . '.zip';
+
+        return response()->download($zipPath, $zipFilename, [
+            'Content-Type' => 'application/zip',
+            'X-Content-Type-Options' => 'nosniff',
+        ])->deleteFileAfterSend(true);
+    }
+}

@@ -175,6 +175,8 @@ Route::middleware(['auth'])->group(function () {
     // --- KLASÖRLER (FOLDERS) ---
     // YENİ: Folders resource rotasına Menü Kalkanı eklendi
     Route::resource('folders', FolderController::class)->middleware('can:menu.folders');
+    // Klasör Dış Paylaşım (Bilgilendirmede Bulun — Klasör ve Tüm Alt Ağacı)
+    Route::post('/folders/{folder}/share', [FolderController::class, 'shareExternal'])->name('folders.share');
     // Klasör İçi Özel ACL (Normal Kullanıcılar için, Policy ile korunur)
     Route::post('/folders/{folder}/permissions', [FolderPermissionController::class, 'store'])->name('folders.permissions.store');
     Route::delete('/folders/{folder}/permissions/{user}', [FolderPermissionController::class, 'destroy'])->name('folders.permissions.destroy');
@@ -439,3 +441,16 @@ Route::get('/shared-document/{token}/download', [\App\Http\Controllers\SharedDoc
     ->name('shared.document.download');
 Route::get('/shared-document/{token}/attachment/{attachment}/download', [\App\Http\Controllers\SharedDocumentController::class, 'downloadAttachment'])
     ->name('shared.document.download-attachment');
+
+// KLASÖR VE ALT KLASÖR AĞACI DIŞ PAYLAŞIM ROTALARI
+Route::get('/shared-folder/{token}', [\App\Http\Controllers\SharedFolderController::class, 'show'])
+    ->name('shared.folder.show');
+Route::post('/shared-folder/{token}/verify-pin', [\App\Http\Controllers\SharedFolderController::class, 'verifyPin'])
+    ->name('shared.folder.verify-pin')
+    ->middleware('throttle:10,1');
+Route::get('/shared-folder/{token}/document/{document}/stream', [\App\Http\Controllers\SharedFolderController::class, 'documentStream'])
+    ->name('shared.folder.document.stream');
+Route::get('/shared-folder/{token}/document/{document}/attachment/{attachment}/download', [\App\Http\Controllers\SharedFolderController::class, 'downloadAttachment'])
+    ->name('shared.folder.attachment.download');
+Route::get('/shared-folder/{token}/download-zip', [\App\Http\Controllers\SharedFolderController::class, 'downloadZip'])
+    ->name('shared.folder.download-zip');

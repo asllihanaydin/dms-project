@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\DocumentExternalShare;
+use App\Models\Folder;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -31,6 +32,7 @@ class ExternalShareController extends Controller
         $keyword = trim((string) $request->query('q', ''));
         $status = (string) $request->query('status', 'all');
         $pinFilter = (string) $request->query('pin', 'all');
+        $shareType = (string) $request->query('type', 'all');
 
         $baseQuery = DocumentExternalShare::query();
 
@@ -39,6 +41,9 @@ class ExternalShareController extends Controller
                 $q->where('created_by', $user->id)
                     ->orWhereHas('document', function ($dq) use ($user) {
                         $dq->authorizedForUser($user);
+                    })
+                    ->orWhereHas('folder', function ($fq) use ($user) {
+                        $fq->visibleTo($user);
                     });
             });
         }
@@ -59,7 +64,9 @@ class ExternalShareController extends Controller
         ];
 
         $shares = (clone $baseQuery)
-            ->with(['document.documentType', 'document.folder', 'creator', 'revokedBy'])
+            ->with(['document.documentType', 'document.folder', 'folder', 'creator', 'revokedBy'])
+            ->when($shareType === 'document', fn($q) => $q->whereNotNull('document_id'))
+            ->when($shareType === 'folder', fn($q) => $q->whereNotNull('folder_id')->whereNull('document_id'))
             ->when($keyword !== '', function ($q) use ($keyword) {
                 $q->where(function ($sq) use ($keyword) {
                     $sq->where('email', 'like', '%' . $keyword . '%')
@@ -68,6 +75,9 @@ class ExternalShareController extends Controller
                         ->orWhereHas('document', function ($dq) use ($keyword) {
                             $dq->where('title', 'like', '%' . $keyword . '%')
                                 ->orWhere('document_number', 'like', '%' . $keyword . '%');
+                        })
+                        ->orWhereHas('folder', function ($fq) use ($keyword) {
+                            $fq->where('name', 'like', '%' . $keyword . '%');
                         });
                 });
             })
@@ -100,6 +110,7 @@ class ExternalShareController extends Controller
             'keyword',
             'status',
             'pinFilter',
+            'shareType',
             'isGlobalManager'
         ));
     }
@@ -130,8 +141,8 @@ class ExternalShareController extends Controller
         AuditLog::create([
             'user_id' => Auth::id(),
             'event' => 'external_share_revoked',
-            'auditable_type' => Document::class,
-            'auditable_id' => $share->document_id,
+            'auditable_type' => $share->isFolderShare() ? Folder::class : Document::class,
+            'auditable_id' => $share->isFolderShare() ? $share->folder_id : $share->document_id,
             'new_values' => [
                 'share_id' => $share->id,
                 'email' => $share->email,
@@ -160,8 +171,8 @@ class ExternalShareController extends Controller
         AuditLog::create([
             'user_id' => Auth::id(),
             'event' => 'external_share_reactivated',
-            'auditable_type' => Document::class,
-            'auditable_id' => $share->document_id,
+            'auditable_type' => $share->isFolderShare() ? Folder::class : Document::class,
+            'auditable_id' => $share->isFolderShare() ? $share->folder_id : $share->document_id,
             'new_values' => [
                 'share_id' => $share->id,
                 'email' => $share->email,
@@ -217,8 +228,8 @@ class ExternalShareController extends Controller
         AuditLog::create([
             'user_id' => Auth::id(),
             'event' => 'external_share_updated',
-            'auditable_type' => Document::class,
-            'auditable_id' => $share->document_id,
+            'auditable_type' => $share->isFolderShare() ? Folder::class : Document::class,
+            'auditable_id' => $share->isFolderShare() ? $share->folder_id : $share->document_id,
             'new_values' => [
                 'share_id' => $share->id,
                 'email' => $share->email,
@@ -260,8 +271,8 @@ class ExternalShareController extends Controller
         AuditLog::create([
             'user_id' => Auth::id(),
             'event' => 'external_share_pin_revealed',
-            'auditable_type' => Document::class,
-            'auditable_id' => $share->document_id,
+            'auditable_type' => $share->isFolderShare() ? Folder::class : Document::class,
+            'auditable_id' => $share->isFolderShare() ? $share->folder_id : $share->document_id,
             'new_values' => [
                 'share_id' => $share->id,
                 'email' => $share->email,
@@ -294,8 +305,8 @@ class ExternalShareController extends Controller
         AuditLog::create([
             'user_id' => Auth::id(),
             'event' => 'external_share_pin_regenerated',
-            'auditable_type' => Document::class,
-            'auditable_id' => $share->document_id,
+            'auditable_type' => $share->isFolderShare() ? Folder::class : Document::class,
+            'auditable_id' => $share->isFolderShare() ? $share->folder_id : $share->document_id,
             'new_values' => [
                 'share_id' => $share->id,
                 'email' => $share->email,
@@ -326,6 +337,10 @@ class ExternalShareController extends Controller
         }
 
         if ($share->document && Gate::allows('update', $share->document)) {
+            return;
+        }
+
+        if ($share->folder && Gate::allows('update', $share->folder)) {
             return;
         }
 

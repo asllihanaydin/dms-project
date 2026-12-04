@@ -17,7 +17,7 @@
                     {{ __('Yeni Belge Yükle') }}
                 </h1>
                 <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
-                    {{ __('Tekli veya çoklu dosyalarınızı sürükleyip bırakın, sağ panelden klasör ve doküman tipini seçerek sisteme kaydedin.') }}
+                    {{ __('Tekli veya çoklu dosyalarınızı sürükleyip bırakın, her dosya kartından belge türünü ve sağ panelden ortak belge bilgilerini seçerek sisteme kaydedin.') }}
                 </p>
             </div>
         </div>
@@ -87,6 +87,7 @@
                 analyzeUrl: '{{ route('documents.batch.analyze') }}',
                 searchTargetsUrl: '{{ route('documents.batch.search-targets') }}',
                 uploadItemUrl: '{{ route('documents.batch.upload-item') }}',
+                documentsIndexUrl: '{{ route('documents.index') }}',
                 docTypeFieldsBaseUrl: '{{ url('/api/document-types') }}',
                 csrfToken: '{{ csrf_token() }}',
                 maxSingleFileSizeMB: {{ (int) config('dms.uploads.max_single_file_size', 20) }},

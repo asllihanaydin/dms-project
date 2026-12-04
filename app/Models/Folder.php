@@ -125,4 +125,61 @@ class Folder extends Model
             ->withPivot('access_level')
             ->withTimestamps();
     }
+
+    public function externalShares(): HasMany
+    {
+        return $this->hasMany(DocumentExternalShare::class, 'folder_id');
+    }
+
+    /**
+     * Bu klasör ve tüm alt klasör ağacının ID listesini döngü korumalı olarak döndürür.
+     */
+    public function getDescendantFolderIds(bool $includeSelf = true): array
+    {
+        $ids = $includeSelf ? [$this->id] : [];
+        $visited = [$this->id => true];
+        $queue = [$this->id];
+
+        while (!empty($queue)) {
+            $childrenIds = self::whereIn('parent_id', $queue)->pluck('id')->toArray();
+            $queue = [];
+            foreach ($childrenIds as $childId) {
+                if (!isset($visited[$childId])) {
+                    $visited[$childId] = true;
+                    $ids[] = (int) $childId;
+                    $queue[] = (int) $childId;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Kullanıcının görebildiği alt klasör ağacının ID listesini döndürür.
+     */
+    public function getVisibleSubtreeFolderIds(User $user, bool $includeSelf = true): array
+    {
+        $ids = $includeSelf ? [(int) $this->id] : [];
+        $visited = [(int) $this->id => true];
+        $queue = [(int) $this->id];
+
+        while (!empty($queue)) {
+            $childrenIds = self::visibleTo($user)
+                ->whereIn('parent_id', $queue)
+                ->pluck('id')
+                ->toArray();
+            $queue = [];
+            foreach ($childrenIds as $childId) {
+                $cid = (int) $childId;
+                if (!isset($visited[$cid])) {
+                    $visited[$cid] = true;
+                    $ids[] = $cid;
+                    $queue[] = $cid;
+                }
+            }
+        }
+
+        return $ids;
+    }
 }

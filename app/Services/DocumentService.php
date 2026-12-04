@@ -902,16 +902,24 @@ class DocumentService
         $this->processExternalShares($document, $emails, $note, $expiresAt, $userId, $pin, $maxViews);
     }
     /**
-     * Dış paydaşlarla en sık paylaşılan e-posta adreslerini getirir
+     * Kullanıcının daha önce en az 1 kez belge veya klasör paylaştığı tüm e-posta adreslerini
+     * en son ve en sık kullanılanlara göre öneri listesi olarak getirir.
      */
-    public function getFrequentExternalEmails(int $userId, int $limit = 5): array
+    public function getFrequentExternalEmails(int $userId, int $limit = 200): array
     {
         return \App\Models\DocumentExternalShare::where('created_by', $userId)
-            ->select('email', DB::raw('count(*) as total'))
+            ->whereNotNull('email')
+            ->where('email', '!=', '')
+            ->select('email', DB::raw('COUNT(*) as total'), DB::raw('MAX(created_at) as last_used_at'))
             ->groupBy('email')
+            ->orderByDesc('last_used_at')
             ->orderByDesc('total')
             ->limit($limit)
             ->pluck('email')
+            ->map(fn ($e) => trim((string) $e))
+            ->filter()
+            ->unique(fn ($e) => strtolower($e))
+            ->values()
             ->toArray();
     }
 
@@ -1213,6 +1221,9 @@ class DocumentService
                 if (!empty($data['title']) && $data['title'] !== $document->title) {
                     $docUpdates['title'] = $data['title'];
                 }
+                if (!empty($data['document_type_id']) && (int) $data['document_type_id'] !== (int) $document->document_type_id) {
+                    $docUpdates['document_type_id'] = (int) $data['document_type_id'];
+                }
                 if (array_key_exists('expire_at', $data) || !empty($data['is_indefinite'])) {
                     $docUpdates['expire_at'] = !empty($data['is_indefinite']) ? null : ($data['expire_at'] ?: $document->expire_at);
                 }
@@ -1297,11 +1308,15 @@ class DocumentService
                 $this->notifySuperiors($document, $notifiedUserIds, $user);
             }
 
+            $document->loadMissing('documentType');
+
             return [
                 'mode' => 'revision',
                 'document_id' => $document->id,
                 'document_number' => $document->document_number,
                 'title' => $document->title,
+                'document_type_id' => $document->document_type_id,
+                'document_type_name' => $document->documentType?->name ?? 'Genel Doküman',
                 'old_version' => $oldVersionStr,
                 'version_number' => $newVersionNumber,
                 'status' => $document->status,
@@ -1350,6 +1365,7 @@ class DocumentService
         });
 
         $createdDoc->refresh();
+        $createdDoc->loadMissing('documentType');
 
         if (!empty($notifiedUserIds)) {
             $this->notifySuperiors($createdDoc, $notifiedUserIds, $user);
@@ -1360,6 +1376,8 @@ class DocumentService
             'document_id' => $createdDoc->id,
             'document_number' => $createdDoc->document_number,
             'title' => $createdDoc->title,
+            'document_type_id' => $createdDoc->document_type_id,
+            'document_type_name' => $createdDoc->documentType?->name ?? 'Genel Doküman',
             'old_version' => null,
             'version_number' => '1.0',
             'status' => $createdDoc->status,

@@ -1,6 +1,8 @@
 @extends('layouts.app')
 
 @section('content')
+    @include('folders.partials.share-folder-modal')
+
     <div class="explorer-breadcrumb flex-between mb-20"
         style="background: var(--surface-color); padding: 20px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow);">
 
@@ -42,6 +44,12 @@
                 </form>
             @endcan
 
+            <button type="button" class="btn btn-outline-primary"
+                onclick="window.openFolderShareModal(@js($folder->name), @js(route('folders.share', $folder->id)))"
+                style="display: flex; align-items: center; gap: 8px; padding: 10px 15px; background: #fff;">
+                <i data-lucide="share-2" style="width: 18px;"></i> {{ __('Bilgilendirmede Bulun') }}
+            </button>
+
             <button class="btn btn-outline-primary" onclick="document.getElementById('newFolderModal').style.display='flex'"
                 style="display: flex; align-items: center; gap: 8px; padding: 10px 15px;">
                 <i data-lucide="folder-plus" style="width: 18px;"></i> {{ __('Yeni Klasör') }}
@@ -77,19 +85,25 @@
                 @foreach ($subfolders as $sub)
                     <a href="{{ route('folders.show', $sub->id) }}" class="explorer-item folder-item"
                         data-folder-id="{{ $sub->id }}"
-                        style="background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 10px; padding: 15px; display: flex; align-items: center; text-decoration: none; transition: all 0.2s ease;">
+                        style="background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 10px; padding: 15px; display: flex; align-items: center; gap: 10px; text-decoration: none; transition: all 0.2s ease;">
                         <div class="item-icon"
-                            style="background: #f1f5f9; padding: 12px; border-radius: 8px; color: var(--text-muted); margin-right: 15px;">
+                            style="background: #f1f5f9; padding: 12px; border-radius: 8px; color: var(--text-muted); flex-shrink: 0;">
                             <i data-lucide="folder"
                                 style="width: 24px; height: 24px; fill: currentColor; opacity: 0.2;"></i>
                         </div>
-                        <div class="item-details" style="flex: 1;">
-                            <div class="item-name" style="font-weight: 600; color: var(--text-color); margin-bottom: 4px;">
+                        <div class="item-details" style="flex: 1; min-width: 0;">
+                            <div class="item-name" style="font-weight: 600; color: var(--text-color); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                                 {{ $sub->name }}</div>
                             <div class="item-meta" style="font-size: 0.8rem; color: var(--text-muted);">
                                 {{ $sub->children_count ?? $sub->children->count() }} {{ __('Alt Klasör') }}</div>
                         </div>
-                        <i data-lucide="chevron-right" style="color: #cbd5e1; width: 18px;"></i>
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                            title="{{ __('Bu Alt Klasörü Dış Paydaş ile Paylaş') }}"
+                            onclick="event.preventDefault(); event.stopPropagation(); window.openFolderShareModal(@js($sub->name), @js(route('folders.share', $sub->id)));"
+                            style="padding: 5px 8px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; background: #fff; font-size: 0.74rem; flex-shrink: 0;">
+                            <i data-lucide="share-2" style="width: 14px;"></i>
+                        </button>
+                        <i data-lucide="chevron-right" style="color: #cbd5e1; width: 18px; flex-shrink: 0;"></i>
                     </a>
                 @endforeach
             </div>
@@ -196,6 +210,169 @@
             </div>
         @endif
     </div>
+
+    @if (!empty($canViewFolderExternalShares) && isset($folderExternalShares) && $folderExternalShares->isNotEmpty())
+        <div class="card glass-card mt-20 mb-25" style="border-top: 4px solid #2563eb; border-radius: 12px; overflow: hidden;">
+            <div class="card-header"
+                style="background: #f8fafc; font-weight: 700; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px;">
+                <span style="display: flex; align-items: center; gap: 8px; color: #0f172a;">
+                    <i data-lucide="share-2" style="color: #2563eb; width: 18px;"></i>
+                    {{ __('Bu Klasörün Dış Paylaşım Bağlantıları') }} ({{ $folderExternalShares->count() }})
+                </span>
+                <a href="{{ route('external-shares.index', ['q' => $folder->name, 'type' => 'folder']) }}" class="btn btn-sm btn-outline-primary">
+                    {{ __('Kontrol Merkezinde Aç') }}
+                </a>
+            </div>
+            <div style="overflow-x: auto;">
+                <table class="table" style="margin: 0; width: 100%; border-collapse: collapse; font-size: 0.84rem;">
+                    <thead style="background: #f8fafc; color: #475569; font-size: 0.74rem; text-transform: uppercase; border-bottom: 1px solid #e2e8f0;">
+                        <tr>
+                            <th style="padding: 11px 16px;">{{ __('Alıcı') }}</th>
+                            <th style="padding: 11px 16px;">{{ __('Kapsam & Güvenlik') }}</th>
+                            <th style="padding: 11px 16px;">{{ __('Erişim Sayacı & Son IP') }}</th>
+                            <th style="padding: 11px 16px;">{{ __('Durum') }}</th>
+                            <th style="padding: 11px 16px; text-align: right;">{{ __('İşlemler') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($folderExternalShares as $fShare)
+                            @php
+                                $fShareUrl = route('shared.folder.show', $fShare->token);
+                                $fStMap = [
+                                    'active' => ['#dcfce7', '#166534'],
+                                    'revoked' => ['#fee2e2', '#b91c1c'],
+                                    'expired' => ['#f1f5f9', '#475569'],
+                                    'limit_reached' => ['#fef3c7', '#92400e'],
+                                ];
+                                [$fBg, $fFg] = $fStMap[$fShare->status_key] ?? ['#f1f5f9', '#475569'];
+                            @endphp
+                            <tr style="border-bottom: 1px solid #f1f5f9;">
+                                <td style="padding: 11px 16px;">
+                                    <div style="font-weight: 700; color: #0f172a;">{{ $fShare->email }}</div>
+                                    <div style="font-size: 0.73rem; color: #64748b;">
+                                        {{ $fShare->creator?->name ?? __('Sistem') }} · {{ $fShare->created_at->format('d.m.Y H:i') }}
+                                    </div>
+                                </td>
+                                <td style="padding: 11px 16px;">
+                                    <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 3px;">
+                                        <span style="background: #eef2ff; color: #3730a3; padding: 1px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 700;">
+                                            {{ $fShare->include_subfolders ? __('Alt Klasörler Dahil') : __('Sadece Bu Klasör') }}
+                                        </span>
+                                        @if ($fShare->hasPin())
+                                            <span style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 1px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 700;">
+                                                🔒 PIN
+                                            </span>
+                                        @endif
+                                    </div>
+                                    <div style="font-size: 0.73rem; color: #475569;">
+                                        {{ $fShare->expires_at ? __('Son: ') . $fShare->expires_at->format('d.m.Y H:i') : __('Süresiz') }}
+                                        @if ($fShare->max_views)
+                                            · Limit: {{ $fShare->view_count }}/{{ $fShare->max_views }}
+                                        @endif
+                                    </div>
+                                </td>
+                                <td style="padding: 11px 16px;">
+                                    <div style="font-weight: 700; color: #0f172a;">{{ $fShare->view_count }} {{ __('görüntüleme') }} · {{ $fShare->download_count }} {{ __('indirme') }}</div>
+                                    <div style="font-size: 0.72rem; color: #64748b;">
+                                        @if ($fShare->last_accessed_at)
+                                            {{ $fShare->last_accessed_at->format('d.m.Y H:i') }} ({{ $fShare->last_accessed_ip ?? '-' }})
+                                        @else
+                                            {{ __('Henüz erişilmedi') }}
+                                        @endif
+                                    </div>
+                                </td>
+                                <td style="padding: 11px 16px;">
+                                    <span style="display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: {{ $fBg }}; color: {{ $fFg }};">
+                                        {{ $fShare->status_label }}
+                                    </span>
+                                </td>
+                                <td style="padding: 11px 16px; text-align: right;">
+                                    <div style="display: inline-flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end;">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                            onclick="navigator.clipboard?.writeText(@js($fShareUrl)); this.textContent='Kopyalandı!'; setTimeout(() => this.textContent='Link', 1400);"
+                                            style="padding: 4px 8px; font-size: 0.74rem;">
+                                            {{ __('Link') }}
+                                        </button>
+                                        @if ($fShare->hasPin())
+                                            <button type="button" class="btn btn-sm btn-outline-primary folder-pin-reveal-btn"
+                                                data-reveal-url="{{ route('external-shares.reveal-pin', $fShare->id) }}"
+                                                data-regen-url="{{ route('external-shares.regenerate-pin', $fShare->id) }}"
+                                                data-email="{{ $fShare->email }}"
+                                                style="padding: 4px 8px; font-size: 0.74rem;">
+                                                🔑 {{ __('PIN') }}
+                                            </button>
+                                        @endif
+                                        @if (!$fShare->isRevoked())
+                                            <form action="{{ route('external-shares.revoke', $fShare->id) }}" method="POST" style="margin: 0;"
+                                                onsubmit="return confirm('Bu klasör paylaşım linkini iptal etmek istediğinize emin misiniz?');">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" style="padding: 4px 8px; font-size: 0.74rem;">
+                                                    {{ __('İptal Et') }}
+                                                </button>
+                                            </form>
+                                        @else
+                                            <form action="{{ route('external-shares.reactivate', $fShare->id) }}" method="POST" style="margin: 0;">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-outline-success" style="padding: 4px 8px; font-size: 0.74rem;">
+                                                    {{ __('Aktifleştir') }}
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}';
+                document.querySelectorAll('.folder-pin-reveal-btn').forEach(btn => {
+                    btn.addEventListener('click', async function() {
+                        try {
+                            const res = await fetch(this.dataset.revealUrl, {
+                                method: 'POST',
+                                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                            });
+                            const data = await res.json();
+                            if (data.success && data.pin) {
+                                navigator.clipboard?.writeText(data.pin);
+                                if (confirm(this.dataset.email + ' için mevcut PIN Kodu: ' + data.pin + '\n(Panoya kopyalandı)\n\nYeni bir PIN üretmek ister misiniz?')) {
+                                    const r2 = await fetch(this.dataset.regenUrl, {
+                                        method: 'POST',
+                                        headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                                    });
+                                    const d2 = await r2.json();
+                                    if (d2.success && d2.pin) {
+                                        navigator.clipboard?.writeText(d2.pin);
+                                        alert('Yeni PIN Kodu: ' + d2.pin + '\n(Panoya kopyalandı)');
+                                    }
+                                }
+                            } else if (data.needs_regenerate) {
+                                if (confirm((data.message || 'Eski PIN okunamadı.') + '\n\nYeni 6 haneli PIN üretilsin mi?')) {
+                                    const r2 = await fetch(this.dataset.regenUrl, {
+                                        method: 'POST',
+                                        headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                                    });
+                                    const d2 = await r2.json();
+                                    if (d2.success && d2.pin) {
+                                        navigator.clipboard?.writeText(d2.pin);
+                                        alert('Yeni PIN Kodu: ' + d2.pin + '\n(Panoya kopyalandı)');
+                                    }
+                                }
+                            } else {
+                                alert(data.message || 'PIN alınamadı.');
+                            }
+                        } catch (e) {
+                            alert('PIN sorgulanırken hata oluştu.');
+                        }
+                    });
+                });
+            });
+        </script>
+    @endif
 
     @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) || auth()->user()->can_manage_acl)
         <div class="card glass-card mt-30 mb-30" style="border-top: 4px solid var(--danger-color);">

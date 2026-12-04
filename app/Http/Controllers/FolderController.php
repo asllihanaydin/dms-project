@@ -13,15 +13,19 @@ class FolderController extends Controller
      */
     public function index()
     {
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
+
         // Klasörleri çekerken departments ilişkisini de alıyoruz (N+1 problemi olmasın diye)
-        $folders = Folder::visibleTo(Auth::user())
+        $folders = Folder::visibleTo($user)
             ->whereNull('parent_id')
             ->with('departments')
             ->orderBy('name')
             ->get();
         $departments = \App\Models\Department::orderBy('name')->get();
+        $frequentEmails = app(\App\Services\DocumentService::class)->getFrequentExternalEmails($user->id);
 
-        return view('folders.index', compact('folders', 'departments'));
+        return view('folders.index', compact('folders', 'departments', 'frequentEmails'));
     }
 
     /**
@@ -117,8 +121,130 @@ class FolderController extends Controller
         $departments = \App\Models\Department::orderBy('name')->get();
         $flatFolders = app(\App\Services\FolderService::class)->getFlatFolderList();
         $tags = \App\Models\Tag::orderBy('name')->get();
+        $frequentEmails = app(\App\Services\DocumentService::class)->getFrequentExternalEmails($user->id);
 
-        return view('folders.show', compact('folder', 'subfolders', 'documents', 'breadcrumbs', 'departments', 'flatFolders', 'tags'));
+        $canViewFolderExternalShares = $isAdmin
+            || $user->hasAnyRole(['Direktör', 'Müdür'])
+            || $user->can('update', $folder)
+            || $folder->externalShares()->where('created_by', $user->id)->exists();
+
+        $folderExternalShares = $canViewFolderExternalShares
+            ? $folder->externalShares()->with(['creator', 'revokedBy'])->latest()->get()
+            : collect();
+
+        return view('folders.show', compact(
+            'folder',
+            'subfolders',
+            'documents',
+            'breadcrumbs',
+            'departments',
+            'flatFolders',
+            'tags',
+            'frequentEmails',
+            'canViewFolderExternalShares',
+            'folderExternalShares'
+        ));
+    }
+
+    /**
+     * Klasörü (ve isteğe bağlı tüm alt klasör ağacını) dış paydaş(lar) ile güvenli link üzerinden paylaşır.
+     */
+    public function shareExternal(Request $request, Folder $folder)
+    {
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
+
+        // Kullanıcının bu klasörü görme yetkisi var mı?
+        $canAccess = Folder::visibleTo($user)->where('id', $folder->id)->exists();
+        if (!$canAccess) {
+            abort(403, 'Bu klasörü paylaşma yetkiniz bulunmuyor.');
+        }
+
+        $validated = $request->validate([
+            'external_emails' => ['required', 'array', 'min:1'],
+            'external_emails.*' => ['email'],
+            'include_subfolders' => ['nullable', 'boolean'],
+            'external_note' => ['nullable', 'string', 'max:1000'],
+            'external_expires_at' => ['nullable', 'date', 'after:today'],
+            'external_pin' => ['nullable', 'string', 'min:4', 'max:12'],
+            'external_max_views' => ['nullable', 'integer', 'min:1', 'max:1000'],
+        ], [
+            'external_emails.required' => __('Lütfen en az bir geçerli e-posta adresi girin.'),
+            'external_emails.*.email' => __('Girdiğiniz değerlerden biri geçerli bir e-posta adresi değil.'),
+            'external_expires_at.after' => __('Geçerlilik tarihi bugünden sonraki bir tarih olmalıdır.'),
+            'external_pin.min' => __('PIN kodu en az 4 karakter olmalıdır.'),
+            'external_pin.max' => __('PIN kodu en fazla 12 karakter olmalıdır.'),
+            'external_max_views.min' => __('Maksimum görüntüleme limiti en az 1 olmalıdır.'),
+        ]);
+
+        $includeSubfolders = $request->boolean('include_subfolders', true);
+        $parsedExpiry = !empty($validated['external_expires_at'])
+            ? \Illuminate\Support\Carbon::parse($validated['external_expires_at'])
+            : null;
+        $cleanPin = !empty($validated['external_pin']) ? trim((string) $validated['external_pin']) : null;
+        $hashedPin = $cleanPin !== null ? \Illuminate\Support\Facades\Hash::make($cleanPin) : null;
+        $encryptedPin = $cleanPin !== null ? \Illuminate\Support\Facades\Crypt::encryptString($cleanPin) : null;
+        $maxViews = !empty($validated['external_max_views']) ? (int) $validated['external_max_views'] : null;
+        $note = $validated['external_note'] ?? null;
+
+        foreach ($validated['external_emails'] as $email) {
+            $token = \Illuminate\Support\Str::random(64);
+
+            $share = \App\Models\DocumentExternalShare::create([
+                'document_id' => null,
+                'folder_id' => $folder->id,
+                'include_subfolders' => $includeSubfolders,
+                'email' => $email,
+                'token' => $token,
+                'personal_note' => $note,
+                'access_pin' => $hashedPin,
+                'access_pin_encrypted' => $encryptedPin,
+                'max_views' => $maxViews,
+                'expires_at' => $parsedExpiry,
+                'created_by' => $user->id,
+            ]);
+
+            \App\Models\AuditLog::create([
+                'user_id' => $user->id,
+                'event' => 'folder_external_shared',
+                'auditable_type' => Folder::class,
+                'auditable_id' => $folder->id,
+                'new_values' => [
+                    'share_id' => $share->id,
+                    'email' => $email,
+                    'include_subfolders' => $includeSubfolders,
+                    'has_pin' => $cleanPin !== null,
+                    'max_views' => $maxViews,
+                    'expires_at' => $parsedExpiry?->toDateTimeString(),
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            \Illuminate\Support\Facades\Notification::route('mail', $email)
+                ->notify(new \App\Notifications\ExternalFolderSharedNotification(
+                    $folder,
+                    $token,
+                    $note,
+                    $cleanPin !== null,
+                    $includeSubfolders
+                ));
+        }
+
+        $scopeLabel = $includeSubfolders ? __('tüm alt klasörleri ve belgeleriyle birlikte') : __('içindeki belgelerle birlikte');
+        $successMsg = "<strong>{$folder->name}</strong> klasörü ({$scopeLabel}) dış paydaş(lar) ile başarıyla paylaşıldı.";
+
+        if ($cleanPin !== null) {
+            return back()
+                ->with('success', $successMsg)
+                ->with('shared_pin_notice', [
+                    'pin' => $cleanPin,
+                    'emails' => implode(', ', $validated['external_emails']),
+                    'doc_title' => $folder->name . ' (Klasör)',
+                ]);
+        }
+
+        return back()->with('success', $successMsg);
     }
 
     /**

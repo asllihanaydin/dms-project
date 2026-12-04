@@ -141,6 +141,13 @@
                     class="form-control" style="width: 100%; height: 38px; padding: 6px 12px 6px 34px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.86rem;">
             </div>
 
+            <select name="type" onchange="this.form.submit()" class="form-control"
+                style="height: 38px; padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.85rem;">
+                <option value="all" {{ ($shareType ?? 'all') === 'all' ? 'selected' : '' }}>{{ __('Tür: Tümü') }}</option>
+                <option value="document" {{ ($shareType ?? 'all') === 'document' ? 'selected' : '' }}>{{ __('Belge Paylaşımları') }}</option>
+                <option value="folder" {{ ($shareType ?? 'all') === 'folder' ? 'selected' : '' }}>{{ __('Klasör Paylaşımları') }}</option>
+            </select>
+
             <select name="status" onchange="this.form.submit()" class="form-control"
                 style="height: 38px; padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.85rem;">
                 <option value="all" {{ $status === 'all' ? 'selected' : '' }}>{{ __('Tüm Durumlar') }}</option>
@@ -161,7 +168,7 @@
                 {{ __('Filtrele') }}
             </button>
 
-            @if ($keyword !== '' || $status !== 'all' || $pinFilter !== 'all')
+            @if ($keyword !== '' || $status !== 'all' || $pinFilter !== 'all' || ($shareType ?? 'all') !== 'all')
                 <a href="{{ route('external-shares.index') }}" class="btn btn-outline-secondary" style="height: 38px; display: inline-flex; align-items: center;">
                     {{ __('Temizle') }}
                 </a>
@@ -175,7 +182,7 @@
             <table class="table modern-table" style="margin: 0; width: 100%; border-collapse: collapse; text-align: left;">
                 <thead style="background: #f8fafc; color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; border-bottom: 2px solid var(--border-color);">
                     <tr>
-                        <th style="padding: 14px 16px;">{{ __('Belge') }}</th>
+                        <th style="padding: 14px 16px;">{{ __('Belge / Klasör') }}</th>
                         <th style="padding: 14px 16px;">{{ __('Alıcı & Paylaşan') }}</th>
                         <th style="padding: 14px 16px;">{{ __('Güvenlik & Geçerlilik') }}</th>
                         <th style="padding: 14px 16px;">{{ __('İzlenebilirlik') }}</th>
@@ -186,13 +193,30 @@
                 <tbody>
                     @forelse ($shares as $share)
                         @php
-                            $shareUrl = route('shared.document.show', $share->token);
+                            $shareUrl = $share->share_url;
                             $statusKey = $share->status_key;
                         @endphp
                         <tr style="border-bottom: 1px solid var(--border-color);">
-                            {{-- 1. Belge --}}
+                            {{-- 1. Belge / Klasör --}}
                             <td style="padding: 14px 16px; vertical-align: top;">
-                                @if ($share->document)
+                                @if ($share->isFolderShare())
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; padding: 1px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: 800; margin-bottom: 4px;">
+                                        📁 {{ __('KLASÖR') }}
+                                    </span>
+                                    @if ($share->folder)
+                                        <div>
+                                            <a href="{{ route('folders.show', $share->folder_id) }}"
+                                                style="font-weight: 700; color: #0f172a; text-decoration: none; font-size: 0.92rem;">
+                                                {{ $share->folder->name }}
+                                            </a>
+                                        </div>
+                                        <div style="font-size: 0.74rem; color: #64748b; margin-top: 2px;">
+                                            {{ $share->include_subfolders ? __('Tüm alt klasör ağacı dahil') : __('Yalnızca bu klasör') }}
+                                        </div>
+                                    @else
+                                        <div style="color: #94a3b8; font-style: italic;">{{ __('Silinmiş Klasör') }}</div>
+                                    @endif
+                                @elseif ($share->document)
                                     <div style="font-size: 0.76rem; font-weight: 700; color: var(--primary-color);">
                                         {{ $share->document->document_number }}
                                     </div>
@@ -303,7 +327,7 @@
                                             data-reveal-url="{{ route('external-shares.reveal-pin', $share->id) }}"
                                             data-regen-url="{{ route('external-shares.regenerate-pin', $share->id) }}"
                                             data-email="{{ $share->email }}"
-                                            data-doc-title="{{ $share->document?->title ?? 'Doküman' }}"
+                                            data-doc-title="{{ $share->target_title }}"
                                             title="{{ __('PIN Kodunu Göster / Yenile') }}" style="padding: 5px 9px; display: inline-flex; align-items: center; gap: 4px;">
                                             <i data-lucide="key-round" style="width: 14px;"></i> {{ __('PIN') }}
                                         </button>

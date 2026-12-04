@@ -11,6 +11,7 @@
                 analyzeUrl: '/documents/batch/analyze',
                 searchTargetsUrl: '/documents/batch/search-targets',
                 uploadItemUrl: '/documents/batch/upload-item',
+                documentsIndexUrl: '/documents',
                 docTypeFieldsBaseUrl: '/api/document-types',
                 csrfToken: document.querySelector('meta[name="csrf-token"]')?.content || '',
                 maxSingleFileSizeMB: 20,
@@ -44,9 +45,49 @@
             }
 
             this.cacheDom();
+            this.preloadDocTypeCustomFields();
             this.initTomSelects();
             this.bindEvents();
             this.updateStatsAndToolbar();
+        }
+
+        preloadDocTypeCustomFields() {
+            (this.config.docTypes || []).forEach(dt => {
+                if (!dt || !dt.id) return;
+                let fields = dt.custom_fields;
+                if (typeof fields === 'string' && fields.trim() !== '') {
+                    try {
+                        fields = JSON.parse(fields);
+                    } catch (e) {
+                        fields = [];
+                    }
+                }
+                this.customFieldsCache[String(dt.id)] = Array.isArray(fields) ? fields : [];
+            });
+        }
+
+        getCustomFieldsForDocType(docTypeId) {
+            if (!docTypeId) return [];
+            const key = String(docTypeId);
+            if (Array.isArray(this.customFieldsCache[key])) {
+                return this.customFieldsCache[key];
+            }
+            const dt = (this.config.docTypes || []).find(d => String(d.id) === key);
+            if (!dt || !dt.custom_fields) return [];
+            if (Array.isArray(dt.custom_fields)) {
+                this.customFieldsCache[key] = dt.custom_fields;
+                return dt.custom_fields;
+            }
+            if (typeof dt.custom_fields === 'string') {
+                try {
+                    const parsed = JSON.parse(dt.custom_fields);
+                    this.customFieldsCache[key] = Array.isArray(parsed) ? parsed : [];
+                    return this.customFieldsCache[key];
+                } catch (e) {
+                    return [];
+                }
+            }
+            return [];
         }
 
         cacheDom() {
@@ -300,10 +341,11 @@
                 this.btnStartUpload.addEventListener('click', () => this.startBatchUpload());
             }
 
-            // Kart İçi Event Delegation (Sil, Sırala, Mod Değiştir, Özelleştir, Tekrar Dene)
+            // Kart İçi Event Delegation (Sil, Sırala, Mod Değiştir, Özelleştir, Tekrar Dene, Belge Türü Seçimi)
             if (this.cardsContainer) {
                 this.cardsContainer.addEventListener('click', e => this.onCardContainerClick(e));
                 this.cardsContainer.addEventListener('input', e => this.onCardContainerInput(e));
+                this.cardsContainer.addEventListener('change', e => this.onCardContainerChange(e));
             }
 
             // Drawer Kontrolleri
@@ -427,6 +469,10 @@
                     validationError = 'Dosya boş (0 Byte) olduğu için yüklenemez.';
                 }
 
+                const singleDocTypeId = (this.config.docTypes && this.config.docTypes.length === 1)
+                    ? String(this.config.docTypes[0].id)
+                    : '';
+
                 const item = {
                     clientId,
                     file,
@@ -436,9 +482,13 @@
                     mode: 'new',
                     targetDocument: null,
                     folderId: defaults.folderId,
-                    documentTypeId: defaults.documentTypeId,
+                    documentTypeId: defaults.documentTypeId || singleDocTypeId,
                     departmentId: defaults.departmentId,
                     privacyLevel: defaults.privacyLevel,
+                    customizedFolder: false,
+                    customizedDocumentType: false,
+                    customizedDepartment: false,
+                    customizedPrivacy: false,
                     revisionType: 'minor',
                     customizedRevisionType: false,
                     revisionReason: '',
@@ -617,6 +667,86 @@
                 ? `<img src="${item.thumbDataUrl}" class="pdf-thumb-img" alt="Önizleme">`
                 : this.getFileIconHtml(item.ext);
 
+            // Dosyaya Özel Belge Türü Seçici ve Dinamik Özel Form Alanları HTML
+            const buildDocTypeSelectHtml = (it) => {
+                const isDisabled = it.status === 'completed' || it.status === 'uploading' || it.status === 'processing';
+                let opts = '<option value="">-- Belge Türü Seçin --</option>';
+                (this.config.docTypes || []).forEach(dt => {
+                    const selected = String(dt.id) === String(it.documentTypeId) ? 'selected' : '';
+                    opts += `<option value="${this.escapeHtml(dt.id)}" ${selected}>${this.escapeHtml(dt.name)}</option>`;
+                });
+                const borderColor = it.documentTypeId ? '#93c5fd' : '#fca5a5';
+
+                let customFieldsHtml = '';
+                const fields = this.getCustomFieldsForDocType(it.documentTypeId);
+                if (fields.length > 0) {
+                    const meta = it.metadata || {};
+                    let inputsHtml = '';
+                    fields.forEach(f => {
+                        if (!f || !f.name) return;
+                        const fieldVal = meta[f.name] ?? '';
+                        const isReq = Boolean(f.required);
+                        const labelSuffix = isReq
+                            ? ' <span style="color:#dc2626;">*</span>'
+                            : ' <span style="color:#64748b; font-weight:500;">(Opsiyonel)</span>';
+                        const fieldBorder = (isReq && String(fieldVal).trim() === '') ? '#fca5a5' : '#cbd5e1';
+                        const fieldType = (f.type || 'text').toLowerCase();
+
+                        let controlHtml = '';
+                        if (fieldType === 'textarea') {
+                            controlHtml = `<textarea class="dms-card-custom-field-input"
+                                data-id="${it.clientId}"
+                                data-meta-name="${this.escapeHtml(f.name)}"
+                                data-required="${isReq ? '1' : '0'}"
+                                rows="2"
+                                placeholder="${this.escapeHtml(f.placeholder || '')}"
+                                ${isDisabled ? 'disabled' : ''}
+                                style="width:100%; padding:5px 7px; font-size:0.76rem; color:#0f172a; background:#fff; border:1px solid ${fieldBorder}; border-radius:5px; font-family:inherit; resize:vertical;">${this.escapeHtml(String(fieldVal))}</textarea>`;
+                        } else {
+                            const inputType = ['number', 'date', 'email', 'tel'].includes(fieldType)
+                                ? fieldType
+                                : (fieldType === 'integer' ? 'number' : 'text');
+                            controlHtml = `<input type="${inputType}" class="dms-card-custom-field-input"
+                                data-id="${it.clientId}"
+                                data-meta-name="${this.escapeHtml(f.name)}"
+                                data-required="${isReq ? '1' : '0'}"
+                                value="${this.escapeHtml(String(fieldVal))}"
+                                placeholder="${this.escapeHtml(f.placeholder || '')}"
+                                ${isDisabled ? 'disabled' : ''}
+                                style="width:100%; padding:5px 7px; font-size:0.76rem; color:#0f172a; background:#fff; border:1px solid ${fieldBorder}; border-radius:5px; outline:none;">`;
+                        }
+
+                        inputsHtml += `<div style="margin-top:5px;">
+                            <label style="display:block; font-size:0.69rem; font-weight:700; color:#334155; margin-bottom:2px;">
+                                ${this.escapeHtml(f.label || f.name)}${labelSuffix}
+                            </label>
+                            ${controlHtml}
+                        </div>`;
+                    });
+
+                    if (inputsHtml) {
+                        customFieldsHtml = `<div class="dms-card-custom-fields"
+                            style="margin-top:7px; padding:7px 8px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px;">
+                            <div style="font-size:0.68rem; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:0.3px;">
+                                Belge Türüne Özel Alanlar
+                            </div>
+                            ${inputsHtml}
+                        </div>`;
+                    }
+                }
+
+                return `<div style="margin-top:6px;">
+                    <label style="display:block; font-size:0.72rem; font-weight:700; color:#334155; margin-bottom:3px;">
+                        Belge Türü <span style="color:#dc2626;">*</span>
+                    </label>
+                    <select class="dms-card-doctype-select" data-id="${it.clientId}" ${isDisabled ? 'disabled' : ''}
+                        style="width:100%; padding:6px 8px; font-size:0.79rem; font-weight:600; color:#0f172a; background:#fff; border:1px solid ${borderColor}; border-radius:6px; outline:none;">
+                        ${opts}
+                    </select>
+                    ${customFieldsHtml}
+                </div>`;
+            };
+
             // Mod Banner İçeriği
             let modeBannerHtml = '';
             if (item.status === 'analyzing') {
@@ -634,7 +764,8 @@
                     <div style="font-size:0.75rem; color:#047857; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="[${this.escapeHtml(td.document_number)}] ${this.escapeHtml(td.title)}">
                         <strong>[${this.escapeHtml(td.document_number)}]</strong> ${this.escapeHtml(td.title)}
                     </div>
-                    <div style="display:flex; gap:6px; margin-top:3px;">
+                    ${buildDocTypeSelectHtml(item)}
+                    <div style="display:flex; gap:6px; margin-top:5px;">
                         <button type="button" class="btn-card-action" data-action="customize" data-id="${item.clientId}" style="font-size:0.72rem; background:#fff; border:1px solid #6ee7b7; color:#065f46; border-radius:5px; padding:2px 7px; cursor:pointer; font-weight:600;">
                             Değiştir / Özelleştir
                         </button>
@@ -661,14 +792,13 @@
                 const folderLabel = this.config.flatFolders[item.folderId]
                     ? this.config.flatFolders[item.folderId].split(' > ').pop()
                     : 'Klasör Seçilmedi';
-                const docTypeObj = this.config.docTypes.find(d => String(d.id) === String(item.documentTypeId));
-                const typeLabel = docTypeObj ? docTypeObj.name : 'Tip Seçilmedi';
 
                 modeBannerHtml = `<div class="dms-mode-banner banner-new">
                     <div style="font-size:0.74rem; color:#1e40af; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                        📁 ${this.escapeHtml(folderLabel)} &bull; 📄 ${this.escapeHtml(typeLabel)}
+                        📁 ${this.escapeHtml(folderLabel)}
                     </div>
-                    <div style="display:flex; gap:6px; margin-top:4px;">
+                    ${buildDocTypeSelectHtml(item)}
+                    <div style="display:flex; gap:6px; margin-top:6px;">
                         <button type="button" class="btn-card-action" data-action="customize" data-id="${item.clientId}" style="font-size:0.72rem; background:#fff; border:1px solid #93c5fd; color:#1e40af; border-radius:5px; padding:2px 8px; cursor:pointer; font-weight:600;">
                             Detay / Özel Ayar
                         </button>
@@ -687,7 +817,8 @@
                 statusLineHtml = `<span style="color:#0284c7;">Sunucuda İşleniyor...</span><span>%100</span>`;
             } else if (item.status === 'completed' && item.resultData) {
                 barClass = 'bar-success';
-                statusLineHtml = `<span style="color:#15803d;">✅ Tamamlandı (${this.escapeHtml(item.resultData.document_number)} v${this.escapeHtml(item.resultData.version_number)})</span>
+                const savedTypeSuffix = item.resultData.document_type_name ? ` · ${this.escapeHtml(item.resultData.document_type_name)}` : '';
+                statusLineHtml = `<span style="color:#15803d;">✅ Tamamlandı (${this.escapeHtml(item.resultData.document_number)} v${this.escapeHtml(item.resultData.version_number)}${savedTypeSuffix})</span>
                     <a href="${item.resultData.url}" target="_blank" style="color:#15803d; text-decoration:underline;">Görüntüle ↗</a>`;
             } else if (item.status === 'error') {
                 barClass = 'bar-error';
@@ -772,6 +903,70 @@
                 if (item) {
                     item.title = e.target.value;
                 }
+                return;
+            }
+
+            if (e.target.classList.contains('dms-card-custom-field-input')) {
+                const clientId = e.target.getAttribute('data-id');
+                const metaName = e.target.getAttribute('data-meta-name');
+                const isReq = e.target.getAttribute('data-required') === '1';
+                const item = this.getItemById(clientId);
+                if (item && metaName) {
+                    if (!item.metadata || typeof item.metadata !== 'object') {
+                        item.metadata = {};
+                    }
+                    item.metadata[metaName] = e.target.value;
+                    if (isReq) {
+                        e.target.style.borderColor = e.target.value.trim() === '' ? '#fca5a5' : '#cbd5e1';
+                    }
+                }
+            }
+        }
+
+        onCardContainerChange(e) {
+            if (e.target.classList.contains('dms-card-doctype-select')) {
+                const clientId = e.target.getAttribute('data-id');
+                const item = this.getItemById(clientId);
+                if (!item) return;
+                item.documentTypeId = e.target.value;
+                item.customizedDocumentType = Boolean(e.target.value);
+                if (item.status === 'error' && !item.invalidClientSide) {
+                    item.status = 'pending';
+                    item.errorMessage = null;
+                    item.progress = 0;
+                }
+                this.renderCardElement(item);
+                this.updateStatsAndToolbar();
+
+                // Eğer özel alanlar önbellekte yoksa API'den tamamla ve kartı güncelle
+                if (item.documentTypeId && !Array.isArray(this.customFieldsCache[String(item.documentTypeId)])) {
+                    fetch(`${this.config.docTypeFieldsBaseUrl}/${item.documentTypeId}/fields`, {
+                        headers: { 'Accept': 'application/json' }
+                    })
+                        .then(r => r.json())
+                        .then(fields => {
+                            this.customFieldsCache[String(item.documentTypeId)] = Array.isArray(fields) ? fields : [];
+                            this.renderCardElement(item);
+                        })
+                        .catch(() => {});
+                }
+                return;
+            }
+
+            if (e.target.classList.contains('dms-card-custom-field-input')) {
+                const clientId = e.target.getAttribute('data-id');
+                const metaName = e.target.getAttribute('data-meta-name');
+                const isReq = e.target.getAttribute('data-required') === '1';
+                const item = this.getItemById(clientId);
+                if (item && metaName) {
+                    if (!item.metadata || typeof item.metadata !== 'object') {
+                        item.metadata = {};
+                    }
+                    item.metadata[metaName] = e.target.value;
+                    if (isReq) {
+                        e.target.style.borderColor = e.target.value.trim() === '' ? '#fca5a5' : '#cbd5e1';
+                    }
+                }
             }
         }
 
@@ -844,17 +1039,30 @@
                 if (scope === 'new_only' && item.mode !== 'new') return;
                 if (scope === 'revision_only' && item.mode !== 'revision') return;
 
-                if (defaults.folderId) item.folderId = defaults.folderId;
-                if (defaults.documentTypeId) item.documentTypeId = defaults.documentTypeId;
-                if (defaults.departmentId !== '') item.departmentId = defaults.departmentId;
-                if (defaults.privacyLevel) item.privacyLevel = defaults.privacyLevel;
-                item.revisionType = defaults.revisionType;
-                if (defaults.revisionReason !== '') item.revisionReason = defaults.revisionReason;
+                // Dosyaya özel özelleştirilmiş alanları sağ paneldeki genel değişikliklerle EZME
+                if (defaults.folderId && !item.customizedFolder) {
+                    item.folderId = defaults.folderId;
+                }
+                if (defaults.documentTypeId && !item.customizedDocumentType) {
+                    item.documentTypeId = defaults.documentTypeId;
+                }
+                if (defaults.departmentId !== '' && !item.customizedDepartment) {
+                    item.departmentId = defaults.departmentId;
+                }
+                if (defaults.privacyLevel && !item.customizedPrivacy) {
+                    item.privacyLevel = defaults.privacyLevel;
+                }
+                if (!item.customizedRevisionType) {
+                    item.revisionType = defaults.revisionType;
+                }
+                if (defaults.revisionReason !== '' && !item.revisionReason) {
+                    item.revisionReason = defaults.revisionReason;
+                }
                 item.isIndefinite = defaults.isIndefinite;
                 item.expireAt = defaults.expireAt;
                 if (defaults.reviewAt) item.reviewAt = defaults.reviewAt;
                 if (defaults.metadata && Object.keys(defaults.metadata).length > 0) {
-                    item.metadata = Object.assign({}, item.metadata || {}, defaults.metadata);
+                    item.metadata = Object.assign({}, defaults.metadata, item.metadata || {});
                 }
 
                 this.renderCardElement(item);
@@ -951,38 +1159,41 @@
         setDrawerMode(mode) {
             this.currentDrawerMode = mode;
             if (mode === 'revision') {
-                this.drawerModeBtnRev.className = 'btn btn-sm btn-primary';
-                this.drawerModeBtnNew.className = 'btn btn-sm btn-outline-secondary';
-                this.drawerRevisionSection.style.display = 'flex';
-                this.drawerNewDocFields.style.display = 'none';
+                if (this.drawerModeBtnRev) this.drawerModeBtnRev.className = 'btn btn-sm btn-primary';
+                if (this.drawerModeBtnNew) this.drawerModeBtnNew.className = 'btn btn-sm btn-outline-secondary';
+                if (this.drawerRevisionSection) this.drawerRevisionSection.style.display = 'flex';
+                if (this.drawerNewDocFields) this.drawerNewDocFields.style.display = 'none';
             } else {
-                this.drawerModeBtnNew.className = 'btn btn-sm btn-primary';
-                this.drawerModeBtnRev.className = 'btn btn-sm btn-outline-secondary';
-                this.drawerRevisionSection.style.display = 'none';
-                this.drawerNewDocFields.style.display = 'flex';
+                if (this.drawerModeBtnNew) this.drawerModeBtnNew.className = 'btn btn-sm btn-primary';
+                if (this.drawerModeBtnRev) this.drawerModeBtnRev.className = 'btn btn-sm btn-outline-secondary';
+                if (this.drawerRevisionSection) this.drawerRevisionSection.style.display = 'none';
+                if (this.drawerNewDocFields) this.drawerNewDocFields.style.display = 'flex';
             }
         }
 
         onDrawerTargetChanged(val) {
             if (!this.drawerTomSelect || !val) {
-                this.drawerConflictWarning.style.display = 'none';
+                if (this.drawerConflictWarning) this.drawerConflictWarning.style.display = 'none';
                 return;
             }
             const opt = this.drawerTomSelect.options[val];
             if (!opt) return;
 
-            this.drawerTitleInput.value = opt.title;
+            if (this.drawerTitleInput) this.drawerTitleInput.value = opt.title;
             this.updateDrawerVersionLabels(opt);
 
-            if (opt.has_conflict) {
-                this.drawerConflictWarning.style.display = 'block';
-                this.drawerConflictWarning.textContent = opt.conflict_message;
-            } else {
-                this.drawerConflictWarning.style.display = 'none';
+            if (this.drawerConflictWarning) {
+                if (opt.has_conflict) {
+                    this.drawerConflictWarning.style.display = 'block';
+                    this.drawerConflictWarning.textContent = opt.conflict_message;
+                } else {
+                    this.drawerConflictWarning.style.display = 'none';
+                }
             }
         }
 
         updateDrawerVersionLabels(targetDoc) {
+            if (!this.drawerMinorLabel || !this.drawerMajorLabel) return;
             if (targetDoc) {
                 this.drawerMinorLabel.textContent = `Minor (v${targetDoc.current_version} → v${targetDoc.next_minor_version})`;
                 this.drawerMajorLabel.textContent = `Major (v${targetDoc.current_version} → v${targetDoc.next_major_version})`;
@@ -1017,20 +1228,38 @@
                 return;
             }
 
-            let html = '<div style="font-size:0.78rem; font-weight:700; color:#475569; margin-bottom:8px;">Doküman Tipine Özel Form Alanları</div>';
+            let html = '<div style="font-size:0.78rem; font-weight:700; color:#475569; margin-bottom:8px;">Belge Türüne Özel Form Alanları</div>';
             html += '<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">';
             fields.forEach(f => {
                 const val = existingMetadata[f.name] ?? '';
-                html += `<div>
-                    <label style="font-size:0.76rem; font-weight:600; display:block; margin-bottom:3px;">
-                        ${this.escapeHtml(f.label)} ${f.required ? '<span class="text-danger">*</span>' : ''}
-                    </label>
-                    <input type="${this.escapeHtml(f.type || 'text')}"
+                const isReq = Boolean(f.required);
+                const labelSuffix = isReq
+                    ? '<span class="text-danger">*</span>'
+                    : '<span style="color:#64748b; font-weight:500;">(Opsiyonel)</span>';
+                const fieldType = (f.type || 'text').toLowerCase();
+                let controlHtml = '';
+                if (fieldType === 'textarea') {
+                    controlHtml = `<textarea class="form-control drawer-custom-meta-input"
+                        data-meta-name="${this.escapeHtml(f.name)}"
+                        rows="2"
+                        placeholder="${this.escapeHtml(f.placeholder || '')}"
+                        style="width:100%; padding:7px 9px; font-size:0.82rem; border:1px solid #cbd5e1; border-radius:6px; font-family:inherit;">${this.escapeHtml(String(val))}</textarea>`;
+                } else {
+                    const inputType = ['number', 'date', 'email', 'tel'].includes(fieldType)
+                        ? fieldType
+                        : (fieldType === 'integer' ? 'number' : 'text');
+                    controlHtml = `<input type="${inputType}"
                         class="form-control drawer-custom-meta-input"
                         data-meta-name="${this.escapeHtml(f.name)}"
                         value="${this.escapeHtml(String(val))}"
                         placeholder="${this.escapeHtml(f.placeholder || '')}"
-                        style="width:100%; padding:7px 9px; font-size:0.82rem; border:1px solid #cbd5e1; border-radius:6px;">
+                        style="width:100%; padding:7px 9px; font-size:0.82rem; border:1px solid #cbd5e1; border-radius:6px;">`;
+                }
+                html += `<div>
+                    <label style="font-size:0.76rem; font-weight:600; display:block; margin-bottom:3px;">
+                        ${this.escapeHtml(f.label)} ${labelSuffix}
+                    </label>
+                    ${controlHtml}
                 </div>`;
             });
             html += '</div>';
@@ -1063,6 +1292,18 @@
                 item.mode = targetObj.has_conflict ? 'conflict' : 'revision';
             } else {
                 item.mode = 'new';
+                if (this.drawerFolderId.value !== (this.bulkFolderId?.value || '')) {
+                    item.customizedFolder = true;
+                }
+                if (this.drawerDocumentTypeId.value) {
+                    item.customizedDocumentType = true;
+                }
+                if (this.drawerDepartmentId.value !== (this.bulkDepartmentId?.value || '')) {
+                    item.customizedDepartment = true;
+                }
+                if (this.drawerPrivacyLevel.value !== (this.bulkPrivacyLevel?.value || 'confidential')) {
+                    item.customizedPrivacy = true;
+                }
                 item.folderId = this.drawerFolderId.value;
                 item.documentTypeId = this.drawerDocumentTypeId.value;
                 item.departmentId = this.drawerDepartmentId.value;
@@ -1180,11 +1421,47 @@
             }
 
             // 2. Yeni belgeler için zorunlu Klasör ve Doküman Tipi kontrolü
-            const missingNewMeta = queueItems.filter(i => i.mode === 'new' && (!i.folderId || !i.documentTypeId || !i.privacyLevel));
-            if (missingNewMeta.length > 0) {
-                alert('Yeni oluşturulacak belgeler için sağ panelden "Hedef Klasör" ve "Doküman Tipi" seçmelisiniz.');
+            const missingFolder = queueItems.filter(i => i.mode === 'new' && !i.folderId);
+            if (missingFolder.length > 0) {
+                alert('Yeni oluşturulacak belgeler için sağ panelden (veya kart detayından) "Hedef Klasör" seçmelisiniz.');
                 this.bulkFolderId?.focus();
                 return false;
+            }
+
+            const missingDocType = queueItems.filter(i => i.mode === 'new' && !i.documentTypeId);
+            if (missingDocType.length > 0) {
+                const names = missingDocType.slice(0, 3).map(i => `"${i.title}"`).join(', ');
+                alert(`Aşağıdaki belge(ler) için kart üzerindeki "Belge Türü" alanını seçmelisiniz: ${names}`);
+                const firstMissingSelect = document.querySelector(`.dms-card-doctype-select[data-id="${missingDocType[0].clientId}"]`);
+                firstMissingSelect?.focus();
+                return false;
+            }
+
+            const missingPrivacy = queueItems.filter(i => i.mode === 'new' && !i.privacyLevel);
+            if (missingPrivacy.length > 0) {
+                alert('Yeni oluşturulacak belgeler için "Gizlilik Seviyesi" seçmelisiniz.');
+                this.bulkPrivacyLevel?.focus();
+                return false;
+            }
+
+            // 2.5 Seçilen Belge Türünün zorunlu dinamik özel alanlarını (custom_fields) kart bazında doğrula
+            for (const item of queueItems) {
+                if (item.mode !== 'new' || !item.documentTypeId) continue;
+                const fields = this.getCustomFieldsForDocType(item.documentTypeId);
+                for (const f of fields) {
+                    if (!f || !f.name || !f.required) continue;
+                    const val = String(item.metadata?.[f.name] ?? '').trim();
+                    if (val === '') {
+                        alert(`"${item.title}" belgesi için zorunlu "${f.label || f.name}" alanını doldurmalısınız.`);
+                        const targetInput = document.querySelector(`.dms-card-custom-field-input[data-id="${item.clientId}"][data-meta-name="${f.name}"]`);
+                        if (targetInput) {
+                            targetInput.style.borderColor = '#dc2626';
+                            targetInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            targetInput.focus();
+                        }
+                        return false;
+                    }
+                }
             }
 
             // 3. Revizyon kartları için zorunlu Revizyon Açıklaması (ISO 9001 - min 5 karakter) kontrolü
@@ -1291,6 +1568,9 @@
 
             if (item.mode === 'revision' && item.targetDocument) {
                 formData.append('target_document_id', item.targetDocument.id);
+                if (item.documentTypeId) {
+                    formData.append('document_type_id', item.documentTypeId);
+                }
             } else {
                 formData.append('folder_id', item.folderId);
                 formData.append('document_type_id', item.documentTypeId);
@@ -1421,6 +1701,18 @@
                 setTimeout(() => {
                     window.location.href = completedItems[0].resultData.url;
                 }, 450);
+                return;
+            }
+
+            // Eğer birden fazla belge hatasız yüklendiyse kullanıcıyı doğrudan Tüm Belgeler (/documents) listesine yönlendir
+            if (errorCount === 0 && completedCount > 1) {
+                if (this.masterProgressText) {
+                    this.masterProgressBar?.classList.add('bar-success');
+                    this.masterProgressText.innerHTML = `🎉 <strong>Tüm belgeler (${completedCount} adet) başarıyla yüklendi! Belge listesine yönlendiriliyorsunuz...</strong>`;
+                }
+                setTimeout(() => {
+                    window.location.href = this.config.documentsIndexUrl || '/documents';
+                }, 600);
                 return;
             }
 

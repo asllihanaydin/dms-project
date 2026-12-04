@@ -12,7 +12,7 @@
     <div class="dms-sidebar-body">
         <input type="hidden" id="bulkApplyScope" value="all">
 
-        {{-- 1. HEDEF KLASÖR --}}
+        {{-- 1. HEDEF KLASÖR (Zorunlu) --}}
         <div>
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
                 {{ __('Hedef Klasör') }} <span class="text-danger">*</span>
@@ -33,41 +33,7 @@
             </select>
         </div>
 
-        {{-- 2. DOKÜMAN TİPİ VE İLGİLİ DEPARTMAN --}}
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-            <div>
-                <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                    {{ __('Doküman Tipi') }} <span class="text-danger">*</span>
-                </label>
-                <select id="bulkDocumentTypeId" class="form-control" style="width: 100%; padding: 9px 8px; font-size: 0.84rem; border: 1px solid #cbd5e1; border-radius: 7px;">
-                    <option value="">{{ __('-- Tip Seçin --') }}</option>
-                    @foreach ($documentTypes as $dt)
-                        @if (!$dt->is_form_based)
-                            <option value="{{ $dt->id }}" data-req-exp="{{ $dt->requires_expiration_date ? '1' : '0' }}">
-                                {{ $dt->name }}
-                            </option>
-                        @endif
-                    @endforeach
-                </select>
-            </div>
-
-            <div>
-                <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                    {{ __('İlgili Departman') }}
-                </label>
-                <select id="bulkDepartmentId" class="form-control" style="width: 100%; padding: 9px 8px; font-size: 0.84rem; border: 1px solid #cbd5e1; border-radius: 7px;">
-                    <option value="">{{ __('-- Klasörden Miras --') }}</option>
-                    @foreach ($departments as $dept)
-                        <option value="{{ $dept->id }}">{{ $dept->name }}</option>
-                    @endforeach
-                </select>
-            </div>
-        </div>
-
-        {{-- DOKÜMAN TİPİNE ÖZEL DİNAMİK ALANLAR --}}
-        <div id="bulkCustomFieldsBox" style="display: none; padding: 10px 12px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px;"></div>
-
-        {{-- 3. GİZLİLİK SEVİYESİ --}}
+        {{-- 2. GİZLİLİK SEVİYESİ (Zorunlu) --}}
         <div>
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
                 {{ __('Gizlilik Seviyesi') }} <span class="text-danger">*</span>
@@ -79,10 +45,10 @@
             </select>
         </div>
 
-        {{-- 4. GEÇERLİLİK BİTİŞ TARİHİ, GÖZDEN GEÇİRME TARİHİ & ETİKETLER --}}
+        {{-- 3. GEÇERLİLİK BİTİŞ TARİHİ & GÖZDEN GEÇİRME TARİHİ (Opsiyonel) --}}
         <div style="border-top: 1px dashed #cbd5e1; padding-top: 12px;">
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                {{ __('Geçerlilik Bitiş Tarihi') }}
+                {{ __('Geçerlilik Bitiş Tarihi (Opsiyonel)') }}
             </label>
             <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
                 <input type="date" id="bulkExpireAt" class="form-control" disabled
@@ -99,6 +65,7 @@
                 style="width: 100%; padding: 8px 10px; font-size: 0.84rem; border: 1px solid #cbd5e1; border-radius: 7px;">
         </div>
 
+        {{-- 4. ETİKETLER (Opsiyonel) --}}
         <div>
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
                 {{ __('Etiketler (Opsiyonel)') }}
@@ -110,7 +77,7 @@
             </select>
         </div>
 
-        {{-- 5. ONAY AKIŞI (OPSİYONEL) --}}
+        {{-- 5. ONAY AKIŞI (Opsiyonel) --}}
         <div style="border-top: 1px dashed #cbd5e1; padding-top: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: flex; align-items: center; gap: 5px; margin: 0;">

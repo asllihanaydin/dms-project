@@ -11,6 +11,8 @@ class DocumentExternalShare extends Model
 {
     protected $fillable = [
         'document_id',
+        'folder_id',
+        'include_subfolders',
         'email',
         'token',
         'personal_note',
@@ -34,6 +36,7 @@ class DocumentExternalShare extends Model
     ];
 
     protected $casts = [
+        'include_subfolders' => 'boolean',
         'expires_at' => 'datetime',
         'revoked_at' => 'datetime',
         'last_accessed_at' => 'datetime',
@@ -48,6 +51,34 @@ class DocumentExternalShare extends Model
     public function document(): BelongsTo
     {
         return $this->belongsTo(Document::class);
+    }
+
+    /**
+     * Paylaşılan klasör ilişkisi (Klasör paylaşımı ise)
+     */
+    public function folder(): BelongsTo
+    {
+        return $this->belongsTo(Folder::class);
+    }
+
+    public function isFolderShare(): bool
+    {
+        return !is_null($this->folder_id) && is_null($this->document_id);
+    }
+
+    public function getShareUrlAttribute(): string
+    {
+        return $this->isFolderShare()
+            ? route('shared.folder.show', $this->token)
+            : route('shared.document.show', $this->token);
+    }
+
+    public function getTargetTitleAttribute(): string
+    {
+        if ($this->isFolderShare()) {
+            return $this->folder?->name ?? 'Silinmiş Klasör';
+        }
+        return $this->document?->title ?? 'Silinmiş Belge';
     }
 
     /**

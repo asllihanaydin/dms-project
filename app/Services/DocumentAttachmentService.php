@@ -62,51 +62,185 @@ class DocumentAttachmentService
      */
     public function storeAttachment(Document $document, array $data, UploadedFile $file, int $userId, string $ip): DocumentAttachment
     {
-        $this->validateMimeType($file);
+        $created = $this->storeMultipleAttachments($document, [[
+            'file' => $file,
+            'title' => $data['title'] ?? null,
+            'description' => $data['description'] ?? null,
+        ]], $userId, $ip);
 
-        return DB::transaction(function () use ($document, $data, $file, $userId, $ip) {
-            $attachment = DocumentAttachment::create([
-                'document_id' => $document->id,
-                'title' => $data['title'] ?? $file->getClientOriginalName(),
-                'description' => $data['description'] ?? null,
-                'uploaded_by' => $userId,
-            ]);
-
-            $this->createVersion($attachment, $file, 1, 'İlk yükleme', $userId);
-
-            AuditLog::create([
-                'user_id' => $userId,
-                'event' => 'attachment_added',
-                'auditable_type' => Document::class,
-                'auditable_id' => $document->id,
-                'new_values' => ['attachment_title' => $attachment->title],
-                'ip_address' => $ip,
-                'user_agent' => request()->userAgent()
-            ]);
-
-            return $attachment;
-        });
+        return $created[0];
     }
 
     /**
-     * 2. UPDATE (Metadata): Ek belgenin Başlık ve Açıklamasını Günceller
+     * 1.5 TOPLU EK BELGE YÜKLEME: Birden fazla ek belgeyi tek işlemde atomik olarak kaydeder.
+     *
+     * @param array<int, array{file: UploadedFile, title?: ?string, description?: ?string}> $entries
+     * @return DocumentAttachment[]
      */
-    public function updateAttachmentMetadata(DocumentAttachment $attachment, array $data, int $userId, string $ip): void
+    public function storeMultipleAttachments(Document $document, array $entries, int $userId, string $ip): array
     {
-        $attachment->update([
-            'title' => $data['title'],
-            'description' => $data['description'] ?? null,
-        ]);
+        if (empty($entries)) {
+            throw new Exception('Lütfen yüklemek için en az bir ek dosya seçin.');
+        }
 
-        AuditLog::create([
-            'user_id' => $userId,
-            'event' => 'attachment_metadata_updated',
-            'auditable_type' => Document::class,
-            'auditable_id' => $attachment->document_id,
-            'new_values' => ['attachment_title' => $attachment->title],
-            'ip_address' => $ip,
-            'user_agent' => request()->userAgent()
-        ]);
+        foreach ($entries as $entry) {
+            if (!isset($entry['file']) || !($entry['file'] instanceof UploadedFile)) {
+                throw new Exception('Geçersiz dosya girdisi tespit edildi.');
+            }
+            $this->validateMimeType($entry['file']);
+        }
+
+        $storedPaths = [];
+        $createdAttachments = [];
+
+        try {
+            DB::transaction(function () use ($document, $entries, $userId, $ip, &$storedPaths, &$createdAttachments) {
+                $titles = [];
+
+                foreach ($entries as $entry) {
+                    /** @var UploadedFile $file */
+                    $file = $entry['file'];
+                    $rawTitle = isset($entry['title']) ? trim((string) $entry['title']) : '';
+                    $title = $rawTitle !== ''
+                        ? $rawTitle
+                        : pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+                    $description = isset($entry['description']) && trim((string) $entry['description']) !== ''
+                        ? trim((string) $entry['description'])
+                        : null;
+
+                    $attachment = DocumentAttachment::create([
+                        'document_id' => $document->id,
+                        'title' => $title,
+                        'description' => $description,
+                        'uploaded_by' => $userId,
+                    ]);
+
+                    $version = $this->createVersion($attachment, $file, '1', 'İlk yükleme', $userId);
+                    $storedPaths[] = $version->file_path;
+                    $createdAttachments[] = $attachment;
+                    $titles[] = $attachment->title;
+                }
+
+                AuditLog::create([
+                    'user_id' => $userId,
+                    'event' => 'attachment_added',
+                    'auditable_type' => Document::class,
+                    'auditable_id' => $document->id,
+                    'new_values' => [
+                        'count' => count($createdAttachments),
+                        'attachment_title' => implode(', ', $titles),
+                    ],
+                    'ip_address' => $ip,
+                    'user_agent' => request()->userAgent(),
+                ]);
+            });
+        } catch (Exception $e) {
+            foreach ($storedPaths as $orphanPath) {
+                Storage::disk('local')->delete($orphanPath);
+            }
+            throw $e;
+        }
+
+        return $createdAttachments;
+    }
+
+    /**
+     * 2. UPDATE: Ek belgenin Başlık, Açıklama, aktif versiyon numarası ve isteğe bağlı fiziksel dosyasını günceller.
+     */
+    public function updateAttachmentMetadata(
+        DocumentAttachment $attachment,
+        array $data,
+        int $userId,
+        string $ip,
+        ?UploadedFile $file = null,
+        ?string $newVersionNumber = null
+    ): void {
+        if ($file) {
+            $this->validateMimeType($file);
+        }
+
+        $currentVersion = $attachment->currentVersion;
+        $cleanVersionNumber = $newVersionNumber !== null && trim($newVersionNumber) !== ''
+            ? ltrim(trim($newVersionNumber), 'vV')
+            : null;
+
+        if ($currentVersion && $cleanVersionNumber !== null && $cleanVersionNumber !== (string) $currentVersion->version_number) {
+            $existsConflict = $attachment->versions()
+                ->where('id', '!=', $currentVersion->id)
+                ->where('version_number', $cleanVersionNumber)
+                ->exists();
+
+            if ($existsConflict) {
+                throw new Exception("Bu ek belgede v{$cleanVersionNumber} numaralı bir sürüm zaten mevcut.");
+            }
+        }
+
+        DB::transaction(function () use ($attachment, $currentVersion, $data, $userId, $ip, $file, $cleanVersionNumber) {
+            $oldValues = [
+                'attachment_title' => $attachment->title,
+                'description' => $attachment->description,
+                'version_number' => $currentVersion?->version_number,
+                'original_name' => $currentVersion?->original_name,
+            ];
+
+            $attachment->update([
+                'title' => trim((string) $data['title']),
+                'description' => isset($data['description']) && trim((string) $data['description']) !== ''
+                    ? trim((string) $data['description'])
+                    : null,
+            ]);
+
+            if ($currentVersion) {
+                $verUpdates = [];
+                if ($cleanVersionNumber !== null) {
+                    $verUpdates['version_number'] = $cleanVersionNumber;
+                }
+
+                if ($file) {
+                    $clientExt = strtolower($file->getClientOriginalExtension());
+                    if ($clientExt === 'udf') {
+                        $safeExt = 'udf';
+                        $storedMime = UdfParserService::MIME_TYPE;
+                    } else {
+                        $safeExt = $file->extension() ?: $clientExt;
+                        $storedMime = $file->getMimeType() ?? $file->getClientMimeType();
+                    }
+
+                    $fileName = Str::uuid() . '.' . $safeExt;
+                    $directory = 'secure_documents/attachments/' . date('Y/m');
+                    $savedPath = $file->storeAs($directory, $fileName, 'local');
+
+                    if (!$savedPath) {
+                        throw new Exception('Yeni ek dosyası sunucuya yazılırken hata oluştu.');
+                    }
+
+                    $verUpdates['file_path'] = $savedPath;
+                    $verUpdates['original_name'] = $file->getClientOriginalName();
+                    $verUpdates['mime_type'] = $storedMime;
+                    $verUpdates['file_size'] = $file->getSize();
+                }
+
+                if (!empty($verUpdates)) {
+                    $currentVersion->updateQuietly($verUpdates);
+                }
+            }
+
+            AuditLog::create([
+                'user_id' => $userId,
+                'event' => 'attachment_metadata_updated',
+                'auditable_type' => Document::class,
+                'auditable_id' => $attachment->document_id,
+                'old_values' => $oldValues,
+                'new_values' => [
+                    'attachment_title' => $attachment->title,
+                    'description' => $attachment->description,
+                    'version_number' => $currentVersion?->version_number,
+                    'file_changed' => (bool) $file,
+                ],
+                'ip_address' => $ip,
+                'user_agent' => request()->userAgent(),
+            ]);
+        });
     }
 
     /**
@@ -114,25 +248,122 @@ class DocumentAttachmentService
      */
     public function checkinAttachment(DocumentAttachment $attachment, UploadedFile $file, ?string $reason, int $userId, string $ip): void
     {
-        $this->validateMimeType($file);
+        $this->checkinMultipleAttachmentVersions($attachment, [[
+            'file' => $file,
+            'version_number' => null,
+            'revision_reason' => $reason,
+        ]], $userId, $ip);
+    }
 
-        DB::transaction(function () use ($attachment, $file, $reason, $userId, $ip) {
-            /** @var DocumentAttachmentVersion|null $lastVersion */
-            $lastVersion = $attachment->versions()->withTrashed()->latest('id')->first();
-            $newVersionNumber = $lastVersion ? ((int)$lastVersion->version_number + 1) : 1;
+    /**
+     * 3.2 TOPLU / ÖZEL NUMARALI EK BELGE CHECK-IN:
+     * Ek belgeye tek seferde 1 veya birden fazla revizyonu (isteğe bağlı özel revizyon no ile) atomik olarak ekler.
+     *
+     * @param array<int, array{file: UploadedFile, version_number?: ?string, revision_reason?: ?string}> $entries
+     * @return DocumentAttachmentVersion[]
+     */
+    public function checkinMultipleAttachmentVersions(DocumentAttachment $attachment, array $entries, int $userId, string $ip): array
+    {
+        if (empty($entries)) {
+            throw new Exception('Lütfen yüklemek için en az bir revizyon dosyası seçin.');
+        }
 
-            $this->createVersion($attachment, $file, $newVersionNumber, $reason, $userId);
+        $existingNumbers = $attachment->versions()
+            ->pluck('version_number')
+            ->map(fn ($v) => ltrim(trim((string) $v), 'vV'))
+            ->toArray();
 
-            AuditLog::create([
-                'user_id' => $userId,
-                'event' => 'attachment_version_added',
-                'auditable_type' => Document::class,
-                'auditable_id' => $attachment->document_id,
-                'new_values' => ['attachment_title' => $attachment->title, 'new_version' => $newVersionNumber],
-                'ip_address' => $ip,
-                'user_agent' => request()->userAgent()
-            ]);
+        $lastVersion = $attachment->versions()->withTrashed()->latest('id')->first();
+        $autoNext = $lastVersion ? ((int) $lastVersion->version_number + 1) : 1;
+
+        $normalized = [];
+        $seenInBatch = [];
+
+        foreach ($entries as $idx => $entry) {
+            if (!isset($entry['file']) || !($entry['file'] instanceof UploadedFile)) {
+                throw new Exception('Geçersiz dosya girdisi tespit edildi.');
+            }
+            $this->validateMimeType($entry['file']);
+
+            $rawVer = isset($entry['version_number']) ? ltrim(trim((string) $entry['version_number']), 'vV') : '';
+            if ($rawVer === '') {
+                while (in_array((string) $autoNext, $existingNumbers, true) || isset($seenInBatch[(string) $autoNext])) {
+                    $autoNext++;
+                }
+                $verNum = (string) $autoNext;
+                $autoNext++;
+            } else {
+                if (!preg_match('/^[0-9]+(\.[0-9]+)?$/', $rawVer)) {
+                    throw new Exception("Geçersiz revizyon numarası: \"{$rawVer}\". (Örn: 2, 3, 1.1)");
+                }
+                $verNum = $rawVer;
+            }
+
+            if (in_array($verNum, $existingNumbers, true)) {
+                throw new Exception("Bu ek belgede v{$verNum} numaralı revizyon zaten kayıtlı.");
+            }
+            if (isset($seenInBatch[$verNum])) {
+                throw new Exception("Yükleme listesinde v{$verNum} revizyon numarası birden fazla kez girilmiş.");
+            }
+
+            $seenInBatch[$verNum] = true;
+            $normalized[] = [
+                'file' => $entry['file'],
+                'version_number' => $verNum,
+                'revision_reason' => isset($entry['revision_reason']) && trim((string) $entry['revision_reason']) !== ''
+                    ? trim((string) $entry['revision_reason'])
+                    : null,
+                'order' => $idx,
+            ];
+        }
+
+        // Küçükten büyüğe sırala ki en yüksek revizyon en son oluşturulup is_current = true olsun
+        usort($normalized, function (array $a, array $b) {
+            $cmp = version_compare($a['version_number'], $b['version_number']);
+            return $cmp !== 0 ? $cmp : ($a['order'] <=> $b['order']);
         });
+
+        $storedPaths = [];
+        $createdVersions = [];
+
+        try {
+            DB::transaction(function () use ($attachment, $normalized, $userId, $ip, &$storedPaths, &$createdVersions) {
+                $uploadedNums = [];
+                foreach ($normalized as $item) {
+                    $ver = $this->createVersion(
+                        $attachment,
+                        $item['file'],
+                        $item['version_number'],
+                        $item['revision_reason'],
+                        $userId
+                    );
+                    $storedPaths[] = $ver->file_path;
+                    $createdVersions[] = $ver;
+                    $uploadedNums[] = $item['version_number'];
+                }
+
+                AuditLog::create([
+                    'user_id' => $userId,
+                    'event' => 'attachment_version_added',
+                    'auditable_type' => Document::class,
+                    'auditable_id' => $attachment->document_id,
+                    'new_values' => [
+                        'attachment_title' => $attachment->title,
+                        'versions' => implode(', ', $uploadedNums),
+                        'count' => count($createdVersions),
+                    ],
+                    'ip_address' => $ip,
+                    'user_agent' => request()->userAgent(),
+                ]);
+            });
+        } catch (Exception $e) {
+            foreach ($storedPaths as $orphanPath) {
+                Storage::disk('local')->delete($orphanPath);
+            }
+            throw $e;
+        }
+
+        return $createdVersions;
     }
 
     /**
@@ -300,9 +531,17 @@ class DocumentAttachmentService
     /**
      * YARDIMCI METOT: Dosyayı diske yazar ve veritabanı kaydını oluşturur
      */
-    private function createVersion(DocumentAttachment $attachment, UploadedFile $file, int $vNumber, ?string $reason, int $userId)
+    private function createVersion(DocumentAttachment $attachment, UploadedFile $file, int|string $vNumber, ?string $reason, int $userId)
     {
-        $safeExt = $file->extension() ?: strtolower($file->getClientOriginalExtension());
+        $clientExt = strtolower($file->getClientOriginalExtension());
+        if ($clientExt === 'udf') {
+            $safeExt = 'udf';
+            $storedMime = UdfParserService::MIME_TYPE;
+        } else {
+            $safeExt = $file->extension() ?: $clientExt;
+            $storedMime = $file->getMimeType() ?? $file->getClientMimeType();
+        }
+
         $fileName = Str::uuid() . '.' . $safeExt;
         $directory = 'secure_documents/attachments/' . date('Y/m');
         $savedPath = $file->storeAs($directory, $fileName, 'local');
@@ -315,10 +554,10 @@ class DocumentAttachmentService
         $attachment->versions()->update(['is_current' => false]);
 
         return $attachment->versions()->create([
-            'version_number' => $vNumber,
+            'version_number' => (string) $vNumber,
             'original_name' => $file->getClientOriginalName(),
             'file_path' => $savedPath,
-            'mime_type' => $file->getMimeType() ?? $file->getClientMimeType(),
+            'mime_type' => $storedMime,
             'file_size' => $file->getSize(),
             'created_by' => $userId,
             'is_current' => true,

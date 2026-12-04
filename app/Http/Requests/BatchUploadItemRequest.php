@@ -117,10 +117,8 @@ class BatchUploadItemRequest extends FormRequest
             'notified_user_ids' => ['nullable', 'array'],
         ];
 
-        // Yeni belge modunda doküman tipinin özel alanlarını (custom_fields) doğrula
-        // Not: StoreDocumentRequest ile birebir uyumlu olarak, fiziksel toplu yüklemede (is_form_based = false)
-        // özel alanlar opsiyoneldir (nullable); yalnızca form tabanlı şablonlarda zorunlu tutulur.
-        if ($mode === 'new' && $this->filled('document_type_id')) {
+        // Seçilen doküman tipine ait özel alanları (custom_fields) doğrula
+        if ($this->filled('document_type_id')) {
             $docType = DocumentType::find($this->input('document_type_id'));
             if ($docType && !empty($docType->custom_fields)) {
                 $fields = is_string($docType->custom_fields)
@@ -133,7 +131,7 @@ class BatchUploadItemRequest extends FormRequest
                         if (!$fieldName) {
                             continue;
                         }
-                        $isRequired = $docType->is_form_based && !empty($field['required']);
+                        $isRequired = $mode === 'new' && !empty($field['required']);
                         $fieldRules = [$isRequired ? 'required' : 'nullable'];
                         switch ($field['type'] ?? 'text') {
                             case 'number':
@@ -154,6 +152,28 @@ class BatchUploadItemRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    public function attributes(): array
+    {
+        $attrs = [];
+        if ($this->filled('document_type_id')) {
+            $docType = DocumentType::find($this->input('document_type_id'));
+            if ($docType && !empty($docType->custom_fields)) {
+                $fields = is_string($docType->custom_fields)
+                    ? json_decode($docType->custom_fields, true)
+                    : $docType->custom_fields;
+
+                if (is_array($fields)) {
+                    foreach ($fields as $field) {
+                        if (!empty($field['name']) && !empty($field['label'])) {
+                            $attrs["metadata.{$field['name']}"] = $field['label'];
+                        }
+                    }
+                }
+            }
+        }
+        return $attrs;
     }
 
     public function messages(): array
