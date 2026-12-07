@@ -58,9 +58,38 @@ class SharedFolderController extends Controller
             return [];
         }
 
-        return $share->include_subfolders
-            ? $share->folder->getDescendantFolderIds(true)
-            : [(int) $share->folder_id];
+        if (!$share->include_subfolders) {
+            return [(int) $share->folder_id];
+        }
+
+        // Güvenlik: Yalnızca paylaşımı oluşturan kullanıcının görme yetkisi olan alt klasörler dahil edilir
+        if ($share->creator) {
+            return $share->folder->getVisibleSubtreeFolderIds($share->creator, true);
+        }
+
+        return [(int) $share->folder_id];
+    }
+
+    /**
+     * Paylaşılan klasör kapsamında misafire açılabilir belge sorgusunu oluşturur:
+     * - Yalnızca yetkili alt klasörler
+     * - Reddedilmiş ve Çok Gizli Kasa (requires_vault) belgeleri HARİÇ
+     * - Paylaşımı oluşturan kullanıcının görme yetkisi (authorizedForUser) ile sınırlı
+     */
+    private function shareableDocumentsQuery(DocumentExternalShare $share, array $allowedFolderIds)
+    {
+        $query = Document::whereIn('folder_id', $allowedFolderIds)
+            ->whereNotIn('status', ['rejected'])
+            ->where(function ($q) {
+                $q->where('requires_vault', false)->orWhereNull('requires_vault');
+            })
+            ->whereHas('currentVersion');
+
+        if ($share->creator) {
+            $query->authorizedForUser($share->creator);
+        }
+
+        return $query;
     }
 
     /**
@@ -141,22 +170,24 @@ class SharedFolderController extends Controller
 
         $searchQuery = trim((string) $request->query('q', ''));
 
-        // Alt klasörler (yalnızca include_subfolders aktifse)
+        // Alt klasörler (yalnızca include_subfolders aktifse ve paylaşan kişinin yetkili olduğu alt klasörler)
         $subfolders = $share->include_subfolders
-            ? $activeFolder->children()->withCount('children')->orderBy('name')->get()
+            ? $activeFolder->children()
+                ->whereIn('id', $allowedFolderIds)
+                ->withCount('children')
+                ->orderBy('name')
+                ->get()
             : collect();
 
-        // Arama varsa tüm paylaşılan ağaçta ara; yoksa aktif klasörün belgelerini listele
-        $documentsQuery = Document::with(['currentVersion', 'versions', 'documentType', 'attachments.currentVersion', 'folder'])
-            ->whereNotIn('status', ['rejected'])
-            ->whereHas('currentVersion');
+        // Arama varsa tüm paylaşılan yetkili ağaçta ara; yoksa aktif klasörün yetkili belgelerini listele
+        $documentsQuery = $this->shareableDocumentsQuery($share, $allowedFolderIds)
+            ->with(['currentVersion', 'versions', 'documentType', 'attachments.currentVersion', 'folder']);
 
         if ($searchQuery !== '') {
-            $documentsQuery->whereIn('folder_id', $allowedFolderIds)
-                ->where(function ($q) use ($searchQuery) {
-                    $q->where('title', 'like', '%' . $searchQuery . '%')
-                        ->orWhere('document_number', 'like', '%' . $searchQuery . '%');
-                });
+            $documentsQuery->where(function ($q) use ($searchQuery) {
+                $q->where('title', 'like', '%' . $searchQuery . '%')
+                    ->orWhere('document_number', 'like', '%' . $searchQuery . '%');
+            });
         } else {
             $documentsQuery->where('folder_id', $activeFolder->id);
         }
@@ -165,10 +196,7 @@ class SharedFolderController extends Controller
 
         // Toplam istatistikler
         $totalSubfolderCount = max(0, count($allowedFolderIds) - 1);
-        $totalDocumentCount = Document::whereIn('folder_id', $allowedFolderIds)
-            ->whereNotIn('status', ['rejected'])
-            ->whereHas('currentVersion')
-            ->count();
+        $totalDocumentCount = $this->shareableDocumentsQuery($share, $allowedFolderIds)->count();
 
         // Erişim sayacı: Kök açılışta view_count artır, alt klasör geçişinde yalnızca son erişim bilgisini tazele
         if (!$isNavigatingSubfolder) {
@@ -232,8 +260,11 @@ class SharedFolderController extends Controller
         }
 
         $allowedFolderIds = $this->getAllowedFolderIds($share);
-        if (!in_array((int) $document->folder_id, $allowedFolderIds, true) || $document->status === 'rejected') {
-            abort(403, 'Bu belge paylaşılan klasör kapsamı dışındadır.');
+        $isAllowedDoc = $this->shareableDocumentsQuery($share, $allowedFolderIds)
+            ->where('id', $document->id)
+            ->exists();
+        if (!$isAllowedDoc) {
+            abort(403, 'Bu belge paylaşılan klasör kapsamı dışındadır veya kasa koruması altındadır.');
         }
 
         $versionId = $request->query('v');
@@ -393,8 +424,11 @@ class SharedFolderController extends Controller
         }
 
         $allowedFolderIds = $this->getAllowedFolderIds($share);
-        if (!in_array((int) $document->folder_id, $allowedFolderIds, true)) {
-            abort(403, 'Bu belge paylaşılan klasör kapsamı dışındadır.');
+        $isAllowedDoc = $this->shareableDocumentsQuery($share, $allowedFolderIds)
+            ->where('id', $document->id)
+            ->exists();
+        if (!$isAllowedDoc) {
+            abort(403, 'Bu belge paylaşılan klasör kapsamı dışındadır veya kasa koruması altındadır.');
         }
 
         $attachment = DocumentAttachment::with('currentVersion')
@@ -476,10 +510,8 @@ class SharedFolderController extends Controller
             return implode('/', $segments);
         };
 
-        $documents = Document::with(['currentVersion'])
-            ->whereIn('folder_id', $allowedFolderIds)
-            ->whereNotIn('status', ['rejected'])
-            ->whereHas('currentVersion')
+        $documents = $this->shareableDocumentsQuery($share, $allowedFolderIds)
+            ->with(['currentVersion'])
             ->limit(100)
             ->get();
 

@@ -24,8 +24,8 @@ class SsoController extends Controller
             return redirect()->route('login')->withErrors('Geçersiz giriş isteği (Token yok).');
         }
 
-        // Merkezi API'ye token'ı doğrulat (Burası Merkezi Sistemine gider)
-        $response = Http::get('https://kys.koksan.com/merkezi_yonetim_sistemi/api/auth/verify-sso-token', [
+        // Merkezi API'ye token'ı doğrulat (Zaman aşımı korumalı)
+        $response = Http::timeout(10)->get('https://kys.koksan.com/merkezi_yonetim_sistemi/api/auth/verify-sso-token', [
             'token' => $token
         ]);
 
@@ -34,7 +34,11 @@ class SsoController extends Controller
         }
 
         $centralData = $response->json();
-        $centralUser = $centralData['user'];
+        $centralUser = is_array($centralData) ? ($centralData['user'] ?? null) : null;
+
+        if (!is_array($centralUser) || empty($centralUser['email'])) {
+            return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi')->with('hata', 'Merkezi oturum kullanıcı bilgisi geçersiz.');
+        }
 
         // Yerel veritabanında (DMS) ara
         $localUser = User::where('email', $centralUser['email'])->first();
@@ -42,11 +46,12 @@ class SsoController extends Controller
         // --- SENARYO A: Kullanıcı Zaten Var ---
         if ($localUser) {
             $localUser->update([
-                'name' => $centralUser['first_name'] . ' ' . $centralUser['last_name'],
+                'name' => trim(($centralUser['first_name'] ?? '') . ' ' . ($centralUser['last_name'] ?? '')) ?: $localUser->name,
             ]);
 
             if ($localUser->is_active) {
                 Auth::login($localUser);
+                $request->session()->regenerate(); // Session Fixation Koruması
                 return redirect()->route('dashboard');
             } else {
                 return redirect()->route('sso.onay_bekliyor');

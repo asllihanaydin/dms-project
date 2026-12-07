@@ -26,28 +26,41 @@ class DepartmentSyncService
         DB::transaction(function () use ($departments, &$syncedCount) {
             $parentUpdates = [];
 
-            // 1. Tur: Tüm departmanları kaydet/güncelle (Foreign Key hatası almamak için parent_id işlenmez)
+            // 1. Tur: Tüm departmanları MYS'deki birebir ID'siyle kaydet/güncelle
+            // (Department::$fillable içinde 'id' olmadığı için updateOrCreate yeni kayıtlarda
+            // ID'yi düşürüp auto-increment atıyordu; bu nedenle ID açıkça atanır.)
             foreach ($departments as $deptData) {
-                Department::updateOrCreate(
-                    ['id' => $deptData['id']],
-                    [
-                        'name' => $deptData['name'],
-                        // unit, requires_approval_on_upload gibi DMS'ye özel alanlar 
-                        // updateOrCreate'de ezilmesin diye buraya eklemiyoruz.
-                    ]
-                );
+                $deptId = (int) $deptData['id'];
+                $department = Department::withTrashed()->find($deptId);
+
+                if ($department) {
+                    if ($department->trashed()) {
+                        $department->restore();
+                    }
+                    // unit, requires_approval_on_upload gibi DMS'ye özel alanlar ezilmez
+                    $department->name = $deptData['name'];
+                    $department->save();
+                } else {
+                    $department = new Department();
+                    $department->id = $deptId;
+                    $department->name = $deptData['name'];
+                    $department->save();
+                }
 
                 // İlişkiyi hafızaya al
                 if (!empty($deptData['parent_id'])) {
-                    $parentUpdates[$deptData['id']] = $deptData['parent_id'];
+                    $parentUpdates[$deptId] = (int) $deptData['parent_id'];
                 }
 
                 $syncedCount++;
             }
 
-            // 2. Tur: Tüm departmanlar veritabanına girdiği için artık güvenle Parent ID'leri güncelleyebiliriz
+            // 2. Tur: Yalnızca veritabanında var olan Parent ID'leri güvenle güncelle
+            $validDepartmentIds = Department::pluck('id')->flip();
             foreach ($parentUpdates as $id => $parentId) {
-                Department::where('id', $id)->update(['parent_id' => $parentId]);
+                if ($validDepartmentIds->has($parentId)) {
+                    Department::where('id', $id)->update(['parent_id' => $parentId]);
+                }
             }
         });
 

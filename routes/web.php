@@ -81,7 +81,7 @@ Route::get('/language/{locale}', [LanguageController::class, 'switch'])->name('l
 if (app()->environment('local')) {
     // LOKAL ORTAM
     Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->name('login.post');
+    Route::post('/login', [AuthController::class, 'login'])->name('login.post')->middleware('throttle:10,1');
 
     Route::get('forgot-password', [PasswordResetController::class, 'showLinkRequestForm'])->name('password.request');
     Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->name('password.email');

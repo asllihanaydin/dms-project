@@ -28,8 +28,12 @@ class MicrosoftGraphTransport extends AbstractTransport
         /** @var Email $email */
         $email = $message->getOriginalMessage();
 
-        // 1. ADIM: Token Al (Lokaldeki SSL hatasına takılmamak için withoutVerifying kullandık)
-        $tokenResponse = Http::withoutVerifying()->asForm()->post("https://login.microsoftonline.com/{$this->tenantId}/oauth2/v2.0/token", [
+        $http = Http::timeout(15)->withOptions([
+            'verify' => !app()->isLocal(),
+        ]);
+
+        // 1. ADIM: Token Al (Canlı ortamda tam TLS sertifika doğrulaması zorunludur)
+        $tokenResponse = (clone $http)->asForm()->post("https://login.microsoftonline.com/{$this->tenantId}/oauth2/v2.0/token", [
             'client_id'     => $this->clientId,
             'client_secret' => $this->clientSecret,
             'scope'         => 'https://graph.microsoft.com/.default',
@@ -54,7 +58,7 @@ class MicrosoftGraphTransport extends AbstractTransport
         $contentType = $htmlBody ? 'HTML' : 'Text';
 
         // 4. ADIM: Microsoft'a Teslim Et!
-        Http::withoutVerifying()->withToken($token)
+        (clone $http)->withToken($token)
             ->post("https://graph.microsoft.com/v1.0/users/{$this->fromAddress}/sendMail", [
                 'message' => [
                     'subject' => $email->getSubject(),

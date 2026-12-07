@@ -232,7 +232,7 @@ class FolderController extends Controller
         }
 
         $scopeLabel = $includeSubfolders ? __('tüm alt klasörleri ve belgeleriyle birlikte') : __('içindeki belgelerle birlikte');
-        $successMsg = "<strong>{$folder->name}</strong> klasörü ({$scopeLabel}) dış paydaş(lar) ile başarıyla paylaşıldı.";
+        $successMsg = "\"{$folder->name}\" klasörü ({$scopeLabel}) dış paydaş(lar) ile başarıyla paylaşıldı.";
 
         if ($cleanPin !== null) {
             return back()

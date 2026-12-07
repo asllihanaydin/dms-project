@@ -824,9 +824,12 @@ class DocumentController extends Controller
      */
     public function logTime(Request $request, Document $document): JsonResponse
     {
-        $duration = $request->input('duration', 0);
+        Gate::authorize('view', $document);
+
+        $duration = (int) $request->input('duration', 0);
 
         if ($duration > 0) {
+            $duration = min($duration, 86400);
             DocumentReadLog::create([
                 'document_id' => $document->id,
                 'user_id' => Auth::id(),

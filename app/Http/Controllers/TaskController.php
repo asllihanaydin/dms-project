@@ -166,15 +166,19 @@ class TaskController extends Controller
                 ]);
 
                 $fileUrl = route('tasks.attachments.download', $attachment->id);
-                $attachmentLogText = "<br><br><span style='color: #0284c7; font-size: 0.85rem; font-weight:600; display:flex; align-items:center; gap:5px;'><i data-lucide='paperclip' style='width:14px;'></i> Ek Belge Yüklendi: <a href='{$fileUrl}' target='_blank' style='color:#2563eb; text-decoration:underline;'>{$originalName}</a></span>";
+                $safeFileUrl = e($fileUrl);
+                $safeOriginalName = e($originalName);
+                $attachmentLogText = "<br><br><span style='color: #0284c7; font-size: 0.85rem; font-weight:600; display:flex; align-items:center; gap:5px;'><i data-lucide='paperclip' style='width:14px;'></i> Ek Belge Yüklendi: <a href='{$safeFileUrl}' target='_blank' rel='noopener noreferrer' style='color:#2563eb; text-decoration:underline;'>{$safeOriginalName}</a></span>";
             }
 
             // TaskObserver ile mükerrer log oluşmaması için updateQuietly kullanılır; zengin log aşağıda yazılır
             $task->updateQuietly(['current_stage_id' => $targetStage->id]);
 
-            $logDescription = "İşlem yeni aşamaya taşındı: <strong>{$targetStage->name}</strong>.";
+            $safeStageName = e($targetStage->name);
+            $logDescription = "İşlem yeni aşamaya taşındı: <strong>{$safeStageName}</strong>.";
             if (!empty($validated['transition_note'])) {
-                $logDescription .= "<br><br><span style='color: var(--text-muted); font-style: italic;'>Kullanıcı Notu: " . strip_tags($validated['transition_note']) . "</span>";
+                $safeNote = e(strip_tags($validated['transition_note']));
+                $logDescription .= "<br><br><span style='color: var(--text-muted); font-style: italic;'>Kullanıcı Notu: {$safeNote}</span>";
             }
             $logDescription .= $attachmentLogText;
 

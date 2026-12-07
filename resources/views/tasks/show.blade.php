@@ -494,8 +494,14 @@ if ($task->template->mandatoryGroup) {
                         style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; position: relative;">
                         <div
                             style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; flex-wrap: wrap; gap: 10px;">
+                            @php
+                                // XSS Koruması: Eski/yeni log açıklamalarındaki tehlikeli etiket ve event handler'ları temizle
+                                $safeLogHtml = strip_tags((string) $log->description, '<br><strong><em><span><a><i>');
+                                $safeLogHtml = preg_replace('/\s+on[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $safeLogHtml);
+                                $safeLogHtml = preg_replace('/(href|src)\s*=\s*(["\']?)\s*(javascript|vbscript|data):/i', '$1=$2#blocked:', $safeLogHtml);
+                            @endphp
                             <div style="font-size: 0.95rem; color: var(--text-color); font-weight: 500; line-height: 1.5;">
-                                {!! $log->description !!}
+                                {!! $safeLogHtml !!}
                             </div>
                             <div
                                 style="font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; font-family: monospace; background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">

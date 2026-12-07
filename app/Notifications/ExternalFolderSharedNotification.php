@@ -45,14 +45,20 @@ class ExternalFolderSharedNotification extends Notification implements ShouldQue
         $sharedByName = $share?->creator?->name ?? __('KÖKSAN DMS Yetkilisi');
 
         $folderIds = $this->includeSubfolders
-            ? $this->folder->getDescendantFolderIds(true)
+            ? ($share?->creator
+                ? $this->folder->getVisibleSubtreeFolderIds($share->creator, true)
+                : [$this->folder->id])
             : [$this->folder->id];
 
         $subfolderCount = max(0, count($folderIds) - 1);
-        $documentCount = Document::whereIn('folder_id', $folderIds)
+        $docQuery = Document::whereIn('folder_id', $folderIds)
             ->whereNotIn('status', ['rejected'])
-            ->whereHas('currentVersion')
-            ->count();
+            ->where(fn ($q) => $q->where('requires_vault', false)->orWhereNull('requires_vault'))
+            ->whereHas('currentVersion');
+        if ($share?->creator) {
+            $docQuery->authorizedForUser($share->creator);
+        }
+        $documentCount = $docQuery->count();
 
         $breadcrumbPath = $this->folder->getBreadcrumbs()->pluck('name')->implode(' > ');
         $expiresText = $share?->expires_at

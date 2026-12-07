@@ -2,14 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\Department;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 use Exception;
 
 class UserSyncService
 {
+    public const DEFAULT_ROLE_NAME = 'Standart Kullanıcı';
+
     protected MysApiService $mysApi;
 
     public function __construct(MysApiService $mysApi)
@@ -19,6 +23,10 @@ class UserSyncService
 
     /**
      * Kullanıcıları MYS üzerinden senkronize eder.
+     * Merkezden gelen yeni kullanıcılar ve henüz DMS rolü bulunmayan kullanıcılar
+     * varsayılan olarak "Standart Kullanıcı" rolü ile atanır.
+     * Mevcut DMS rolleri (Admin, Müdür, Direktör vb.) kesinlikle ezilmez ve
+     * diğer uygulamalardaki roller DMS'e kopyalanmaz.
      */
     public function sync(): int
     {
@@ -28,12 +36,18 @@ class UserSyncService
         $syncedCount = 0;
         $dummyPassword = Hash::make(Str::random(16));
 
+        $defaultRole = Role::firstOrCreate(
+            ['name' => self::DEFAULT_ROLE_NAME, 'guard_name' => 'web'],
+            ['hierarchy_level' => 10]
+        );
+
         /** @var \Illuminate\Database\Eloquent\Collection|User[] $localUsers */
-        $localUsers = User::withTrashed()->get();
+        $localUsers = User::withTrashed()->with('roles')->get();
         $usersByEmail = $localUsers->keyBy('email');
         $usersByTc = $localUsers->keyBy('tc_no')->filter(fn($u, $k) => !empty($k));
+        $validDepartmentIds = Department::pluck('id')->flip();
 
-        DB::transaction(function () use ($centralUsers, &$syncedCount, $usersByEmail, $usersByTc, $dummyPassword) {
+        DB::transaction(function () use ($centralUsers, &$syncedCount, $usersByEmail, $usersByTc, $dummyPassword, $defaultRole, $validDepartmentIds) {
             foreach ($centralUsers as $centralUser) {
                 if (empty($centralUser['email'])) continue;
 
@@ -75,6 +89,11 @@ class UserSyncService
                 }
                 // ------------------------------------------
 
+                $rawDeptId = $centralUser['department']['id'] ?? null;
+                $incomingDeptId = ($rawDeptId !== null && $validDepartmentIds->has((int) $rawDeptId))
+                    ? (int) $rawDeptId
+                    : null;
+
                 if ($user) {
                     // 1. MEVCUT KULLANICIYI GÜNCELLE
                     if ($user->trashed()) {
@@ -87,20 +106,36 @@ class UserSyncService
                         'name'            => $centralUser['name'],
                         'email'           => $newEmail,
                         'is_active'       => $centralUser['is_active'] ?? true,
-                        'department_id'   => $centralUser['department']['id'] ?? $user->department_id,
+                        'department_id'   => $incomingDeptId ?? $user->department_id,
                     ]);
+
+                    // Mevcut DMS rolünü ASLA ezme; yalnızca hiç rolü atanmamışsa varsayılan rolü ver
+                    if ($user->roles->isEmpty()) {
+                        $user->assignRole($defaultRole);
+                        $user->setRelation('roles', collect([$defaultRole]));
+                    }
+
                     $syncedCount++;
                 } else {
-                    // 2. YENİ KULLANICI EKLE
-                    User::create([
+                    // 2. YENİ KULLANICI EKLE (Varsayılan DMS rolü: Standart Kullanıcı)
+                    $newUser = User::create([
                         'name'            => $centralUser['name'],
                         'email'           => $newEmail,
                         'password'        => $dummyPassword,
                         'tc_no'           => $incomingTc,
                         'registration_no' => $incomingRegNo,
                         'is_active'       => $centralUser['is_active'] ?? true,
-                        'department_id'   => $centralUser['department']['id'] ?? null,
+                        'department_id'   => $incomingDeptId,
                     ]);
+
+                    $newUser->assignRole($defaultRole);
+                    $newUser->setRelation('roles', collect([$defaultRole]));
+
+                    $usersByEmail->put($newEmail, $newUser);
+                    if (!empty($incomingTc)) {
+                        $usersByTc->put($incomingTc, $newUser);
+                    }
+
                     $syncedCount++;
                 }
             }
