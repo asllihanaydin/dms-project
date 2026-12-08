@@ -88,7 +88,7 @@ class DocumentController extends Controller
     }
 
     /**
-     * Tüm belgeleri listeler, Full-Text Search araması yapar ve İstatistik Kartlarını dondürür.
+     * Tüm belgeleri listeler, Full-Text Search araması yapar ve İstatistik Kartlarını döndürür.
      */
     public function index(Request $request)
     {
@@ -99,12 +99,14 @@ class DocumentController extends Controller
         $privacy = $request->query('privacy');
         $departmentId = $request->query('department_id');
         $folderId = $request->query('folder_id');
+        $includeSubfolders = !$request->has('include_subfolders') || $request->boolean('include_subfolders');
         $documentTypeId = $request->query('document_type_id');
         $tagId = $request->query('tag_id');
         $isLocked = $request->boolean('is_locked');
         $reviewDue = $request->boolean('review_due');
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
+        $sort = (string) $request->query('sort', 'newest');
 
         // 1. İSTATİSTİKLER (N+1'siz, sadece count alır)
         $baseQuery = Document::authorizedForUser($user);
@@ -116,40 +118,8 @@ class DocumentController extends Controller
             'secret'   => (clone $baseQuery)->whereIn('privacy_level', ['confidential', 'strictly_confidential'])->count(),
         ];
 
-        // 2. GELİŞMİŞ ARAMA VE EAGER LOADING (N+1 Kalkanı)
-        $documents = Document::with([
-            'folder.parent',
-            'currentVersion.createdBy',
-            'documentType',
-            'relatedDepartment',
-            'tags',
-            'lockedBy',
-        ])
-            ->authorizedForUser($user) // MUTLAK GÜVENLİK ZIRHI
-            ->advancedSearch($keyword)
-            ->when($status, function ($q) use ($status) {
-                if (in_array($status, ['pending', 'pending_approval'], true)) {
-                    $q->whereIn('status', ['pending', 'pending_approval']);
-                } else {
-                    $q->where('status', $status);
-                }
-            })
-            ->when($privacy, function ($q) use ($privacy) {
-                if ($privacy === 'secret') {
-                    $q->whereIn('privacy_level', ['confidential', 'strictly_confidential']);
-                } else {
-                    $q->where('privacy_level', $privacy);
-                }
-            })
-            ->when($departmentId, fn($q) => $q->where('related_department_id', (int) $departmentId))
-            ->when($folderId, fn($q) => $q->where('folder_id', (int) $folderId))
-            ->when($documentTypeId, fn($q) => $q->where('document_type_id', (int) $documentTypeId))
-            ->when($tagId, fn($q) => $q->whereHas('tags', fn($tq) => $tq->where('tags.id', (int) $tagId)))
-            ->when($isLocked, fn($q) => $q->where('is_locked', true))
-            ->when($reviewDue, fn($q) => $q->whereNotNull('review_at')->whereDate('review_at', '<=', now()->addDays(30)->toDateString()))
-            ->when($startDate, fn($q) => $q->whereDate('created_at', '>=', $startDate))
-            ->when($endDate, fn($q) => $q->whereDate('created_at', '<=', $endDate))
-            ->latest()
+        // 2. GELİŞMİŞ ARAMA, ALT KLASÖR FİLTRESİ, SIRALAMA VE EAGER LOADING (N+1 Kalkanı)
+        $documents = $this->buildFilteredDocumentsQuery($request, $user)
             ->paginate(15)
             ->withQueryString(); // Sayfalamada mevcut filtreleri URL'de korur
 
@@ -179,12 +149,14 @@ class DocumentController extends Controller
             'privacy',
             'departmentId',
             'folderId',
+            'includeSubfolders',
             'documentTypeId',
             'tagId',
             'isLocked',
             'reviewDue',
             'startDate',
             'endDate',
+            'sort',
             'stats',
             'privacyLevels',
             'departments',
@@ -193,6 +165,182 @@ class DocumentController extends Controller
             'tags',
             'savedFilters'
         ));
+    }
+
+    /**
+     * Aktif filtrelere uyan (ve kullanıcının yetkili olduğu) belgeleri Türkçe Excel uyumlu UTF-8 BOM CSV olarak dışa aktarır.
+     */
+    public function exportCsv(Request $request)
+    {
+        $user = Auth::user();
+        $query = $this->buildFilteredDocumentsQuery($request, $user);
+
+        $statusLabels = [
+            'draft'            => 'Taslak',
+            'pending'          => 'Onay Bekliyor',
+            'pending_approval' => 'Onay Bekliyor',
+            'approved'         => 'Onaylandı',
+            'published'        => 'Yayında',
+            'rejected'         => 'Reddedildi',
+            'archived'         => 'Arşivlendi',
+        ];
+
+        $privacyLabels = SystemSetting::getByKey('privacy_levels', [
+            'public'                => 'Herkese Açık',
+            'confidential'          => 'Departmana Özel',
+            'strictly_confidential' => 'Çok Gizli',
+        ]);
+
+        $fileName = 'koksan_dms_belgeler_' . now()->format('Ymd_His') . '.csv';
+
+        AuditLog::create([
+            'user_id'        => $user->id,
+            'event'          => 'documents_exported_csv',
+            'auditable_type' => Document::class,
+            'auditable_id'   => 0,
+            'new_values'     => [
+                'filters' => array_filter($request->only([
+                    'q', 'status', 'privacy', 'department_id', 'folder_id',
+                    'include_subfolders', 'document_type_id', 'tag_id',
+                    'is_locked', 'review_due', 'start_date', 'end_date', 'sort',
+                ]), static fn($v) => $v !== null && $v !== ''),
+            ],
+            'ip_address'     => $request->ip(),
+            'user_agent'     => $request->userAgent(),
+        ]);
+
+        return response()->streamDownload(function () use ($query, $statusLabels, $privacyLabels) {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+
+            // UTF-8 BOM: Excel'de Türkçe karakterlerin düzgün açılması için
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, [
+                'Doküman Kodu',
+                'Başlık',
+                'Doküman Tipi',
+                'Klasör',
+                'İlgili Departman',
+                'Aktif Sürüm',
+                'Statü',
+                'Gizlilik',
+                'Etiketler',
+                'Yükleyen',
+                'Oluşturma Tarihi',
+                'Son Güncelleme',
+                'Geçerlilik Bitiş',
+                'Gözden Geçirme Tarihi',
+                'Kilit Durumu',
+            ], ';');
+
+            $query->chunk(300, function ($docs) use ($out, $statusLabels, $privacyLabels) {
+                foreach ($docs as $doc) {
+                    $statusText = $statusLabels[$doc->status] ?? strtoupper((string) $doc->status);
+                    $privacyText = $privacyLabels[$doc->privacy_level] ?? strtoupper((string) $doc->privacy_level);
+                    $tagNames = $doc->tags->pluck('name')->implode(', ');
+                    $lockText = $doc->is_locked
+                        ? ('Kilitli (' . ($doc->lockedBy?->name ?? 'Bilinmiyor') . ')')
+                        : 'Açık';
+
+                    fputcsv($out, [
+                        $doc->document_number,
+                        $doc->title,
+                        $doc->documentType?->name ?? '-',
+                        $doc->folder?->name ?? '-',
+                        $doc->relatedDepartment?->name ?? '-',
+                        $doc->currentVersion ? ('v' . $doc->currentVersion->version_number) : '-',
+                        $statusText,
+                        $privacyText,
+                        $tagNames !== '' ? $tagNames : '-',
+                        $doc->currentVersion?->createdBy?->name ?? '-',
+                        $doc->created_at?->format('d.m.Y H:i') ?? '-',
+                        $doc->updated_at?->format('d.m.Y H:i') ?? '-',
+                        $doc->expire_at ? \Carbon\Carbon::parse($doc->expire_at)->format('d.m.Y') : '-',
+                        $doc->review_at ? \Carbon\Carbon::parse($doc->review_at)->format('d.m.Y') : '-',
+                        $lockText,
+                    ], ';');
+                }
+            });
+
+            fclose($out);
+        }, $fileName, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * /documents ekranı ve CSV dışa aktarım için ortak yetkili sorgu oluşturucu.
+     */
+    private function buildFilteredDocumentsQuery(Request $request, $user)
+    {
+        $keyword = $request->query('q');
+        $status = $request->query('status');
+        $privacy = $request->query('privacy');
+        $departmentId = $request->query('department_id');
+        $folderId = $request->query('folder_id');
+        $includeSubfolders = !$request->has('include_subfolders') || $request->boolean('include_subfolders');
+        $documentTypeId = $request->query('document_type_id');
+        $tagId = $request->query('tag_id');
+        $isLocked = $request->boolean('is_locked');
+        $reviewDue = $request->boolean('review_due');
+        $startDate = $request->query('start_date');
+        $endDate = $request->query('end_date');
+        $sort = (string) $request->query('sort', 'newest');
+
+        $query = Document::with([
+            'folder.parent',
+            'currentVersion.createdBy',
+            'documentType',
+            'relatedDepartment',
+            'tags',
+            'lockedBy',
+        ])
+            ->authorizedForUser($user) // MUTLAK GÜVENLİK ZIRHI
+            ->advancedSearch($keyword)
+            ->when($status, function ($q) use ($status) {
+                if (in_array($status, ['pending', 'pending_approval'], true)) {
+                    $q->whereIn('status', ['pending', 'pending_approval']);
+                } else {
+                    $q->where('status', $status);
+                }
+            })
+            ->when($privacy, function ($q) use ($privacy) {
+                if ($privacy === 'secret') {
+                    $q->whereIn('privacy_level', ['confidential', 'strictly_confidential']);
+                } else {
+                    $q->where('privacy_level', $privacy);
+                }
+            })
+            ->when($departmentId, fn($q) => $q->where('related_department_id', (int) $departmentId))
+            ->when($folderId, function ($q) use ($folderId, $includeSubfolders) {
+                $targetFolderId = (int) $folderId;
+                if ($includeSubfolders) {
+                    $folderIds = $this->folderService->getDescendantFolderIds($targetFolderId);
+                    $q->whereIn('folder_id', $folderIds);
+                } else {
+                    $q->where('folder_id', $targetFolderId);
+                }
+            })
+            ->when($documentTypeId, fn($q) => $q->where('document_type_id', (int) $documentTypeId))
+            ->when($tagId, fn($q) => $q->whereHas('tags', fn($tq) => $tq->where('tags.id', (int) $tagId)))
+            ->when($isLocked, fn($q) => $q->where('is_locked', true))
+            ->when($reviewDue, fn($q) => $q->whereNotNull('review_at')->whereDate('review_at', '<=', now()->addDays(30)->toDateString()))
+            ->when($startDate, fn($q) => $q->whereDate('created_at', '>=', $startDate))
+            ->when($endDate, fn($q) => $q->whereDate('created_at', '<=', $endDate));
+
+        return match ($sort) {
+            'oldest'       => $query->orderBy('created_at', 'asc'),
+            'updated_desc' => $query->orderBy('updated_at', 'desc'),
+            'title_asc'    => $query->orderBy('title', 'asc'),
+            'title_desc'   => $query->orderBy('title', 'desc'),
+            'number_asc'   => $query->orderBy('document_number', 'asc'),
+            'expire_asc'   => $query->orderByRaw('expire_at IS NULL ASC, expire_at ASC'),
+            'review_asc'   => $query->orderByRaw('review_at IS NULL ASC, review_at ASC'),
+            default        => $query->latest(),
+        };
     }
 
     public function show(Document $document): View
@@ -1099,26 +1247,49 @@ class DocumentController extends Controller
     {
         Gate::authorize('view', $document);
 
+        // IDOR Koruması: Route'daki versiyonun kesinlikle bu belgeye ait olduğunu doğrula
+        if ((int) $version->document_id !== (int) $document->id) {
+            abort(404, 'Versiyon bu belgeye ait değil.');
+        }
+
         try {
             $targetVersionId = $request->query('target_version');
-            $targetVersion = $targetVersionId ? $document->versions()->find($targetVersionId) : $document->currentVersion;
+            $targetVersion = $targetVersionId
+                ? $document->versions()->find($targetVersionId)
+                : $document->currentVersion;
 
             if (!$targetVersion) {
-                throw new \Exception("Hedef versiyon bulunamadı.");
+                throw new \Exception('Hedef versiyon bulunamadı.');
+            }
+
+            // Onay bekleyen (is_current=false ve en son yüklenen) taslak sürümlere yetkisiz erişim koruması
+            $latestVersionId = (int) $document->versions()->max('id');
+            $canViewPending = Gate::allows('viewPendingVersion', $document);
+            foreach ([$version, $targetVersion] as $checkedVersion) {
+                if (!$checkedVersion->is_current && (int) $checkedVersion->id === $latestVersionId && !$canViewPending) {
+                    abort(403, 'Onay bekleyen taslak sürümü karşılaştırma yetkiniz bulunmamaktadır.');
+                }
+            }
+
+            if ((int) $version->id === (int) $targetVersion->id) {
+                throw new \Exception('Aynı versiyonlar karşılaştırılamaz.');
             }
 
             $compareService = app(\App\Services\DocumentCompareService::class);
-            
-            // Versiyon numarasına göre sırala (eski versiyon solda, yeni versiyon sağda gösterilsin)
-            $oldVersion = $version->version_number < $targetVersion->version_number ? $version : $targetVersion;
-            $newVersion = $version->version_number > $targetVersion->version_number ? $version : $targetVersion;
 
-            if ($oldVersion->id === $newVersion->id) {
-                throw new \Exception("Aynı versiyonlar karşılaştırılamaz.");
+            // Doğal semantik sürüm numarasına göre sırala (v2.0 < v10.0, v1.2 < v1.10)
+            $cmp = version_compare((string) $version->version_number, (string) $targetVersion->version_number);
+            if ($cmp === 0) {
+                $cmp = (int) $version->id <=> (int) $targetVersion->id;
             }
+
+            $oldVersion = $cmp < 0 ? $version : $targetVersion;
+            $newVersion = $cmp < 0 ? $targetVersion : $version;
 
             $result = $compareService->compare($document, $oldVersion, $newVersion);
             return response()->json($result);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+            throw $e;
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Diff Viewer Hatası: ' . $e->getMessage() . ' File: ' . $e->getFile() . ' Line: ' . $e->getLine());
             // Sunucudaki Nginx/Apache'nin 400/500 hatalarını yakalayıp HTML sayfaya çevirmesini engellemek için HTTP 200 (OK) dönüyoruz.

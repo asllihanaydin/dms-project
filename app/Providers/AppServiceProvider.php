@@ -48,10 +48,11 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\FolderUserPermission::observe(\App\Observers\FolderPermissionObserver::class);
         Mail::extend('microsoft-graph', function (array $config) {
             return new MicrosoftGraphTransport(
-                $config['tenant_id'],
-                $config['client_id'],
-                $config['client_secret'],
-                env('MICROSOFT_FROM_ADDRESS')
+                $config['tenant_id'] ?? null,
+                $config['client_id'] ?? null,
+                $config['client_secret'] ?? null,
+                $config['from_address'] ?? config('mail.from.address'),
+                (bool) ($config['verify_peer'] ?? !app()->isLocal())
             );
         });
         Task::observe(TaskObserver::class);

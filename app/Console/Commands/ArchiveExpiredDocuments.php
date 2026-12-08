@@ -2,65 +2,73 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use App\Models\Document;
 use App\Models\AuditLog;
+use App\Models\Document;
+use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class ArchiveExpiredDocuments extends Command
 {
-    /**
-     * Komutun terminaldeki adı.
-     */
     protected $signature = 'dms:archive-expired';
 
-    /**
-     * Komutun açıklaması.
-     */
-    protected $description = 'Bölümde saklama süresi (department_retention_years) dolan aktif belgeleri sonsuz arşive (Salt Okunur) kaldırır.';
+    protected $description = 'Geçerlilik süresi (expire_at) veya bölüm saklama süresi (department_retention_years) dolan aktif belgeleri salt-okunur arşive kaldırır.';
 
-    public function handle()
+    public function handle(): int
     {
         $this->info('Sonsuz Arşiv Motoru (Kütüphaneci) çalışıyor...');
 
-        // Durumu yayında olan ve saklama süresi > 0 olan belgeleri getir
-        $documents = Document::where('status', 'published')
-            ->where('department_retention_years', '>', 0)
-            ->get();
-
+        $today = Carbon::today();
         $archivedCount = 0;
 
-        foreach ($documents as $doc) {
-            // Belgenin oluşturulma tarihine saklama yılını ekle
-            $expirationDate = $doc->created_at->addYears($doc->department_retention_years);
+        Document::whereIn('status', ['published', 'approved'])
+            ->where(function ($q) use ($today) {
+                $q->where('department_retention_years', '>', 0)
+                    ->orWhere(function ($sub) use ($today) {
+                        $sub->whereNotNull('expire_at')
+                            ->whereDate('expire_at', '<', $today);
+                    });
+            })
+            ->chunkById(100, function ($documents) use ($today, &$archivedCount) {
+                /** @var Document $doc */
+                foreach ($documents as $doc) {
+                    $retentionYears = (int) ($doc->department_retention_years ?? 0);
+                    $isExpiredByDate = $doc->expire_at !== null && Carbon::parse($doc->expire_at)->startOfDay()->lt($today);
+                    $isExpiredByRetention = $retentionYears > 0
+                        && $doc->created_at !== null
+                        && $doc->created_at->copy()->addYears($retentionYears)->isPast();
 
-            // Eğer bitiş tarihi (expire_at) varsa veya bölüm saklama süresi dolduysa
-            $isExpiredByDate = $doc->expire_at && Carbon::parse($doc->expire_at)->isPast();
-            $isExpiredByRetention = $expirationDate->isPast();
+                    if (!$isExpiredByDate && !$isExpiredByRetention) {
+                        continue;
+                    }
 
-            if ($isExpiredByDate || $isExpiredByRetention) {
-                // SİLME YOK! Sadece statüyü arşivlendi yap ve kilidi varsa aç
-                $doc->update([
-                    'status' => 'archived',
-                    'is_locked' => false,
-                    'locked_by' => null
-                ]);
+                    $previousStatus = $doc->status;
+                    $reason = $isExpiredByDate ? 'expire_at_passed' : 'department_retention_expired';
 
-                // Sistem Audit Loglarına İşle
-                AuditLog::create([
-                    'user_id' => null, // Sistem (Cron) tarafından yapıldığı için null
-                    'auditable_type' => Document::class,
-                    'auditable_id' => $doc->id,
-                    'event' => 'archived',
-                    'ip_address' => '127.0.0.1'
-                ]);
+                    // SİLME YOK! Sadece statüyü arşivlendi yap ve kilidi varsa aç
+                    $doc->update([
+                        'status'    => 'archived',
+                        'is_locked' => false,
+                        'locked_by' => null,
+                        'locked_at' => null,
+                    ]);
 
-                Log::info("SİSTEM ARŞİVİ: Belge [{$doc->document_number}] saklama süresini doldurduğu için Salt Okunur (Read-Only) arşive kaldırıldı.");
-                $archivedCount++;
-            }
-        }
+                    AuditLog::create([
+                        'user_id'        => null, // Sistem (Cron)
+                        'auditable_type' => Document::class,
+                        'auditable_id'   => $doc->id,
+                        'event'          => 'archived',
+                        'old_values'     => ['status' => $previousStatus],
+                        'new_values'     => ['status' => 'archived', 'reason' => $reason],
+                        'ip_address'     => '127.0.0.1',
+                    ]);
+
+                    Log::info("SİSTEM ARŞİVİ: Belge [{$doc->document_number}] ({$reason}) nedeniyle Salt Okunur arşive kaldırıldı.");
+                    $archivedCount++;
+                }
+            });
 
         $this->info("İşlem tamamlandı. Toplam {$archivedCount} belge arşive kaldırıldı.");
+        return self::SUCCESS;
     }
 }

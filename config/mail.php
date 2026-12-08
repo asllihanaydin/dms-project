@@ -60,6 +60,8 @@ return [
             'client_id' => env('MICROSOFT_CLIENT_ID'),
             'client_secret' => env('MICROSOFT_CLIENT_SECRET'),
             'tenant_id' => env('MICROSOFT_TENANT_ID'),
+            'from_address' => env('MICROSOFT_FROM_ADDRESS', env('MAIL_FROM_ADDRESS')),
+            'verify_peer' => (bool) env('MAIL_VERIFY_PEER', env('APP_ENV') !== 'local'),
         ],
 
         'ses' => [

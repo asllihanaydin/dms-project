@@ -17,4 +17,10 @@ class ScheduledReport extends Model
         'is_active',
         'last_run_at',
     ];
+
+    protected $casts = [
+        'is_active'    => 'boolean',
+        'last_sent_at' => 'datetime',
+        'last_run_at'  => 'datetime',
+    ];
 }

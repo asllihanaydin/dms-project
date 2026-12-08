@@ -6,10 +6,12 @@
             <h1 class="page-title">{{ __('Sistem ve Gizlilik Ayarları') }}</h1>
             <p class="text-muted">{{ __('Kurumsal gizlilik seviyelerini ve genel sistem yapılandırmasını yönetin.') }}</p>
         </div>
-        <a href="{{ route('settings.permissions.index') }}" class="btn btn-outline-primary" style="display: inline-flex; align-items: center; gap: 8px;">
+        <a href="{{ route('settings.permissions') }}" class="btn btn-outline-primary" style="display: inline-flex; align-items: center; gap: 8px;">
             <i data-lucide="shield" style="width: 18px;"></i> {{ __('Yetki Matrisi & Rol Ayarları') }}
         </a>
     </div>
+
+    @include('partials.alerts')
 
     <div class="card" style="background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 10px; padding: 24px;">
         <h3 style="margin-top: 0; margin-bottom: 16px; color: var(--primary-color);">

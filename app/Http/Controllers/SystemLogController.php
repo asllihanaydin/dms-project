@@ -5,6 +5,12 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\AuditLog;
 use App\Models\Department;
+use App\Models\Document;
+use App\Models\DocumentApproval;
+use App\Models\DocumentVersion;
+use App\Models\Folder;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\View\View;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -26,7 +32,18 @@ class SystemLogController extends Controller
 
         $auditQuery = AuditLog::with([
             'user' => fn($q) => $q->withTrashed()->with('department'),
-            'auditable' => fn($q) => $q->withTrashed()
+            'auditable' => function (MorphTo $morphTo) {
+                // Yalnızca SoftDeletes kullanan modellerde withTrashed() çağır;
+                // Task, UserDelegation, ScheduledReport gibi modellerde BadMethodCallException'ı önler.
+                $morphTo->constrain([
+                    Document::class         => fn($q) => $q->withTrashed(),
+                    Folder::class           => fn($q) => $q->withTrashed(),
+                    User::class             => fn($q) => $q->withTrashed(),
+                    Department::class       => fn($q) => $q->withTrashed(),
+                    DocumentVersion::class  => fn($q) => $q->withTrashed(),
+                    DocumentApproval::class => fn($q) => $q->withTrashed(),
+                ]);
+            },
         ])->latest();
 
         if ($userName) {
@@ -169,9 +186,14 @@ class SystemLogController extends Controller
 
             $auditQuery->chunk(400, function ($logs) use ($handle) {
                 foreach ($logs as $log) {
-                    $targetTitle = $log->auditable
-                        ? (($log->auditable->document_number ? '[' . $log->auditable->document_number . '] ' : '') . ($log->auditable->title ?? $log->auditable->name ?? ('#' . $log->auditable_id)))
-                        : ('Silinmiş Kayıt (#' . $log->auditable_id . ')');
+                    if ($log->auditable) {
+                        $docNumPrefix = !empty($log->auditable->document_number) ? '[' . $log->auditable->document_number . '] ' : '';
+                        $targetTitle = $docNumPrefix . ($log->auditable->title ?? $log->auditable->report_name ?? $log->auditable->name ?? ('#' . $log->auditable_id));
+                    } else {
+                        $targetTitle = (int) $log->auditable_id === 0
+                            ? 'Toplu İşlem'
+                            : ('Silinmiş Kayıt (#' . $log->auditable_id . ')');
+                    }
 
                     fputcsv($handle, [
                         $log->id,

@@ -76,6 +76,42 @@ class FolderService
     }
 
     /**
+     * Seçilen klasörün kendisi + tüm alt klasörlerinin ID listesini bellek içinde döngü korumalı hesaplar (Sıfır N+1).
+     *
+     * @return array<int, int>
+     */
+    public function getDescendantFolderIds(int $folderId): array
+    {
+        $childrenByParent = [];
+        foreach (Folder::select(['id', 'parent_id'])->get() as $row) {
+            if ($row->parent_id !== null) {
+                $childrenByParent[(int) $row->parent_id][] = (int) $row->id;
+            }
+        }
+
+        $result = [];
+        $visited = [];
+        $queue = [$folderId];
+
+        while (!empty($queue)) {
+            $current = array_shift($queue);
+            if (isset($visited[$current])) {
+                continue;
+            }
+            $visited[$current] = true;
+            $result[] = $current;
+
+            foreach ($childrenByParent[$current] ?? [] as $childId) {
+                if (!isset($visited[$childId])) {
+                    $queue[] = $childId;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Bellek İçi (In-Memory) Breadcrumb Üretici (Sıfır N+1 Sorgu ve Döngü Korumalı)
      */
     private function generateBreadcrumbFromMap(int $folderId, Collection $allFoldersMap): string

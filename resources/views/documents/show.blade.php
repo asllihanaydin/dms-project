@@ -1249,10 +1249,18 @@
                                     <i data-lucide="eye" style="width: 14px;"></i> {{ __('Bu Sürümü Önizle') }}
                                 </button>
                                 
-                                @if($document->versions->count() > 1)
+                                @php
+                                    $visibleCompareVersions = $document->versions
+                                        ->filter(function ($v) use ($pendingVersion, $canViewPendingVersion) {
+                                            $vIsPending = !empty($pendingVersion) && $v->id === $pendingVersion->id && !$v->is_current;
+                                            return !($vIsPending && empty($canViewPendingVersion));
+                                        })
+                                        ->sort(fn($a, $b) => version_compare((string) $b->version_number, (string) $a->version_number) ?: ($b->id <=> $a->id));
+                                @endphp
+                                @if($visibleCompareVersions->count() > 1)
                                 <div style="display: inline-flex; align-items: center; gap: 5px;">
                                     <select id="compareTarget_{{ $version->id }}" style="font-size: 0.8rem; padding: 4px 8px; height: 31px; border-radius: 4px; border: 1px solid var(--border-color); width: auto; background-color: #fff; color: var(--text-color);">
-                                        @foreach($document->versions->sortByDesc('created_at') as $v)
+                                        @foreach($visibleCompareVersions as $v)
                                             @if($v->id !== $version->id)
                                                 <option value="{{ $v->id }}" {{ $v->is_current ? 'selected' : '' }}>v{{ $v->version_number }} {{ $v->is_current ? '(Güncel)' : '' }}</option>
                                             @endif
@@ -3114,58 +3122,195 @@
         </div>
     </div>
 
-    {{-- DİFF VIEWER MODAL --}}
-    <div id="diffViewerModal" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 9999; justify-content: center; align-items: center; padding: 20px;">
-        <div class="modal-content" style="background: #fff; padding: 0; border-radius: 12px; width: 100%; height: 100%; max-width: 1600px; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); overflow: hidden;">
-            <div class="modal-header flex-between" style="padding: 20px 25px; border-bottom: 1px solid var(--border-color); background: #f8fafc;">
-                <h3 style="margin: 0; font-size: 1.25rem; display: flex; align-items: center; gap: 10px; color: var(--primary-color);">
-                    <i data-lucide="git-compare" style="width: 24px; height: 24px;"></i>
-                    {{ __('Versiyon Karşılaştırma (Diff Viewer)') }}
-                </h3>
-                <div style="display: flex; align-items: center; gap: 15px;">
-                    <div class="btn-group" role="group" style="display: flex; gap: 5px; background: #e2e8f0; padding: 4px; border-radius: 8px;">
-                        <button type="button" id="btnDiffText" class="btn btn-sm btn-primary" onclick="switchDiffMode('text')" style="border: none; border-radius: 6px; padding: 8px 16px;">
-                            <i data-lucide="file-text" style="width: 16px;"></i> Metin Modu
-                        </button>
-                        <button type="button" id="btnDiffVisual" class="btn btn-sm btn-outline-secondary" onclick="switchDiffMode('visual')" style="border: none; border-radius: 6px; padding: 8px 16px; color: #475569;">
-                            <i data-lucide="image" style="width: 16px;"></i> Görsel Mod
+    {{-- DİFF VIEWER MODAL (GELİŞMİŞ SÜRÜM KARŞILAŞTIRMA) --}}
+    @php
+        $modalCompareVersions = $document->versions
+            ->filter(function ($v) use ($pendingVersion, $canViewPendingVersion) {
+                $vIsPending = !empty($pendingVersion) && $v->id === $pendingVersion->id && !$v->is_current;
+                return !($vIsPending && empty($canViewPendingVersion));
+            })
+            ->sort(fn($a, $b) => version_compare((string) $b->version_number, (string) $a->version_number) ?: ($b->id <=> $a->id))
+            ->values();
+    @endphp
+    <div id="diffViewerModal" class="modal-overlay"
+        style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.85); z-index: 9999; justify-content: center; align-items: center; padding: 16px;"
+        onclick="if (event.target === this) closeDiffModal();">
+        <div class="modal-content"
+            style="background: #fff; padding: 0; border-radius: 12px; width: 100%; height: 100%; max-width: 1640px; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); overflow: hidden; position: relative;">
+
+            {{-- 1. ÜST BAŞLIK + SÜRÜM SEÇİCİ + MOD GEÇİŞİ --}}
+            <div class="modal-header flex-between"
+                style="padding: 14px 20px; border-bottom: 1px solid var(--border-color); background: #f8fafc; gap: 12px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <i data-lucide="git-compare" style="width: 22px; height: 22px; color: var(--primary-color);"></i>
+                    <div>
+                        <h3 style="margin: 0; font-size: 1.1rem; color: var(--primary-color); line-height: 1.2;">
+                            {{ __('Versiyon Karşılaştırma') }}
+                        </h3>
+                        <div id="diffHeaderSubtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">
+                            {{ $document->document_number }} · {{ \Illuminate\Support\Str::limit($document->title, 50) }}
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Modal İçi Hızlı Sürüm Değiştirici --}}
+                @if ($modalCompareVersions->count() > 1)
+                    <div style="display: flex; align-items: center; gap: 6px; background: #fff; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: 8px; flex-wrap: wrap;">
+                        <select id="diffModalSelectOld"
+                            style="font-size: 0.8rem; padding: 4px 8px; height: 30px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: var(--text-color);">
+                            @foreach ($modalCompareVersions as $mv)
+                                <option value="{{ $mv->id }}">v{{ $mv->version_number }}{{ $mv->is_current ? ' (Güncel)' : '' }}</option>
+                            @endforeach
+                        </select>
+                        <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 700;">↔</span>
+                        <select id="diffModalSelectNew"
+                            style="font-size: 0.8rem; padding: 4px 8px; height: 30px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: var(--text-color);">
+                            @foreach ($modalCompareVersions as $mv)
+                                <option value="{{ $mv->id }}">v{{ $mv->version_number }}{{ $mv->is_current ? ' (Güncel)' : '' }}</option>
+                            @endforeach
+                        </select>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="applyModalVersionCompare()"
+                            style="height: 30px; padding: 0 10px; font-size: 0.78rem; display: inline-flex; align-items: center; gap: 4px;">
+                            <i data-lucide="refresh-cw" style="width: 13px;"></i> {{ __('Kıyasla') }}
                         </button>
                     </div>
-                    <button type="button" onclick="closeDiffModal()" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted); padding: 0; display: flex; align-items: center;">&times;</button>
+                @endif
+
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="btn-group" role="group"
+                        style="display: flex; gap: 4px; background: #e2e8f0; padding: 3px; border-radius: 8px;">
+                        <button type="button" id="btnDiffText" class="btn btn-sm btn-primary" onclick="switchDiffMode('text')"
+                            style="border: none; border-radius: 6px; padding: 6px 14px; font-size: 0.82rem; display: inline-flex; align-items: center; gap: 6px;">
+                            <i data-lucide="file-text" style="width: 15px;"></i> {{ __('Metin Modu') }}
+                        </button>
+                        <button type="button" id="btnDiffVisual" class="btn btn-sm btn-outline-secondary" onclick="switchDiffMode('visual')"
+                            style="border: none; border-radius: 6px; padding: 6px 14px; font-size: 0.82rem; color: #475569; display: inline-flex; align-items: center; gap: 6px;">
+                            <i data-lucide="image" style="width: 15px;"></i> {{ __('Görsel Mod') }}
+                        </button>
+                    </div>
+                    <button type="button" onclick="closeDiffModal()" title="{{ __('Kapat (ESC)') }}"
+                        style="background: none; border: none; font-size: 1.6rem; line-height: 1; cursor: pointer; color: var(--text-muted); padding: 2px 6px;">&times;</button>
                 </div>
             </div>
-            
-            <div id="diffToolbarVisual" style="display: none; padding: 15px 25px; border-bottom: 1px solid var(--border-color); background: #fff; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,0.02); z-index: 10;">
-                <button type="button" id="btnToggleVisualDiff" class="btn btn-primary" onclick="toggleVisualOverlay()" style="display: none; transition: all 0.3s; box-shadow: 0 4px 6px -1px rgba(37,99,235,0.2);">
-                    <i data-lucide="layers" style="width: 18px; margin-right: 8px;"></i> <span id="toggleVisualText">Farkları İşaretle</span>
-                </button>
+
+            {{-- 2. ÖZET İSTATİSTİK VE SÜRÜM BİLGİ ŞERİDİ --}}
+            <div id="diffSummaryBar"
+                style="display: none; padding: 10px 20px; border-bottom: 1px solid var(--border-color); background: #fff; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 0.82rem;">
+                <div id="diffVersionMetaSummary" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;"></div>
+                <div id="diffStatsSummary" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"></div>
             </div>
 
-            <div id="diffLoadingSpinner" style="display: none; position: absolute; inset: 0; background: rgba(255,255,255,0.8); z-index: 50; align-items: center; justify-content: center; flex-direction: column; gap: 15px;">
-                <i data-lucide="loader" class="spin" style="width: 48px; height: 48px; color: var(--primary-color); animation: spin 1s linear infinite;"></i>
-                <span style="font-weight: 500; color: var(--text-color); font-size: 1.1rem;">Karşılaştırma İşleniyor...</span>
+            {{-- 3A. METİN MODU ARAÇ ÇUBUĞU --}}
+            <div id="diffToolbarText"
+                style="display: none; padding: 8px 20px; border-bottom: 1px solid var(--border-color); background: #f8fafc; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <div style="display: inline-flex; gap: 3px; background: #e2e8f0; padding: 3px; border-radius: 6px;">
+                        <button type="button" id="btnScopeChanges" onclick="setDiffTextScope('changes')"
+                            class="btn btn-sm btn-primary" style="border: none; border-radius: 4px; padding: 4px 10px; font-size: 0.78rem;">
+                            {{ __('Sadece Değişiklikler') }}
+                        </button>
+                        <button type="button" id="btnScopeAll" onclick="setDiffTextScope('all')"
+                            class="btn btn-sm btn-outline-secondary" style="border: none; border-radius: 4px; padding: 4px 10px; font-size: 0.78rem; color: #475569; background: transparent;">
+                            {{ __('Tüm Metin') }}
+                        </button>
+                    </div>
+
+                    <div style="display: inline-flex; gap: 3px; background: #e2e8f0; padding: 3px; border-radius: 6px;">
+                        <button type="button" id="btnLayoutSide" onclick="setDiffTextLayout('side-by-side')"
+                            class="btn btn-sm btn-primary" style="border: none; border-radius: 4px; padding: 4px 10px; font-size: 0.78rem;">
+                            {{ __('Yan Yana') }}
+                        </button>
+                        <button type="button" id="btnLayoutLine" onclick="setDiffTextLayout('line-by-line')"
+                            class="btn btn-sm btn-outline-secondary" style="border: none; border-radius: 4px; padding: 4px 10px; font-size: 0.78rem; color: #475569; background: transparent;">
+                            {{ __('Tek Sütun') }}
+                        </button>
+                    </div>
+                </div>
+
+                <div id="diffNavControls" style="display: none; align-items: center; gap: 6px;">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigateDiffBlock(-1)"
+                        style="padding: 4px 10px; font-size: 0.78rem; background: #fff;">
+                        ↑ {{ __('Önceki Fark') }}
+                    </button>
+                    <span id="diffNavCounter" style="font-size: 0.8rem; font-weight: 600; color: var(--text-color); min-width: 58px; text-align: center;">0 / 0</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigateDiffBlock(1)"
+                        style="padding: 4px 10px; font-size: 0.78rem; background: #fff;">
+                        ↓ {{ __('Sonraki Fark') }}
+                    </button>
+                </div>
+            </div>
+
+            {{-- 3B. GÖRSEL MOD ARAÇ ÇUBUĞU (ÇOK SAYFALI PDF + ZOOM + RESEMBLE OVERLAY) --}}
+            <div id="diffToolbarVisual"
+                style="display: none; padding: 10px 20px; border-bottom: 1px solid var(--border-color); background: #fff; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; box-shadow: 0 2px 4px rgba(0,0,0,0.02); z-index: 10;">
+                {{-- Çok Sayfalı PDF Sayfalama --}}
+                <div id="visualPageControls" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" id="btnVisualPrevPage" class="btn btn-sm btn-outline-secondary" onclick="changeVisualPage(-1)"
+                        style="padding: 5px 10px; font-size: 0.8rem;">
+                        ← {{ __('Önceki') }}
+                    </button>
+                    <select id="visualPageSelect" onchange="goToVisualPage(parseInt(this.value, 10))"
+                        style="font-size: 0.8rem; padding: 4px 8px; height: 31px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff;"></select>
+                    <button type="button" id="btnVisualNextPage" class="btn btn-sm btn-outline-secondary" onclick="changeVisualPage(1)"
+                        style="padding: 5px 10px; font-size: 0.8rem;">
+                        {{ __('Sonraki') }} →
+                    </button>
+                    <span id="visualPageMismatchBadge"
+                        style="display: none; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;"></span>
+                </div>
+
+                {{-- Orta: Fark İşaretleme & Yüzde --}}
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <span id="visualMismatchBadge"
+                        style="display: none; padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;"></span>
+                    <button type="button" id="btnToggleVisualDiff" class="btn btn-sm btn-primary" onclick="toggleVisualOverlay()"
+                        style="display: none; transition: all 0.2s; align-items: center; gap: 6px; padding: 6px 14px;">
+                        <i data-lucide="layers" style="width: 16px;"></i> <span id="toggleVisualText">{{ __('Farkları İşaretle') }}</span>
+                    </button>
+                </div>
+
+                {{-- Sağ: Yakınlaştırma --}}
+                <div id="visualZoomControls" style="display: none; align-items: center; gap: 4px;">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="adjustVisualZoom(-20)" style="padding: 4px 9px; font-size: 0.82rem;">−</button>
+                    <span id="visualZoomLabel" style="font-size: 0.78rem; font-weight: 600; min-width: 48px; text-align: center;">100%</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="adjustVisualZoom(20)" style="padding: 4px 9px; font-size: 0.82rem;">+</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetVisualZoom()" style="padding: 4px 9px; font-size: 0.76rem;">{{ __('Sığdır') }}</button>
+                </div>
+            </div>
+
+            <div id="diffLoadingSpinner"
+                style="display: none; position: absolute; inset: 0; background: rgba(255,255,255,0.85); z-index: 50; align-items: center; justify-content: center; flex-direction: column; gap: 14px;">
+                <i data-lucide="loader" class="spin" style="width: 44px; height: 44px; color: var(--primary-color); animation: spin 1s linear infinite;"></i>
+                <span id="diffLoadingText" style="font-weight: 600; color: var(--text-color); font-size: 1rem;">{{ __('Karşılaştırma İşleniyor...') }}</span>
             </div>
 
             <div class="modal-body" style="flex: 1; overflow: hidden; padding: 0; background: #f1f5f9; position: relative;">
                 {{-- TEXT DIFF CONTAINER --}}
-                <div id="diffTextContainer" style="height: 100%; overflow: auto; padding: 20px; background: #fff;"></div>
-                
+                <div id="diffTextContainer" style="height: 100%; overflow: auto; padding: 16px 20px; background: #fff;"></div>
+
                 {{-- VISUAL DIFF CONTAINER --}}
                 <div id="diffVisualContainer" style="display: none; height: 100%; flex-direction: column;">
-                    <div id="visualDiffError" style="display: none; color: var(--danger-color); padding: 20px; text-align: center; background: #fee2e2; margin: 20px; border-radius: 8px; border: 1px solid #fecaca;"></div>
-                    <div style="flex: 1; display: flex; gap: 2px; overflow: hidden; height: 100%; background: var(--border-color);">
+                    <div id="visualDiffError"
+                        style="display: none; color: #991b1b; padding: 16px 20px; text-align: center; background: #fef2f2; margin: 20px; border-radius: 8px; border: 1px solid #fecaca; font-size: 0.92rem;"></div>
+                    <div id="visualDiffSplitPane" style="flex: 1; display: flex; gap: 2px; overflow: hidden; height: 100%; background: var(--border-color);">
                         <!-- Left Side: Old -->
                         <div style="flex: 1; display: flex; flex-direction: column; background: #fff; overflow: hidden;">
-                            <div style="background: #f8fafc; padding: 12px; border-bottom: 1px solid var(--border-color); text-align: center; font-weight: 600; color: var(--text-color); box-shadow: 0 2px 4px rgba(0,0,0,0.02); z-index: 10;">Eski Versiyon</div>
+                            <div id="visualOldHeader"
+                                style="background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border-color); text-align: center; font-weight: 600; font-size: 0.85rem; color: var(--text-color); z-index: 10;">
+                                {{ __('Eski Versiyon') }}
+                            </div>
                             <div id="visualDiffOld" style="flex: 1; overflow: auto; padding: 20px; text-align: center; background: #e2e8f0;">
-                                <div id="visualDiffOldContent" style="display: inline-block; position: relative;"></div>
+                                <div id="visualDiffOldContent" style="display: inline-block; position: relative; transition: width 0.15s ease;"></div>
                             </div>
                         </div>
                         <!-- Right Side: New -->
                         <div style="flex: 1; display: flex; flex-direction: column; background: #fff; overflow: hidden;">
-                            <div style="background: #f8fafc; padding: 12px; border-bottom: 1px solid var(--border-color); text-align: center; font-weight: 600; color: var(--success-color); box-shadow: 0 2px 4px rgba(0,0,0,0.02); z-index: 10;">Güncel Versiyon</div>
+                            <div id="visualNewHeader"
+                                style="background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border-color); text-align: center; font-weight: 600; font-size: 0.85rem; color: var(--success-color); z-index: 10;">
+                                {{ __('Güncel Versiyon') }}
+                            </div>
                             <div id="visualDiffNew" style="flex: 1; overflow: auto; padding: 20px; text-align: center; background: #e2e8f0;">
-                                <div id="visualDiffNewContent" style="display: inline-block; position: relative;"></div>
+                                <div id="visualDiffNewContent" style="display: inline-block; position: relative; transition: width 0.15s ease;"></div>
                             </div>
                         </div>
                     </div>
@@ -3190,6 +3335,21 @@
         .d2h-code-line {
             white-space: pre-wrap !important;
         }
+        .dms-diff-focus-row td {
+            outline: 2px solid #2563eb !important;
+            outline-offset: -2px;
+            background-color: rgba(37, 99, 235, 0.08) !important;
+        }
+        .dms-diff-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
     </style>
     <!-- Diff2Html CSS -->
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/diff2html/bundles/css/diff2html.min.css" />
@@ -3206,127 +3366,481 @@
             // --- LUCIDE İKONLARI ---
             lucide.createIcons();
 
-            // --- DIFF VIEWER SCRIPTS ---
+            // --- GELİŞMİŞ DIFF VIEWER SCRIPTS (100% YEREL) ---
             window.diffData = null;
-            window.currentDiffFormat = 'side-by-side';
-            
-            window.openDiffModal = function(documentId, versionId, targetVersionId = null) {
-                document.getElementById('diffViewerModal').style.display = 'flex';
-                document.getElementById('diffTextContainer').innerHTML = '';
+            window.diffCurrentDocId = {{ (int) $document->id }};
+            window.diffTextScope = 'changes'; // 'changes' | 'all'
+            window.diffTextLayout = 'side-by-side'; // 'side-by-side' | 'line-by-line'
+            window.diffChangeBlocks = [];
+            window.diffActiveBlockIndex = -1;
+            window.visualOverlayVisible = false;
+            window.diffVisualState = {
+                loaded: false,
+                mode: 'none',
+                oldPdf: null,
+                newPdf: null,
+                oldTotalPages: 0,
+                newTotalPages: 0,
+                totalPages: 0,
+                currentPage: 1,
+                zoom: 100,
+                pageCache: {}
+            };
+
+            function escapeDiffHtml(str) {
+                if (str === null || str === undefined) return '';
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
+            function resetVisualOverlayButton() {
+                window.visualOverlayVisible = false;
+                const overlay = document.getElementById('visualDiffOverlayImage');
+                const btn = document.getElementById('btnToggleVisualDiff');
+                const btnText = document.getElementById('toggleVisualText');
+                if (overlay) overlay.style.display = 'none';
+                if (btn) {
+                    btn.classList.remove('btn-success');
+                    btn.classList.add('btn-primary');
+                }
+                if (btnText) btnText.textContent = 'Farkları İşaretle';
+            }
+
+            function resetVisualState() {
+                window.diffVisualState = {
+                    loaded: false,
+                    mode: 'none',
+                    oldPdf: null,
+                    newPdf: null,
+                    oldTotalPages: 0,
+                    newTotalPages: 0,
+                    totalPages: 0,
+                    currentPage: 1,
+                    zoom: 100,
+                    pageCache: {}
+                };
+                resetVisualOverlayButton();
                 document.getElementById('visualDiffOldContent').innerHTML = '';
                 document.getElementById('visualDiffNewContent').innerHTML = '';
-                document.getElementById('btnToggleVisualDiff').style.display = 'none';
+                document.getElementById('visualDiffOldContent').style.width = '';
+                document.getElementById('visualDiffNewContent').style.width = '';
                 document.getElementById('visualDiffError').style.display = 'none';
+                document.getElementById('visualDiffSplitPane').style.display = 'flex';
+                document.getElementById('btnToggleVisualDiff').style.display = 'none';
+                document.getElementById('visualPageControls').style.display = 'none';
+                document.getElementById('visualPageMismatchBadge').style.display = 'none';
+                document.getElementById('visualMismatchBadge').style.display = 'none';
+                document.getElementById('visualZoomControls').style.display = 'none';
+                document.getElementById('visualZoomLabel').textContent = '100%';
+            }
+
+            function renderDiffSummaryBar(data) {
+                const bar = document.getElementById('diffSummaryBar');
+                const metaEl = document.getElementById('diffVersionMetaSummary');
+                const statsEl = document.getElementById('diffStatsSummary');
+                if (!data || !data.versions) {
+                    bar.style.display = 'none';
+                    return;
+                }
+
+                const oldV = data.versions.old;
+                const newV = data.versions.new;
+                const stats = data.stats || {};
+
+                // Modal içi dropdown'ları senkronize et
+                const selOld = document.getElementById('diffModalSelectOld');
+                const selNew = document.getElementById('diffModalSelectNew');
+                if (selOld) selOld.value = String(oldV.id);
+                if (selNew) selNew.value = String(newV.id);
+
+                // Görsel panel başlıklarını gerçek sürüm bilgisiyle güncelle
+                const oldHeaderEl = document.getElementById('visualOldHeader');
+                const newHeaderEl = document.getElementById('visualNewHeader');
+                if (oldHeaderEl) oldHeaderEl.textContent = `Eski: v${oldV.version_number} (${oldV.file_name})`;
+                if (newHeaderEl) newHeaderEl.textContent = `Yeni: v${newV.version_number} (${newV.file_name})`;
+
+                metaEl.innerHTML = `
+                    <span class="dms-diff-pill" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;">
+                        Eski: v${escapeDiffHtml(oldV.version_number)} · ${escapeDiffHtml(oldV.extension)} · ${escapeDiffHtml(oldV.created_at)} (${escapeDiffHtml(oldV.uploader_name)})
+                    </span>
+                    <span style="color: var(--text-muted); font-weight: 700;">→</span>
+                    <span class="dms-diff-pill" style="background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0;">
+                        Yeni: v${escapeDiffHtml(newV.version_number)} · ${escapeDiffHtml(newV.extension)} · ${escapeDiffHtml(newV.created_at)} (${escapeDiffHtml(newV.uploader_name)})
+                    </span>
+                `;
+
+                const pills = [];
+                if (stats.is_cross_format) {
+                    pills.push(`<span class="dms-diff-pill" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;">Çapraz Format: ${escapeDiffHtml(oldV.extension)} ↔ ${escapeDiffHtml(newV.extension)}</span>`);
+                }
+                if (stats.old_text_extracted || stats.new_text_extracted) {
+                    pills.push(`<span class="dms-diff-pill" style="background: #dcfce7; color: #166534; border: 1px solid #bbf7d0;">+${Number(stats.added_lines || 0)} Eklenen</span>`);
+                    pills.push(`<span class="dms-diff-pill" style="background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;">-${Number(stats.removed_lines || 0)} Silinen</span>`);
+                    pills.push(`<span class="dms-diff-pill" style="background: #fef3c7; color: #92400e; border: 1px solid #fde68a;">${Number(stats.changed_blocks || 0)} Değişiklik Bloğu</span>`);
+                    if (stats.similarity_percent !== null && stats.similarity_percent !== undefined) {
+                        pills.push(`<span class="dms-diff-pill" style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;">Benzerlik: %${escapeDiffHtml(stats.similarity_percent)}</span>`);
+                    }
+                }
+                statsEl.innerHTML = pills.join('');
+                bar.style.display = 'flex';
+            }
+
+            window.applyModalVersionCompare = function() {
+                const selOld = document.getElementById('diffModalSelectOld');
+                const selNew = document.getElementById('diffModalSelectNew');
+                if (!selOld || !selNew) return;
+                if (selOld.value === selNew.value) {
+                    const container = document.getElementById('diffTextContainer');
+                    switchDiffMode('text');
+                    container.innerHTML = '<div class="alert alert-warning" style="margin: 20px;">Karşılaştırma için lütfen birbirinden farklı iki sürüm seçin.</div>';
+                    return;
+                }
+                window.openDiffModal(window.diffCurrentDocId, selOld.value, selNew.value);
+            };
+
+            window.openDiffModal = function(documentId, versionId, targetVersionId = null) {
+                window.diffCurrentDocId = documentId;
+                document.getElementById('diffViewerModal').style.display = 'flex';
+                document.getElementById('diffTextContainer').innerHTML = '';
+                document.getElementById('diffSummaryBar').style.display = 'none';
+                document.getElementById('diffToolbarText').style.display = 'none';
+                document.getElementById('diffNavControls').style.display = 'none';
+                resetVisualState();
+
+                document.getElementById('diffLoadingText').textContent = 'Karşılaştırma İşleniyor...';
                 document.getElementById('diffLoadingSpinner').style.display = 'flex';
                 switchDiffMode('text');
-                
-                // Alt klasör mimarisi destekli URL oluşturma
+
                 let baseUrl = '{{ url('/documents') }}';
                 let url = `${baseUrl}/${documentId}/compare/${versionId}`;
                 if (targetVersionId) {
-                    url += `?target_version=${targetVersionId}`;
+                    url += `?target_version=${encodeURIComponent(targetVersionId)}`;
                 }
-                
-                fetch(url)
-                    .then(response => response.json())
+
+                fetch(url, { headers: { 'Accept': 'application/json' } })
+                    .then(async response => {
+                        if (!response.ok) {
+                            let errMsg = `Sunucu hatası (HTTP ${response.status})`;
+                            try {
+                                const errJson = await response.json();
+                                if (errJson && errJson.message) errMsg = errJson.message;
+                            } catch (_) {}
+                            throw new Error(errMsg);
+                        }
+                        return response.json();
+                    })
                     .then(data => {
                         document.getElementById('diffLoadingSpinner').style.display = 'none';
-                        if(data.success) {
+                        if (data.success) {
                             window.diffData = data;
-                            renderTextDiff(data.text_diff);
+                            window.diffTextScope = (data.text_diff_changes && data.text_diff_changes.trim() !== '') ? 'changes' : 'all';
+                            renderDiffSummaryBar(data);
+                            updateTextScopeButtons();
+                            updateTextLayoutButtons();
+
+                            // Eğer iki dosya da görsel (PNG/JPG vb.) ise ve metin yoksa doğrudan Görsel Mod'a geç
+                            const stats = data.stats || {};
+                            if (!stats.old_text_extracted && !stats.new_text_extracted && data.visual_diff && data.visual_diff.supported && data.visual_diff.mode === 'image') {
+                                switchDiffMode('visual');
+                            } else {
+                                renderCurrentTextDiff();
+                            }
+                            if (window.lucide) lucide.createIcons();
                         } else {
-                            document.getElementById('diffTextContainer').innerHTML = `<div class="alert alert-danger" style="margin: 20px;">${data.message || 'Karşılaştırma sırasında bir hata oluştu.'}</div>`;
+                            const container = document.getElementById('diffTextContainer');
+                            container.innerHTML = '';
+                            const alertDiv = document.createElement('div');
+                            alertDiv.className = 'alert alert-danger';
+                            alertDiv.style.margin = '20px';
+                            alertDiv.textContent = data.message || 'Karşılaştırma sırasında bir hata oluştu.';
+                            container.appendChild(alertDiv);
                         }
                     })
                     .catch(err => {
                         document.getElementById('diffLoadingSpinner').style.display = 'none';
-                        document.getElementById('diffTextContainer').innerHTML = `<div class="alert alert-danger" style="margin: 20px;">Sunucu ile iletişim kurulamadı.</div>`;
+                        const container = document.getElementById('diffTextContainer');
+                        container.innerHTML = '';
+                        const alertDiv = document.createElement('div');
+                        alertDiv.className = 'alert alert-danger';
+                        alertDiv.style.margin = '20px';
+                        alertDiv.textContent = err.message || 'Sunucu ile iletişim kurulamadı.';
+                        container.appendChild(alertDiv);
                         console.error(err);
                     });
             };
-            
+
             window.closeDiffModal = function() {
                 document.getElementById('diffViewerModal').style.display = 'none';
                 window.diffData = null;
+                window.diffChangeBlocks = [];
+                window.diffActiveBlockIndex = -1;
+                resetVisualState();
             };
-            
+
+            // ESC tuşu ile modalı kapatma
+            document.addEventListener('keydown', function(e) {
+                const modal = document.getElementById('diffViewerModal');
+                if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
+                    window.closeDiffModal();
+                }
+            });
+
+            function updateTextScopeButtons() {
+                const btnChanges = document.getElementById('btnScopeChanges');
+                const btnAll = document.getElementById('btnScopeAll');
+                if (!btnChanges || !btnAll) return;
+                const isChanges = window.diffTextScope === 'changes';
+                btnChanges.className = isChanges ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-outline-secondary';
+                btnChanges.style.color = isChanges ? '#fff' : '#475569';
+                btnChanges.style.background = isChanges ? 'var(--primary-color)' : 'transparent';
+
+                btnAll.className = !isChanges ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-outline-secondary';
+                btnAll.style.color = !isChanges ? '#fff' : '#475569';
+                btnAll.style.background = !isChanges ? 'var(--primary-color)' : 'transparent';
+            }
+
+            function updateTextLayoutButtons() {
+                const btnSide = document.getElementById('btnLayoutSide');
+                const btnLine = document.getElementById('btnLayoutLine');
+                if (!btnSide || !btnLine) return;
+                const isSide = window.diffTextLayout === 'side-by-side';
+                btnSide.className = isSide ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-outline-secondary';
+                btnSide.style.color = isSide ? '#fff' : '#475569';
+                btnSide.style.background = isSide ? 'var(--primary-color)' : 'transparent';
+
+                btnLine.className = !isSide ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-outline-secondary';
+                btnLine.style.color = !isSide ? '#fff' : '#475569';
+                btnLine.style.background = !isSide ? 'var(--primary-color)' : 'transparent';
+            }
+
+            window.setDiffTextScope = function(scope) {
+                window.diffTextScope = scope;
+                updateTextScopeButtons();
+                renderCurrentTextDiff();
+            };
+
+            window.setDiffTextLayout = function(layout) {
+                window.diffTextLayout = layout;
+                updateTextLayoutButtons();
+                renderCurrentTextDiff();
+            };
+
+            function indexDiffChangeBlocks() {
+                const container = document.getElementById('diffTextContainer');
+                const navControls = document.getElementById('diffNavControls');
+                const counter = document.getElementById('diffNavCounter');
+                window.diffChangeBlocks = [];
+                window.diffActiveBlockIndex = -1;
+
+                if (!container) return;
+
+                // Side-by-side'da sol ve sağ paneller aynı satır sayısına sahip; tek taraftan ardışık değişen satır gruplarını topla
+                const primaryTable = container.querySelector('.d2h-file-side-diff tbody') || container.querySelector('.d2h-diff-tbody');
+                if (!primaryTable) {
+                    navControls.style.display = 'none';
+                    return;
+                }
+
+                const rows = Array.from(primaryTable.querySelectorAll('tr'));
+                let inChangeBlock = false;
+                rows.forEach((row) => {
+                    const isChange = !!row.querySelector('.d2h-ins, .d2h-del, .d2h-change, .d2h-code-side-emptyplaceholder');
+                    if (isChange && !inChangeBlock) {
+                        window.diffChangeBlocks.push(row);
+                        inChangeBlock = true;
+                    } else if (!isChange) {
+                        inChangeBlock = false;
+                    }
+                });
+
+                if (window.diffChangeBlocks.length > 0) {
+                    navControls.style.display = 'flex';
+                    counter.textContent = `0 / ${window.diffChangeBlocks.length}`;
+                } else {
+                    navControls.style.display = 'none';
+                }
+            }
+
+            window.navigateDiffBlock = function(delta) {
+                if (!window.diffChangeBlocks.length) return;
+                document.querySelectorAll('.dms-diff-focus-row').forEach(el => el.classList.remove('dms-diff-focus-row'));
+
+                if (window.diffActiveBlockIndex === -1) {
+                    window.diffActiveBlockIndex = delta >= 0 ? 0 : window.diffChangeBlocks.length - 1;
+                } else {
+                    window.diffActiveBlockIndex = (window.diffActiveBlockIndex + delta + window.diffChangeBlocks.length) % window.diffChangeBlocks.length;
+                }
+
+                const targetRow = window.diffChangeBlocks[window.diffActiveBlockIndex];
+                if (targetRow) {
+                    targetRow.classList.add('dms-diff-focus-row');
+                    targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    document.getElementById('diffNavCounter').textContent = `${window.diffActiveBlockIndex + 1} / ${window.diffChangeBlocks.length}`;
+                }
+            };
+
+            function renderCurrentTextDiff() {
+                const container = document.getElementById('diffTextContainer');
+                const toolbar = document.getElementById('diffToolbarText');
+                const data = window.diffData;
+
+                if (!data) return;
+
+                const stats = data.stats || {};
+                const visualSupported = !!(data.visual_diff && data.visual_diff.supported);
+
+                if (stats.is_identical) {
+                    toolbar.style.display = 'none';
+                    container.innerHTML = `
+                        <div style="max-width: 680px; margin: 40px auto; padding: 24px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; text-align: center;">
+                            <div style="font-size: 1.05rem; font-weight: 700; color: #166534; margin-bottom: 6px;">İki sürümün metin içeriği birebir aynı</div>
+                            <p style="margin: 0; font-size: 0.88rem; color: #15803d;">
+                                Sürümler arasında metinsel bir değişiklik tespit edilmedi.${visualSupported ? ' Görsel veya mizanpaj farklarını kontrol etmek için Görsel Modu kullanabilirsiniz.' : ''}
+                            </p>
+                            ${visualSupported ? '<button type="button" class="btn btn-sm btn-success" style="margin-top: 14px;" onclick="switchDiffMode(\'visual\')">Görsel Mod\'a Geç</button>' : ''}
+                        </div>
+                    `;
+                    return;
+                }
+
+                if (!stats.old_text_extracted && !stats.new_text_extracted) {
+                    toolbar.style.display = 'none';
+                    container.innerHTML = `
+                        <div style="max-width: 680px; margin: 40px auto; padding: 24px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; text-align: center;">
+                            <div style="font-size: 1.05rem; font-weight: 700; color: #92400e; margin-bottom: 6px;">Metin katmanı bulunamadı</div>
+                            <p style="margin: 0; font-size: 0.88rem; color: #b45309;">
+                                Seçilen dosyalar tarayıcıdan çekilmiş (resim tabanlı) PDF, görsel dosya veya metin çıkarılamayan bir formatta olabilir.
+                                ${visualSupported ? ' Farkları piksel bazında görmek için Görsel Modu kullanabilirsiniz.' : ''}
+                            </p>
+                            ${visualSupported ? '<button type="button" class="btn btn-sm btn-primary" style="margin-top: 14px;" onclick="switchDiffMode(\'visual\')">Görsel Mod\'a Geç</button>' : ''}
+                        </div>
+                    `;
+                    return;
+                }
+
+                const diffString = window.diffTextScope === 'all'
+                    ? (data.text_diff_all || data.text_diff || '')
+                    : (data.text_diff_changes || data.text_diff || '');
+
+                if (!diffString || diffString.trim() === '') {
+                    toolbar.style.display = 'none';
+                    container.innerHTML = '<div class="alert alert-info" style="margin: 20px;">Metin karşılaştırması için fark bulunamadı.</div>';
+                    return;
+                }
+
+                toolbar.style.display = 'flex';
+                container.innerHTML = '';
+
+                // Taranmış tek taraf uyarısı (ör. eski sürüm Word metinli, yeni sürüm taranmış resim PDF ise)
+                if (!stats.old_text_extracted || !stats.new_text_extracted) {
+                    const warn = document.createElement('div');
+                    warn.style.cssText = 'margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.84rem;';
+                    warn.textContent = !stats.old_text_extracted
+                        ? 'Uyarı: Eski sürümde okunabilir metin katmanı bulunamadı (taranmış belge olabilir). Yeni sürümdeki metin tümüyle eklenmiş gibi görünebilir.'
+                        : 'Uyarı: Yeni sürümde okunabilir metin katmanı bulunamadı (taranmış belge olabilir). Eski sürümdeki metin tümüyle silinmiş gibi görünebilir.';
+                    container.appendChild(warn);
+                }
+
+                const diffHost = document.createElement('div');
+                container.appendChild(diffHost);
+
+                const configuration = {
+                    drawFileList: false,
+                    fileListToggle: false,
+                    fileListStartVisible: false,
+                    fileContentToggle: false,
+                    matching: 'words',
+                    outputFormat: window.diffTextLayout,
+                    synchronisedScroll: true,
+                    highlight: false,
+                    renderNothingWhenEmpty: false,
+                    diffStyle: 'word'
+                };
+
+                const diff2htmlUi = new Diff2HtmlUI(diffHost, diffString, configuration);
+                diff2htmlUi.draw();
+                indexDiffChangeBlocks();
+            }
+
             window.switchDiffMode = function(mode) {
-                if(mode === 'text') {
-                    document.getElementById('btnDiffText').className = 'btn btn-sm btn-primary';
-                    document.getElementById('btnDiffText').style.color = '#fff';
-                    document.getElementById('btnDiffText').style.background = 'var(--primary-color)';
-                    document.getElementById('btnDiffVisual').className = 'btn btn-sm btn-outline-secondary';
-                    document.getElementById('btnDiffVisual').style.color = '#475569';
-                    document.getElementById('btnDiffVisual').style.background = 'transparent';
-                    
+                const btnText = document.getElementById('btnDiffText');
+                const btnVisual = document.getElementById('btnDiffVisual');
+                if (mode === 'text') {
+                    btnText.className = 'btn btn-sm btn-primary';
+                    btnText.style.color = '#fff';
+                    btnText.style.background = 'var(--primary-color)';
+                    btnVisual.className = 'btn btn-sm btn-outline-secondary';
+                    btnVisual.style.color = '#475569';
+                    btnVisual.style.background = 'transparent';
+
                     document.getElementById('diffTextContainer').style.display = 'block';
                     document.getElementById('diffVisualContainer').style.display = 'none';
                     document.getElementById('diffToolbarVisual').style.display = 'none';
+                    if (window.diffData && (window.diffData.text_diff_changes || window.diffData.text_diff_all)) {
+                        document.getElementById('diffToolbarText').style.display = 'flex';
+                    }
                 } else {
-                    document.getElementById('btnDiffText').className = 'btn btn-sm btn-outline-secondary';
-                    document.getElementById('btnDiffText').style.color = '#475569';
-                    document.getElementById('btnDiffText').style.background = 'transparent';
-                    document.getElementById('btnDiffVisual').className = 'btn btn-sm btn-primary';
-                    document.getElementById('btnDiffVisual').style.color = '#fff';
-                    document.getElementById('btnDiffVisual').style.background = 'var(--primary-color)';
-                    
+                    btnText.className = 'btn btn-sm btn-outline-secondary';
+                    btnText.style.color = '#475569';
+                    btnText.style.background = 'transparent';
+                    btnVisual.className = 'btn btn-sm btn-primary';
+                    btnVisual.style.color = '#fff';
+                    btnVisual.style.background = 'var(--primary-color)';
+
                     document.getElementById('diffTextContainer').style.display = 'none';
+                    document.getElementById('diffToolbarText').style.display = 'none';
                     document.getElementById('diffVisualContainer').style.display = 'flex';
                     document.getElementById('diffToolbarVisual').style.display = 'flex';
-                    
-                    if(window.diffData && document.getElementById('visualDiffOldContent').innerHTML === '') {
-                        renderVisualDiff(window.diffData.visual_diff.old_file_url, window.diffData.visual_diff.new_file_url, window.diffData.extension);
+
+                    if (window.diffData && !window.diffVisualState.loaded) {
+                        initVisualDiff(window.diffData.visual_diff);
                     }
                 }
             };
-            
-            // --- PERFECT SYNCHRONIZED SCROLLING ---
+
+            // --- SENKRONİZE KAYDIRMA (GÖRSEL MOD) ---
             const oldScroll = document.getElementById('visualDiffOld');
             const newScroll = document.getElementById('visualDiffNew');
-            
+
             let isSyncingLeft = false;
             let isSyncingRight = false;
-            
+
             if (oldScroll && newScroll) {
-                oldScroll.addEventListener('scroll', function(e) {
+                oldScroll.addEventListener('scroll', function() {
                     if (!isSyncingLeft) {
                         isSyncingRight = true;
                         const maxScrollY = oldScroll.scrollHeight - oldScroll.clientHeight;
                         const maxScrollX = oldScroll.scrollWidth - oldScroll.clientWidth;
-                        
                         if (maxScrollY > 0) {
-                            const percentY = oldScroll.scrollTop / maxScrollY;
-                            newScroll.scrollTop = percentY * (newScroll.scrollHeight - newScroll.clientHeight);
+                            newScroll.scrollTop = (oldScroll.scrollTop / maxScrollY) * (newScroll.scrollHeight - newScroll.clientHeight);
                         }
                         if (maxScrollX > 0) {
-                            const percentX = oldScroll.scrollLeft / maxScrollX;
-                            newScroll.scrollLeft = percentX * (newScroll.scrollWidth - newScroll.clientWidth);
+                            newScroll.scrollLeft = (oldScroll.scrollLeft / maxScrollX) * (newScroll.scrollWidth - newScroll.clientWidth);
                         }
                     }
                     isSyncingLeft = false;
                 });
-                
-                newScroll.addEventListener('scroll', function(e) {
+
+                newScroll.addEventListener('scroll', function() {
                     if (!isSyncingRight) {
                         isSyncingLeft = true;
                         const maxScrollY = newScroll.scrollHeight - newScroll.clientHeight;
                         const maxScrollX = newScroll.scrollWidth - newScroll.clientWidth;
-                        
                         if (maxScrollY > 0) {
-                            const percentY = newScroll.scrollTop / maxScrollY;
-                            oldScroll.scrollTop = percentY * (oldScroll.scrollHeight - oldScroll.clientHeight);
+                            oldScroll.scrollTop = (newScroll.scrollTop / maxScrollY) * (oldScroll.scrollHeight - oldScroll.clientHeight);
                         }
                         if (maxScrollX > 0) {
-                            const percentX = newScroll.scrollLeft / maxScrollX;
-                            oldScroll.scrollLeft = percentX * (oldScroll.scrollWidth - oldScroll.clientWidth);
+                            oldScroll.scrollLeft = (newScroll.scrollLeft / maxScrollX) * (oldScroll.scrollWidth - oldScroll.clientWidth);
                         }
                     }
                     isSyncingRight = false;
                 });
             }
 
-            window.visualOverlayVisible = false;
-            
             window.toggleVisualOverlay = function() {
                 window.visualOverlayVisible = !window.visualOverlayVisible;
                 const overlay = document.getElementById('visualDiffOverlayImage');
@@ -3335,113 +3849,292 @@
                 if (overlay) {
                     if (window.visualOverlayVisible) {
                         overlay.style.display = 'block';
-                        btn.classList.replace('btn-primary', 'btn-success');
-                        btnText.innerText = 'Farkları Gizle';
+                        btn.classList.remove('btn-primary');
+                        btn.classList.add('btn-success');
+                        btnText.textContent = 'Farkları Gizle';
                     } else {
                         overlay.style.display = 'none';
-                        btn.classList.replace('btn-success', 'btn-primary');
-                        btnText.innerText = 'Farkları İşaretle';
+                        btn.classList.remove('btn-success');
+                        btn.classList.add('btn-primary');
+                        btnText.textContent = 'Farkları İşaretle';
                     }
                 }
             };
-            
-            function renderTextDiff(diffString) {
-                if (!diffString || diffString.trim() === '') {
-                    document.getElementById('diffTextContainer').innerHTML = '<div class="alert alert-info" style="margin: 20px;">Metin karşılaştırması için sonuç bulunamadı veya dosyalar tamamen aynı.</div>';
-                    return;
+
+            function applyVisualZoom() {
+                const zoom = window.diffVisualState.zoom;
+                document.getElementById('visualZoomLabel').textContent = zoom + '%';
+                const oldWrap = document.getElementById('visualDiffOldContent');
+                const newWrap = document.getElementById('visualDiffNewContent');
+                if (zoom === 100) {
+                    oldWrap.style.width = '';
+                    newWrap.style.width = '';
+                } else {
+                    oldWrap.style.width = zoom + '%';
+                    newWrap.style.width = zoom + '%';
                 }
-                var targetElement = document.getElementById('diffTextContainer');
-                
-                // Kurumsal Standartlar - Side by Side ve Kelime Eşleştirme (Inline asla gösterilmeyecek)
-                var configuration = { 
-                    drawFileList: false, 
-                    fileListToggle: false, 
-                    fileListStartVisible: false, 
-                    fileContentToggle: false, 
-                    matching: 'words', 
-                    outputFormat: 'side-by-side', // GitHub stili bölünmüş ekran
-                    synchronisedScroll: true, 
-                    highlight: true, 
-                    renderNothingWhenEmpty: false,
-                    diffStyle: 'word' // Daha pürüzsüz kelime farklılıkları
-                };
-                
-                var diff2htmlUi = new Diff2HtmlUI(targetElement, diffString, configuration);
-                diff2htmlUi.draw();
-                diff2htmlUi.highlightCode();
             }
-            
-            async function renderVisualDiff(oldUrl, newUrl, extension) {
-                if(extension !== 'pdf') {
-                    document.getElementById('visualDiffError').style.display = 'block';
-                    document.getElementById('visualDiffError').innerText = 'Görsel karşılaştırma (Visual Diff) sadece PDF formatında desteklenmektedir.';
+
+            window.adjustVisualZoom = function(delta) {
+                window.diffVisualState.zoom = Math.max(40, Math.min(240, window.diffVisualState.zoom + delta));
+                applyVisualZoom();
+            };
+
+            window.resetVisualZoom = function() {
+                window.diffVisualState.zoom = 100;
+                applyVisualZoom();
+            };
+
+            function updateVisualMismatchBadge(mismatchPct, missingPageMsg = null) {
+                const badge = document.getElementById('visualMismatchBadge');
+                if (missingPageMsg) {
+                    badge.style.display = 'inline-flex';
+                    badge.style.background = '#fef3c7';
+                    badge.style.color = '#92400e';
+                    badge.style.border = '1px solid #fde68a';
+                    badge.textContent = missingPageMsg;
                     return;
                 }
-                document.getElementById('diffLoadingSpinner').style.display = 'flex';
-                try {
-                    // Configure PDF.js worker
-                    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-                    
-                    const renderPageToCanvas = async (url, canvasId) => {
-                        const loadingTask = pdfjsLib.getDocument(url);
-                        const pdf = await loadingTask.promise;
-                        const page = await pdf.getPage(1); // İlk sayfayı al
-                        const scale = 1.5;
-                        const viewport = page.getViewport({ scale: scale });
-                        const canvas = document.getElementById(canvasId);
-                        const context = canvas.getContext('2d');
-                        canvas.height = viewport.height;
-                        canvas.width = viewport.width;
-                        
-                        // Arka planı beyaz yap (şeffaf PDF'lerde devasa fark hatalarını önlemek için)
-                        context.fillStyle = "white";
-                        context.fillRect(0, 0, canvas.width, canvas.height);
-                        
-                        const renderContext = { canvasContext: context, viewport: viewport };
-                        await page.render(renderContext).promise;
-                        return canvas.toDataURL();
-                    };
-                    
-                    const oldDataUrl = await renderPageToCanvas(oldUrl, 'pdfCanvasOld');
-                    const newDataUrl = await renderPageToCanvas(newUrl, 'pdfCanvasNew');
-                    
-                    const oldContent = document.getElementById('visualDiffOldContent');
-                    const newContent = document.getElementById('visualDiffNewContent');
-                    
-                    const paperStyle = 'max-width: 100%; display: block; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); border-radius: 4px;';
-                    
-                    oldContent.innerHTML = `<img src="${oldDataUrl}" style="${paperStyle}" />`;
-                    
-                    // Görsel farklılıkta tam ölçülü senkronize overlay inşa edildi
-                    newContent.innerHTML = `<img src="${newDataUrl}" style="${paperStyle}" />
-                                            <img id="visualDiffOverlayImage" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0.7; display: none; pointer-events: none;" />`;
-                    
-                    // Resemble.js konfigürasyonu: Arka plan resmini tamamen gizle (transparency: 0), sadece pembe farkları göster
+                const pct = parseFloat(mismatchPct || '0');
+                badge.style.display = 'inline-flex';
+                if (pct === 0) {
+                    badge.style.background = '#dcfce7';
+                    badge.style.color = '#166534';
+                    badge.style.border = '1px solid #bbf7d0';
+                    badge.textContent = 'Görsel Fark: %0 (Birebir Aynı)';
+                } else {
+                    badge.style.background = '#fce7f3';
+                    badge.style.color = '#9d174d';
+                    badge.style.border = '1px solid #fbcfe8';
+                    badge.textContent = `Görsel Fark: %${pct.toFixed(2)}`;
+                }
+            }
+
+            function runResembleComparison(newDataUrl, oldDataUrl) {
+                return new Promise((resolve) => {
                     resemble.outputSettings({
                         errorColor: { red: 255, green: 0, blue: 255 },
                         errorType: 'flat',
-                        transparency: 0, 
+                        transparency: 0,
                         useCrossOrigin: false
                     });
-                    
-                    // DİKKAT: newDataUrl ile oldDataUrl karşılaştırıyoruz ki üretilen fark görselinin
-                    // boyutları newDataUrl (sağ taraftaki kapsayıcı) ile birebir aynı olsun.
-                    // Anti-aliasing farklılıklarını görmezden gelerek hatalı pembe vurguları engelliyoruz.
                     resemble(newDataUrl).compareTo(oldDataUrl).ignoreAntialiasing().onComplete(function(data) {
-                        document.getElementById('diffLoadingSpinner').style.display = 'none';
-                        const overlay = document.getElementById('visualDiffOverlayImage');
-                        if (overlay) {
-                            overlay.src = data.getImageDataUrl();
-                            document.getElementById('btnToggleVisualDiff').style.display = 'inline-flex';
-                        }
+                        resolve({
+                            overlayUrl: data.getImageDataUrl(),
+                            mismatchPct: data.misMatchPercentage
+                        });
                     });
+                });
+            }
+
+            async function initVisualDiff(visualInfo) {
+                const errorEl = document.getElementById('visualDiffError');
+                const splitPane = document.getElementById('visualDiffSplitPane');
+
+                if (!visualInfo || !visualInfo.supported) {
+                    splitPane.style.display = 'none';
+                    errorEl.style.display = 'block';
+                    errorEl.textContent = (visualInfo && visualInfo.unsupported_reason)
+                        ? visualInfo.unsupported_reason
+                        : 'Bu dosya formatı için görsel karşılaştırma desteklenmiyor.';
+                    window.diffVisualState.loaded = true;
+                    return;
+                }
+
+                splitPane.style.display = 'flex';
+                errorEl.style.display = 'none';
+                document.getElementById('diffLoadingText').textContent = 'Görsel karşılaştırma hazırlanıyor...';
+                document.getElementById('diffLoadingSpinner').style.display = 'flex';
+
+                try {
+                    window.diffVisualState.mode = visualInfo.mode;
+
+                    if (visualInfo.mode === 'pdf') {
+                        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+                        const [oldPdf, newPdf] = await Promise.all([
+                            pdfjsLib.getDocument(visualInfo.old_file_url).promise,
+                            pdfjsLib.getDocument(visualInfo.new_file_url).promise
+                        ]);
+
+                        window.diffVisualState.oldPdf = oldPdf;
+                        window.diffVisualState.newPdf = newPdf;
+                        window.diffVisualState.oldTotalPages = oldPdf.numPages;
+                        window.diffVisualState.newTotalPages = newPdf.numPages;
+                        window.diffVisualState.totalPages = Math.max(oldPdf.numPages, newPdf.numPages);
+                        window.diffVisualState.currentPage = 1;
+                        window.diffVisualState.loaded = true;
+
+                        // Sayfa seçiciyi doldur
+                        const pageSelect = document.getElementById('visualPageSelect');
+                        pageSelect.innerHTML = '';
+                        for (let p = 1; p <= window.diffVisualState.totalPages; p++) {
+                            const opt = document.createElement('option');
+                            opt.value = String(p);
+                            opt.textContent = `Sayfa ${p} / ${window.diffVisualState.totalPages}`;
+                            pageSelect.appendChild(opt);
+                        }
+                        document.getElementById('visualPageControls').style.display = 'flex';
+                        document.getElementById('visualZoomControls').style.display = 'flex';
+
+                        const mismatchPagesEl = document.getElementById('visualPageMismatchBadge');
+                        if (oldPdf.numPages !== newPdf.numPages) {
+                            mismatchPagesEl.style.display = 'inline-flex';
+                            mismatchPagesEl.textContent = `Sayfa Farkı · Eski: ${oldPdf.numPages} sayfa, Yeni: ${newPdf.numPages} sayfa`;
+                        } else {
+                            mismatchPagesEl.style.display = 'none';
+                        }
+
+                        await renderPdfVisualPage(1);
+                    } else if (visualInfo.mode === 'image') {
+                        const loadImageToDataUrl = (url, canvasId) => new Promise((resolve, reject) => {
+                            const img = new Image();
+                            img.onload = () => {
+                                const canvas = document.getElementById(canvasId);
+                                canvas.width = img.naturalWidth;
+                                canvas.height = img.naturalHeight;
+                                const ctx = canvas.getContext('2d');
+                                ctx.fillStyle = '#ffffff';
+                                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                                ctx.drawImage(img, 0, 0);
+                                resolve(canvas.toDataURL('image/png'));
+                            };
+                            img.onerror = () => reject(new Error('Görsel dosya yüklenemedi.'));
+                            img.src = url;
+                        });
+
+                        const [oldDataUrl, newDataUrl] = await Promise.all([
+                            loadImageToDataUrl(visualInfo.old_file_url, 'pdfCanvasOld'),
+                            loadImageToDataUrl(visualInfo.new_file_url, 'pdfCanvasNew')
+                        ]);
+
+                        const comparison = await runResembleComparison(newDataUrl, oldDataUrl);
+                        renderVisualImages(oldDataUrl, newDataUrl, comparison.overlayUrl, comparison.mismatchPct, false, false);
+                        document.getElementById('visualZoomControls').style.display = 'flex';
+                        window.diffVisualState.loaded = true;
+                        document.getElementById('diffLoadingSpinner').style.display = 'none';
+                    }
                 } catch (error) {
                     document.getElementById('diffLoadingSpinner').style.display = 'none';
-                    document.getElementById('visualDiffError').style.display = 'block';
-                    document.getElementById('visualDiffError').innerText = 'Görsel işlenirken bir hata oluştu: ' + error.message;
+                    errorEl.style.display = 'block';
+                    errorEl.textContent = 'Görsel işlenirken bir hata oluştu: ' + (error.message || 'Bilinmeyen hata');
                     console.error(error);
                 }
             }
+
+            async function renderPdfPageToDataUrl(pdfDoc, pageNum, canvasId) {
+                const page = await pdfDoc.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 1.5 });
+                const canvas = document.getElementById(canvasId);
+                const context = canvas.getContext('2d');
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+                context.fillStyle = '#ffffff';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                await page.render({ canvasContext: context, viewport: viewport }).promise;
+                return canvas.toDataURL('image/png');
+            }
+
+            function renderVisualImages(oldDataUrl, newDataUrl, overlayUrl, mismatchPct, oldMissing, newMissing) {
+                const oldContent = document.getElementById('visualDiffOldContent');
+                const newContent = document.getElementById('visualDiffNewContent');
+                const paperStyle = 'width: 100%; max-width: 100%; display: block; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.12); border-radius: 4px; background: #fff;';
+
+                resetVisualOverlayButton();
+
+                if (oldMissing) {
+                    oldContent.innerHTML = `<div style="padding: 40px 24px; background: #fff; border: 1px dashed #cbd5e1; border-radius: 8px; color: #64748b; max-width: 420px; margin: 40px auto;">
+                        <strong>Bu sayfa eski sürümde mevcut değil</strong><br>
+                        <span style="font-size: 0.84rem;">Eski sürüm toplam ${window.diffVisualState.oldTotalPages} sayfadır.</span>
+                    </div>`;
+                } else {
+                    oldContent.innerHTML = `<img src="${oldDataUrl}" style="${paperStyle}" alt="Eski sürüm" />`;
+                }
+
+                if (newMissing) {
+                    newContent.innerHTML = `<div style="padding: 40px 24px; background: #fff; border: 1px dashed #cbd5e1; border-radius: 8px; color: #64748b; max-width: 420px; margin: 40px auto;">
+                        <strong>Bu sayfa yeni sürümde kaldırılmış</strong><br>
+                        <span style="font-size: 0.84rem;">Yeni sürüm toplam ${window.diffVisualState.newTotalPages} sayfadır.</span>
+                    </div>`;
+                } else {
+                    newContent.innerHTML = `<img src="${newDataUrl}" style="${paperStyle}" alt="Yeni sürüm" />` +
+                        (overlayUrl ? `<img id="visualDiffOverlayImage" src="${overlayUrl}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0.7; display: none; pointer-events: none;" alt="Görsel fark katmanı" />` : '');
+                }
+
+                const toggleBtn = document.getElementById('btnToggleVisualDiff');
+                if (oldMissing) {
+                    toggleBtn.style.display = 'none';
+                    updateVisualMismatchBadge(null, 'Yeni Eklenen Sayfa');
+                } else if (newMissing) {
+                    toggleBtn.style.display = 'none';
+                    updateVisualMismatchBadge(null, 'Kaldırılan Sayfa');
+                } else {
+                    toggleBtn.style.display = 'inline-flex';
+                    updateVisualMismatchBadge(mismatchPct);
+                }
+
+                applyVisualZoom();
+                if (oldScroll) oldScroll.scrollTop = 0;
+                if (newScroll) newScroll.scrollTop = 0;
+            }
+
+            async function renderPdfVisualPage(pageNum) {
+                const state = window.diffVisualState;
+                if (pageNum < 1 || pageNum > state.totalPages) return;
+
+                state.currentPage = pageNum;
+                document.getElementById('visualPageSelect').value = String(pageNum);
+                document.getElementById('btnVisualPrevPage').disabled = (pageNum <= 1);
+                document.getElementById('btnVisualNextPage').disabled = (pageNum >= state.totalPages);
+
+                if (state.pageCache[pageNum]) {
+                    const c = state.pageCache[pageNum];
+                    renderVisualImages(c.oldDataUrl, c.newDataUrl, c.overlayUrl, c.mismatchPct, c.oldMissing, c.newMissing);
+                    document.getElementById('diffLoadingSpinner').style.display = 'none';
+                    return;
+                }
+
+                document.getElementById('diffLoadingText').textContent = `Sayfa ${pageNum} / ${state.totalPages} karşılaştırılıyor...`;
+                document.getElementById('diffLoadingSpinner').style.display = 'flex';
+
+                try {
+                    const oldMissing = pageNum > state.oldTotalPages;
+                    const newMissing = pageNum > state.newTotalPages;
+
+                    const oldDataUrl = oldMissing ? null : await renderPdfPageToDataUrl(state.oldPdf, pageNum, 'pdfCanvasOld');
+                    const newDataUrl = newMissing ? null : await renderPdfPageToDataUrl(state.newPdf, pageNum, 'pdfCanvasNew');
+
+                    let overlayUrl = null;
+                    let mismatchPct = null;
+                    if (!oldMissing && !newMissing) {
+                        const cmp = await runResembleComparison(newDataUrl, oldDataUrl);
+                        overlayUrl = cmp.overlayUrl;
+                        mismatchPct = cmp.mismatchPct;
+                    }
+
+                    state.pageCache[pageNum] = { oldDataUrl, newDataUrl, overlayUrl, mismatchPct, oldMissing, newMissing };
+                    renderVisualImages(oldDataUrl, newDataUrl, overlayUrl, mismatchPct, oldMissing, newMissing);
+                } catch (err) {
+                    document.getElementById('visualDiffError').style.display = 'block';
+                    document.getElementById('visualDiffError').textContent = 'Sayfa işlenirken hata oluştu: ' + (err.message || 'Bilinmeyen hata');
+                    console.error(err);
+                } finally {
+                    document.getElementById('diffLoadingSpinner').style.display = 'none';
+                }
+            }
+
+            window.changeVisualPage = function(delta) {
+                const target = window.diffVisualState.currentPage + delta;
+                if (target >= 1 && target <= window.diffVisualState.totalPages) {
+                    renderPdfVisualPage(target);
+                }
+            };
+
+            window.goToVisualPage = function(pageNum) {
+                if (pageNum >= 1 && pageNum <= window.diffVisualState.totalPages) {
+                    renderPdfVisualPage(pageNum);
+                }
+            };
 
             // --- TOM SELECT (AKILLI ARAMA) ENTEGRASYONU ---
             // Sayfadaki ilgili tüm select kutularını bul ve akıllı hale getir

@@ -67,8 +67,8 @@ class UserService
         $user->syncRoles([$data['role']]);
 
         // === MERKEZİ API (SSO) ENTEGRASYONU ===
-        $apiKey = env('CENTRAL_SSO_API_KEY');
-        $centralUrl = rtrim(env('CENTRAL_SSO_URL'), '/');
+        $apiKey = (string) config('services.central_sso.api_key', '');
+        $centralUrl = rtrim((string) config('services.central_sso.url', ''), '/');
 
         $response = Http::timeout(5)->withHeaders([
             'X-App-Key' => $apiKey,
@@ -94,8 +94,8 @@ class UserService
     {
         $user = User::where('is_active', false)->findOrFail($userId);
 
-        $apiKey = env('CENTRAL_SSO_API_KEY');
-        $centralUrl = rtrim((string) env('CENTRAL_SSO_URL'), '/');
+        $apiKey = (string) config('services.central_sso.api_key', '');
+        $centralUrl = rtrim((string) config('services.central_sso.url', ''), '/');
 
         if (!empty($centralUrl) && !empty($apiKey)) {
             try {

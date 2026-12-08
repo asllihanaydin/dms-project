@@ -11,18 +11,18 @@
         </p>
     </div>
 
-    @if (session('success'))
-        <div class="alert alert-success mt-20"
-            style="padding: 15px; background: #dcfce7; color: #166534; border-radius: 8px;">
-            ✅ {{ session('success') }}
-        </div>
-    @endif
+    @include('partials.alerts')
 
     <div class="doc-detail-layout mt-20">
         <aside class="doc-tabs-sidebar card glass-card">
             <ul class="vertical-tabs" id="delegationTabs">
                 <li class="tab-item active" data-target="tab-given">📤 {{ __('Verdiğim Vekaletler') }}</li>
                 <li class="tab-item" data-target="tab-received">📥 {{ __('Bana Verilen Vekaletler') }}</li>
+                @if (!empty($isAdmin))
+                    <li class="tab-item" data-target="tab-admin-all">
+                        🛡️ {{ __('Tüm Aktif Vekaletler') }} ({{ $allActiveDelegations->count() }})
+                    </li>
+                @endif
             </ul>
         </aside>
 
@@ -40,13 +40,13 @@
                             <select name="proxy_id" class="form-control" required>
                                 <option value="">{{ __('-- Personel Seçin --') }}</option>
                                 @foreach ($users as $u)
-                                    <option value="{{ $u->id }}">{{ $u->name }}</option>
+                                    <option value="{{ $u->id }}" {{ (string) old('proxy_id') === (string) $u->id ? 'selected' : '' }}>{{ $u->name }}</option>
                                 @endforeach
                             </select>
                         </div>
                         <div class="form-group">
                             <label>{{ __('Sebep') }} <span class="text-danger">*</span></label>
-                            <input type="text" name="reason" class="form-control"
+                            <input type="text" name="reason" value="{{ old('reason') }}" class="form-control"
                                 placeholder="{{ __('Örn: Yıllık İzin, Sağlık Raporu') }}" required>
                             @error('reason')
                                 <span class="text-danger"
@@ -57,11 +57,11 @@
                         </div>
                         <div class="form-group">
                             <label>{{ __('Başlangıç Tarihi') }} <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="start_date" class="form-control" required>
+                            <input type="datetime-local" name="start_date" value="{{ old('start_date') }}" class="form-control" required>
                         </div>
                         <div class="form-group">
                             <label>{{ __('Bitiş Tarihi') }} <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="end_date" class="form-control" required>
+                            <input type="datetime-local" name="end_date" value="{{ old('end_date') }}" class="form-control" required>
                         </div>
                     </div>
                     <div class="text-right mt-15">
@@ -179,6 +179,61 @@
                     </table>
                 </div>
             </div>
+
+            @if (!empty($isAdmin))
+                <div id="tab-admin-all" class="tab-pane" style="display: none;">
+                    <h2 style="color: var(--primary-color); margin-bottom: 12px;">🛡️ {{ __('Sistemdeki Tüm Aktif ve Bekleyen Vekaletler') }}</h2>
+                    <p class="text-muted" style="margin-bottom: 18px; font-size: 0.9rem;">
+                        {{ __('Yönetici yetkisiyle kurum genelindeki aktif veya ileri tarihli vekaletleri denetleyebilir, gerekirse sonlandırabilirsiniz.') }}
+                    </p>
+                    <div class="table-responsive">
+                        <table class="table modern-table">
+                            <thead>
+                                <tr>
+                                    <th>{{ __('Yetkiyi Devreden') }}</th>
+                                    <th>{{ __('Vekil Personel') }}</th>
+                                    <th>{{ __('Tarih Aralığı') }}</th>
+                                    <th>{{ __('Sebep') }}</th>
+                                    <th>{{ __('Durum') }}</th>
+                                    <th>{{ __('İşlem') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($allActiveDelegations as $admDel)
+                                    <tr>
+                                        <td><strong>{{ $admDel->delegator?->name ?? __('Silinmiş Personel') }}</strong></td>
+                                        <td>{{ $admDel->proxy?->name ?? __('Silinmiş Personel') }}</td>
+                                        <td style="font-size: 0.85rem;">
+                                            {{ $admDel->start_date->format('d.m.Y H:i') }} — {{ $admDel->end_date->format('d.m.Y H:i') }}
+                                        </td>
+                                        <td>{{ $admDel->reason ?? '-' }}</td>
+                                        <td>
+                                            @if (now()->gte($admDel->start_date))
+                                                <span class="badge badge-success">🟢 {{ __('Aktif') }}</span>
+                                            @else
+                                                <span class="badge badge-warning">⏳ {{ __('Bekliyor') }}</span>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            <form action="{{ route('profile.delegations.destroy', $admDel->id) }}" method="POST"
+                                                onsubmit="return confirm('{{ __('Bu kullanıcıya ait vekaleti yönetici yetkisiyle sonlandırmak istediğinize emin misiniz?') }}');">
+                                                @csrf @method('DELETE')
+                                                <button class="btn btn-sm btn-danger">{{ __('Sonlandır') }}</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted p-15">
+                                            {{ __('Sistemde aktif veya ileri tarihli vekalet bulunmuyor.') }}
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @endif
         </main>
     </div>
 @endsection

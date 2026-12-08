@@ -29,8 +29,10 @@ class UserGroupController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255|unique:user_groups,name',
             'description' => 'nullable|string',
-            'is_active' => 'boolean'
+            'is_active' => 'nullable|boolean',
         ]);
+
+        $validated['is_active'] = $request->boolean('is_active');
 
         UserGroup::create($validated);
         return back()->with('success', 'Kullanıcı grubu oluşturuldu.');
@@ -41,8 +43,11 @@ class UserGroupController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255|unique:user_groups,name,' . $userGroup->id,
             'description' => 'nullable|string',
-            'is_active' => 'boolean'
+            'is_active' => 'nullable|boolean',
         ]);
+
+        // Checkbox kaldırıldığında formdan gelmediği için boolean() ile açıkça false olarak işlenir
+        $validated['is_active'] = $request->boolean('is_active');
 
         $userGroup->update($validated);
         return back()->with('success', 'Grup başarıyla güncellendi.');

@@ -14,6 +14,13 @@
         </div>
 
         <div class="header-actions" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <a id="btnExportDocumentsCsv"
+                href="{{ route('documents.export-csv', request()->query()) }}"
+                class="btn btn-outline-success"
+                style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; font-weight: 600;"
+                title="{{ __('Aktif filtrelere uyan belgeleri Excel uyumlu CSV olarak indir') }}">
+                <i data-lucide="file-spreadsheet" style="width: 18px;"></i> {{ __('Excel / CSV Aktar') }}
+            </a>
             <a href="{{ route('documents.calendar') }}" class="btn btn-outline-primary"
                 style="display: flex; align-items: center; gap: 8px; padding: 12px 18px; font-weight: 600;">
                 <i data-lucide="calendar-range" style="width: 18px;"></i> {{ __('Belge Takvimi') }}
@@ -191,8 +198,8 @@
                 </div>
             </div>
 
-            {{-- 2. Satır: Departman, Klasör, Doküman Tipi, Etiket ve Özel Durum Filtreleri --}}
-            <div style="display: grid; grid-template-columns: 1.2fr 1.4fr 1.2fr 1fr auto; gap: 14px; align-items: flex-end;">
+            {{-- 2. Satır: Departman, Klasör (+Alt Klasörler), Doküman Tipi, Etiket, Sıralama --}}
+            <div style="display: grid; grid-template-columns: 1.15fr 1.45fr 1.1fr 0.95fr 1.15fr; gap: 14px; align-items: flex-end; margin-bottom: 12px;">
                 {{-- Departman --}}
                 <div>
                     <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
@@ -211,9 +218,17 @@
 
                 {{-- Klasör --}}
                 <div>
-                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
-                        {{ __('Klasör / Dizin') }}
-                    </label>
+                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 8px;">
+                        <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin: 0;">
+                            {{ __('Klasör / Dizin') }}
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.74rem; font-weight: 600; color: var(--primary-color); cursor: pointer; margin: 0;"
+                            title="{{ __('Seçili klasörün tüm alt klasörlerindeki belgeleri de listele') }}">
+                            <input type="checkbox" id="includeSubfoldersFilter" name="include_subfolders" value="1"
+                                {{ (!request()->has('include_subfolders') || request()->boolean('include_subfolders')) ? 'checked' : '' }}>
+                            {{ __('Alt klasörler dahil') }}
+                        </label>
+                    </div>
                     <select id="folderFilter" name="folder_id" class="form-control"
                         style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
                         <option value="">{{ __('Tüm Klasörler') }}</option>
@@ -257,8 +272,28 @@
                     </select>
                 </div>
 
-                {{-- Özel Checkbox Filtreleri ve Sıfırlama --}}
-                <div style="display: flex; align-items: center; gap: 12px; height: 40px;">
+                {{-- Sıralama --}}
+                <div>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
+                        {{ __('Sıralama') }}
+                    </label>
+                    <select id="sortFilter" name="sort" class="form-control"
+                        style="width: 100%; height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.88rem;">
+                        <option value="newest" {{ request('sort', 'newest') === 'newest' ? 'selected' : '' }}>{{ __('En Yeni (Yüklenme)') }}</option>
+                        <option value="oldest" {{ request('sort') === 'oldest' ? 'selected' : '' }}>{{ __('En Eski (Yüklenme)') }}</option>
+                        <option value="updated_desc" {{ request('sort') === 'updated_desc' ? 'selected' : '' }}>{{ __('Son Güncellenen') }}</option>
+                        <option value="expire_asc" {{ request('sort') === 'expire_asc' ? 'selected' : '' }}>{{ __('Bitiş Tarihi Yaklaşan') }}</option>
+                        <option value="review_asc" {{ request('sort') === 'review_asc' ? 'selected' : '' }}>{{ __('Gözden Geçirme Yaklaşan') }}</option>
+                        <option value="title_asc" {{ request('sort') === 'title_asc' ? 'selected' : '' }}>{{ __('Başlık (A → Z)') }}</option>
+                        <option value="title_desc" {{ request('sort') === 'title_desc' ? 'selected' : '' }}>{{ __('Başlık (Z → A)') }}</option>
+                        <option value="number_asc" {{ request('sort') === 'number_asc' ? 'selected' : '' }}>{{ __('Doküman Kodu (A → Z)') }}</option>
+                    </select>
+                </div>
+            </div>
+
+            {{-- 3. Satır: Özel Durum Filtreleri ve Sıfırlama --}}
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; color: #b45309; background: #fffbeb; border: 1px solid #fcd34d; padding: 7px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap;">
                         <input type="checkbox" id="isLockedFilter" name="is_locked" value="1" {{ request()->boolean('is_locked') ? 'checked' : '' }}>
                         <i data-lucide="lock" style="width: 14px;"></i> {{ __('Sadece Kilitli') }}
@@ -268,12 +303,12 @@
                         <input type="checkbox" id="reviewDueFilter" name="review_due" value="1" {{ request()->boolean('review_due') ? 'checked' : '' }}>
                         <i data-lucide="calendar-clock" style="width: 14px;"></i> {{ __('Gözden Geçirme Yaklaşan') }}
                     </label>
-
-                    <a href="{{ route('documents.index') }}" class="btn btn-outline-secondary" title="{{ __('Tüm Filtreleri Temizle') }}"
-                        style="height: 38px; padding: 0 12px; display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; white-space: nowrap;">
-                        <i data-lucide="rotate-ccw" style="width: 14px;"></i> {{ __('Sıfırla') }}
-                    </a>
                 </div>
+
+                <a href="{{ route('documents.index') }}" class="btn btn-outline-secondary" title="{{ __('Tüm Filtreleri Temizle') }}"
+                    style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; white-space: nowrap;">
+                    <i data-lucide="rotate-ccw" style="width: 14px;"></i> {{ __('Filtreleri Sıfırla') }}
+                </a>
             </div>
         </form>
     </div>
@@ -301,10 +336,14 @@
             const privacyFilter = document.getElementById('privacyFilter');
             const departmentFilter = document.getElementById('departmentFilter');
             const folderFilter = document.getElementById('folderFilter');
+            const includeSubfoldersFilter = document.getElementById('includeSubfoldersFilter');
             const docTypeFilter = document.getElementById('docTypeFilter');
             const tagFilter = document.getElementById('tagFilter');
+            const sortFilter = document.getElementById('sortFilter');
             const isLockedFilter = document.getElementById('isLockedFilter');
             const reviewDueFilter = document.getElementById('reviewDueFilter');
+            const exportCsvBtn = document.getElementById('btnExportDocumentsCsv');
+            const exportCsvBaseUrl = '{{ route('documents.export-csv') }}';
             const listContainer = document.getElementById('document-list-container');
             const spinner = document.getElementById('searchSpinner');
             const saveFilterForm = document.getElementById('saveCurrentFilterForm');
@@ -315,6 +354,7 @@
             let debounceTimer;
 
             function collectCurrentFilters() {
+                const folderVal = folderFilter ? folderFilter.value : '';
                 return {
                     q: searchInput ? searchInput.value.trim() : '',
                     start_date: startDate ? startDate.value : '',
@@ -322,13 +362,28 @@
                     status: statusFilter ? statusFilter.value : '',
                     privacy: privacyFilter ? privacyFilter.value : '',
                     department_id: departmentFilter ? departmentFilter.value : '',
-                    folder_id: folderFilter ? folderFilter.value : '',
+                    folder_id: folderVal,
+                    include_subfolders: (folderVal && includeSubfoldersFilter && !includeSubfoldersFilter.checked) ? '0' : '',
                     document_type_id: docTypeFilter ? docTypeFilter.value : '',
                     tag_id: tagFilter ? tagFilter.value : '',
+                    sort: (sortFilter && sortFilter.value && sortFilter.value !== 'newest') ? sortFilter.value : '',
                     is_locked: (isLockedFilter && isLockedFilter.checked) ? '1' : '',
                     review_due: (reviewDueFilter && reviewDueFilter.checked) ? '1' : ''
                 };
             }
+
+            function syncExportCsvUrl(filters) {
+                if (!exportCsvBtn) return;
+                const exportUrl = new URL(exportCsvBaseUrl, window.location.origin);
+                Object.keys(filters).forEach(key => {
+                    if (filters[key] !== '' && filters[key] !== null && filters[key] !== undefined) {
+                        exportUrl.searchParams.set(key, filters[key]);
+                    }
+                });
+                exportCsvBtn.href = exportUrl.toString();
+            }
+
+            syncExportCsvUrl(collectCurrentFilters());
 
             if (saveFilterForm && savedFiltersJsonInput) {
                 saveFilterForm.addEventListener('submit', function () {
@@ -343,7 +398,9 @@
                 listContainer.style.opacity = '0.5';
 
                 debounceTimer = setTimeout(() => {
-                    fetchDocuments(collectCurrentFilters());
+                    const filters = collectCurrentFilters();
+                    syncExportCsvUrl(filters);
+                    fetchDocuments(filters);
                 }, 350);
             };
 
@@ -355,8 +412,10 @@
                 privacyFilter,
                 departmentFilter,
                 folderFilter,
+                includeSubfoldersFilter,
                 docTypeFilter,
                 tagFilter,
+                sortFilter,
                 isLockedFilter,
                 reviewDueFilter
             ].forEach(el => {

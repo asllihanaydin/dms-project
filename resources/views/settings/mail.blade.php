@@ -2,7 +2,7 @@
 
 @section('content')
     <div class="page-header"
-        style="background: var(--surface-color); padding: 25px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 25px; display: flex; align-items: center; justify-content: space-between;">
+        style="background: var(--surface-color); padding: 25px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 25px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;">
         <div style="display: flex; align-items: center; gap: 15px;">
             <div style="background: #eef2ff; color: var(--accent-color); padding: 15px; border-radius: 12px;">
                 <i data-lucide="mail-open" style="width: 32px; height: 32px;"></i>
@@ -11,9 +11,22 @@
                 <h1 class="page-title" style="margin-bottom: 5px; font-size: 1.5rem; color: var(--primary-color);">
                     {{ __('Mail Şablonları Yönetimi') }}</h1>
                 <p class="text-muted" style="margin: 0;">
-                    {{ __('Sistemin otomatik göndereceği e-postaların içeriklerini yönetin.') }}</p>
+                    {{ __('Sistemin otomatik göndereceği e-postaların içeriklerini yönetin ve mail bağlantısını test edin.') }}</p>
             </div>
         </div>
+
+        {{-- Hızlı Test Maili Gönder Formu --}}
+        <form action="{{ route('settings.mail.test') }}" method="POST"
+            style="display: flex; align-items: center; gap: 8px; background: #f8fafc; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 10px; flex-wrap: wrap;">
+            @csrf
+            <input type="email" name="test_email" value="{{ old('test_email', auth()->user()->email) }}" required
+                class="form-control" placeholder="test@koksan.com"
+                style="height: 36px; min-width: 220px; font-size: 0.85rem; padding: 6px 10px;">
+            <button type="submit" class="btn btn-sm btn-outline-primary"
+                style="height: 36px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap;">
+                <i data-lucide="send" style="width: 15px;"></i> {{ __('Test Maili Gönder') }}
+            </button>
+        </form>
     </div>
 
     @include('partials.alerts')
@@ -23,7 +36,8 @@
         @method('PUT')
 
         @php
-            // Veritabanından geldiğini varsaydığımız şablon verileri ve Akıllı Etiket eşleştirmeleri
+            $savedTemplates = is_array($settings['templates'] ?? null) ? $settings['templates'] : [];
+            // Veritabanından gelen şablon verileri ve Akıllı Etiket eşleştirmeleri
             $mailTemplates = [
                 [
                     'key' => 'physical_receipt',
@@ -31,10 +45,14 @@
                     'icon' => 'inbox',
                     'color' => '#d97706',
                     'bg' => '#fffbeb',
-                    'subject_val' => __('Fiziksel Evrak Teslimat Bildirimi - {document_code}'),
-                    'body_val' => __(
-                        "Merhaba {user_name},\n\nSistemimize eklenen {document_code} kayıt numaralı '{document_name}' isimli evrakın ıslak imzalı fiziksel kopyası size zimmetlenmiştir.\n\nLütfen evrakı fiziki olarak teslim aldığınızda aşağıdaki butona tıklayarak sistem üzerinden onaylayınız:\n\n{action_url}\n\nİyi çalışmalar.",
-                    ),
+                    'subject_val' => $savedTemplates['physical_receipt']['subject']
+                        ?? $settings['mail_subject_physical_receipt']
+                        ?? __('Fiziksel Evrak Teslimat Bildirimi - {document_code}'),
+                    'body_val' => $savedTemplates['physical_receipt']['body']
+                        ?? $settings['mail_template_physical_receipt']
+                        ?? __(
+                            "Merhaba {user_name},\n\nSistemimize eklenen {document_code} kayıt numaralı '{document_name}' isimli evrakın ıslak imzalı fiziksel kopyası size zimmetlenmiştir.\n\nLütfen evrakı fiziki olarak teslim aldığınızda aşağıdaki butona tıklayarak sistem üzerinden onaylayınız:\n\n{action_url}\n\nİyi çalışmalar.",
+                        ),
                     'smart_tags' => [
                         '{user_name}' => ['label' => __('Personel Adı'), 'icon' => 'user', 'preview' => 'Ahmet Yılmaz'],
                         '{document_code}' => [
@@ -63,10 +81,14 @@
                     'icon' => 'zap',
                     'color' => '#0f766e',
                     'bg' => '#f0fdfa',
-                    'subject_val' => __('Onayınız Bekleniyor: {document_name} ({document_code})'),
-                    'body_val' => __(
-                        "Sayın {user_name},\n\nYeni bir belge onay akışına girmiştir ve {step_order}. Adım onaycısı olarak incelemeniz beklenmektedir.\n\nBelge Detayları:\nBelge: {document_name}\nKodu: {document_code}\n\nBelgeyi incelemek ve kararınızı (Onay/Red) iletmek için lütfen aşağıdaki adrese gidin:\n{action_url}\n\nTeşekkürler.",
-                    ),
+                    'subject_val' => $savedTemplates['workflow_pending']['subject']
+                        ?? $settings['mail_subject_workflow_pending']
+                        ?? __('Onayınız Bekleniyor: {document_name} ({document_code})'),
+                    'body_val' => $savedTemplates['workflow_pending']['body']
+                        ?? $settings['mail_template_workflow_pending']
+                        ?? __(
+                            "Sayın {user_name},\n\nYeni bir belge onay akışına girmiştir ve {step_order}. Adım onaycısı olarak incelemeniz beklenmektedir.\n\nBelge Detayları:\nBelge: {document_name}\nKodu: {document_code}\n\nBelgeyi incelemek ve kararınızı (Onay/Red) iletmek için lütfen aşağıdaki adrese gidin:\n{action_url}\n\nTeşekkürler.",
+                        ),
                     'smart_tags' => [
                         '{user_name}' => ['label' => __('Personel Adı'), 'icon' => 'user', 'preview' => 'Ayşe Demir'],
                         '{document_code}' => ['label' => __('Evrak Kodu'), 'icon' => 'hash', 'preview' => 'TAL-045'],
@@ -93,11 +115,12 @@
                     'icon' => 'folder-lock',
                     'color' => '#4338ca',
                     'bg' => '#e0e7ff',
-                    'subject_val' =>
-                        $settings['mail_subject_folder_permission'] ?? __('Yeni Klasör Yetkisi: {folder_name}'),
-                    'body_val' =>
-                        $settings['mail_template_folder_permission'] ??
-                        __(
+                    'subject_val' => $savedTemplates['folder_permission']['subject']
+                        ?? $settings['mail_subject_folder_permission']
+                        ?? __('Yeni Klasör Yetkisi: {folder_name}'),
+                    'body_val' => $savedTemplates['folder_permission']['body']
+                        ?? $settings['mail_template_folder_permission']
+                        ?? __(
                             "Sayın {user_name},\n\n{assigner_name} tarafından size '{folder_name}' klasörü için '{permission_level}' yetkisi tanımlanmıştır.\n\nİyi çalışmalar.",
                         ),
                     'smart_tags' => [
@@ -197,8 +220,8 @@
                                 <div style="padding: 15px 20px; border-bottom: 1px solid #f1f5f9; background: #fff;">
                                     <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 5px;">
                                         {{ __('Kimden:') }}
-                                        <strong style="color: var(--text-color);">{{ __('DMS Sistem Bildirimleri') }}
-                                            &lt;noreply@sirket.com&gt;</strong>
+                                        <strong style="color: var(--text-color);">{{ config('mail.from.name', 'KÖKSAN DMS') }}
+                                            &lt;{{ config('mail.mailers.microsoft-graph.from_address') ?: config('mail.from.address') }}&gt;</strong>
                                     </div>
                                     <div style="font-size: 1.1rem; font-weight: 600; color: var(--primary-color);"
                                         id="preview_subject_{{ $template['key'] }}">

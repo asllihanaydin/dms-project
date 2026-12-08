@@ -174,7 +174,7 @@ Route::middleware(['auth'])->group(function () {
 
     // --- KLASÖRLER (FOLDERS) ---
     // YENİ: Folders resource rotasına Menü Kalkanı eklendi
-    Route::resource('folders', FolderController::class)->middleware('can:menu.folders');
+    Route::resource('folders', FolderController::class)->except(['create'])->middleware('can:menu.folders');
     // Klasör Dış Paylaşım (Bilgilendirmede Bulun — Klasör ve Tüm Alt Ağacı)
     Route::post('/folders/{folder}/share', [FolderController::class, 'shareExternal'])->name('folders.share');
     // Klasör İçi Özel ACL (Normal Kullanıcılar için, Policy ile korunur)
@@ -190,6 +190,8 @@ Route::middleware(['auth'])->group(function () {
 
     // --- FAZ 4: ÇÖP KUTUSU (RECYCLE BIN / TRASH) ---
     Route::get('/trash', [\App\Http\Controllers\TrashController::class, 'index'])->name('trash.index');
+    Route::post('/trash/bulk/restore', [\App\Http\Controllers\TrashController::class, 'bulkRestore'])->name('trash.bulk.restore');
+    Route::delete('/trash/bulk/force', [\App\Http\Controllers\TrashController::class, 'bulkForceDelete'])->name('trash.bulk.force-delete');
     Route::post('/trash/{type}/{id}/restore', [\App\Http\Controllers\TrashController::class, 'restore'])->name('trash.restore');
     Route::delete('/trash/{type}/{id}/force', [\App\Http\Controllers\TrashController::class, 'forceDelete'])->name('trash.force-delete');
 
@@ -200,6 +202,10 @@ Route::middleware(['auth'])->group(function () {
     // YENİ: Raporlar sayfasına Menü Kalkanı eklendi
     Route::get('/reports', [ReportEngineController::class, 'index'])->name('reports.index')->middleware('can:menu.reports');
     Route::post('/reports/store', [ReportEngineController::class, 'store'])->name('reports.store');
+    Route::patch('/reports/{report}/toggle', [ReportEngineController::class, 'toggle'])->name('reports.toggle');
+    Route::post('/reports/{report}/run-now', [ReportEngineController::class, 'runNow'])->name('reports.run-now');
+    Route::get('/reports/{report}/download', [ReportEngineController::class, 'download'])->name('reports.download');
+    Route::delete('/reports/{report}', [ReportEngineController::class, 'destroy'])->name('reports.destroy');
 
     // ---  FİZİKSEL EVRAK YÖNETİMİ ---
     Route::post('/documents/{document}/physical', [\App\Http\Controllers\DocumentPhysicalController::class, 'store'])->name('physical.store');
@@ -239,6 +245,11 @@ Route::middleware(['auth'])->group(function () {
         // --- KURUMSAL BELGE VE SÖZLEŞME TAKVİMİ ---
         Route::get('/calendar', [\App\Http\Controllers\DocumentCalendarController::class, 'index'])
             ->name('calendar')
+            ->middleware('can:menu.documents');
+
+        // --- FİLTRELENMİŞ BELGE LİSTESİ EXCEL/CSV AKTARIMI ---
+        Route::get('/export-csv', [DocumentController::class, 'exportCsv'])
+            ->name('export-csv')
             ->middleware('can:menu.documents');
 
         Route::get('/{document}/edit', [DocumentController::class, 'edit'])->name('edit');
@@ -328,7 +339,7 @@ Route::middleware(['auth'])->group(function () {
     // --- KÖKSAN BPM: SÜREÇ TASARIM MERKEZİ ---
     // ==========================================================================
     Route::middleware(['can:menu.process_templates'])->group(function () {
-        Route::resource('process-templates', \App\Http\Controllers\ProcessTemplateController::class);
+        Route::resource('process-templates', \App\Http\Controllers\ProcessTemplateController::class)->except(['show']);
         Route::post('process-templates/{template}/stages', [\App\Http\Controllers\ProcessStageController::class, 'store'])->name('process-stages.store');
         Route::patch('process-templates/{template}/stages/reorder', [\App\Http\Controllers\ProcessStageController::class, 'updateOrder'])->name('process-stages.reorder');
         Route::delete('process-stages/{stage}', [\App\Http\Controllers\ProcessStageController::class, 'destroy'])->name('process-stages.destroy');
@@ -345,7 +356,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('tasks/{task}/approve-closure', [\App\Http\Controllers\TaskClosureController::class, 'approveClosure'])->name('tasks.approve-closure');
         Route::post('tasks/{task}/reject-closure', [\App\Http\Controllers\TaskClosureController::class, 'rejectClosure'])->name('tasks.reject-closure');
         Route::get('tasks/{task}/closure-document', [\App\Http\Controllers\TaskClosureController::class, 'downloadDocument'])->name('tasks.closure-document');
-        Route::resource('tasks', \App\Http\Controllers\TaskController::class);
+        Route::resource('tasks', \App\Http\Controllers\TaskController::class)->except(['destroy']);
         Route::post('tasks/{task}/reopen', [\App\Http\Controllers\TaskClosureController::class, 'reopenTask'])
             ->name('tasks.reopen')
             ->middleware('can:menu.tasks');
@@ -390,6 +401,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/notifications', [SystemSettingsController::class, 'updateNotificationSettings'])->name('notifications.update');
         Route::get('/mail', [MailSettingsController::class, 'index'])->name('mail');
         Route::match(['post', 'put'], '/mail', [MailSettingsController::class, 'update'])->name('mail.update');
+        Route::post('/mail/test', [MailSettingsController::class, 'sendTestMail'])->name('mail.test');
 
         // ZORUNLU KULLANICI GRUPLARI
         Route::resource('user-groups', \App\Http\Controllers\UserGroupController::class)->except(['create', 'show', 'edit'])->middleware('can:menu.user_groups');

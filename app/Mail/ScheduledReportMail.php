@@ -15,7 +15,9 @@ class ScheduledReportMail extends Mailable
 
     public function __construct(
         public string $reportName,
-        public string $filePath
+        public string $filePath,
+        public string $extension = 'csv',
+        public string $mimeType = 'text/csv'
     ) {}
 
     public function envelope(): Envelope
@@ -27,18 +29,22 @@ class ScheduledReportMail extends Mailable
 
     public function content(): Content
     {
-        // Basit bir metin içeriği (Blade oluşturmadan direkt HTML yazabiliriz)
+        $safeTitle = e($this->reportName);
+
         return new Content(
-            htmlString: "<h3>KÖKSAN DMS Otomatik Raporlama Sistemi</h3><p>Talep etmiş olduğunuz <strong>{$this->reportName}</strong> başlıklı rapor ektedir.</p><p>İyi çalışmalar.</p>"
+            htmlString: "<h3>KÖKSAN DMS Otomatik Raporlama Sistemi</h3><p>Talep etmiş olduğunuz <strong>{$safeTitle}</strong> başlıklı rapor ektedir.</p><p>İyi çalışmalar.</p>"
         );
     }
 
     public function attachments(): array
     {
+        $safeFileName = preg_replace('/[\\\\\/:*?"<>|]+/', '_', trim($this->reportName)) ?: 'rapor';
+        $ext = ltrim(strtolower($this->extension), '.') ?: 'csv';
+
         return [
             Attachment::fromPath($this->filePath)
-                ->as($this->reportName . '.csv')
-                ->withMime('text/csv'),
+                ->as($safeFileName . '.' . $ext)
+                ->withMime($this->mimeType ?: 'text/csv'),
         ];
     }
 }
