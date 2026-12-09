@@ -423,6 +423,15 @@ class DocumentController extends Controller
             }
         }
 
+        $iso10013Compliance = app(\App\Services\Iso10013ComplianceService::class)->evaluateDocument($document, true);
+        $headerMeta = $this->stamperService->getHeaderMetadata($document);
+        $supportsControlledPdf = $document->currentVersion
+            ? $this->stamperService->supportsControlledPdf(
+                (string) ($document->currentVersion->mime_type ?? ''),
+                (string) ($document->currentVersion->file_path ?? '')
+            )
+            : false;
+
         return view('documents.show', compact(
             'document',
             'breadcrumb',
@@ -434,7 +443,10 @@ class DocumentController extends Controller
             'pendingVersion',
             'canViewPendingVersion',
             'isPreviewingPending',
-            'udfInfo'
+            'udfInfo',
+            'iso10013Compliance',
+            'headerMeta',
+            'supportsControlledPdf'
         ));
     }
 
@@ -635,10 +647,22 @@ class DocumentController extends Controller
         }
 
         // =========================================================================
-        // 1. ON-THE-FLY ISO ANTET BASIMI (PDF Dosyaları İçin Tek Doğruluk Kaynağı)
+        // 1. ON-THE-FLY ISO ANTET BASIMI (PDF + İstenirse DOCX/XLSX/Görsel -> Antetli Kontrollü PDF)
         // =========================================================================
         $stampedPdfBinary = null;
-        if ($mimeType === 'application/pdf') {
+        $effectiveMimeType = $mimeType;
+        $effectiveFilename = $cleanFilename;
+
+        if ($requestedFormat === 'controlled_pdf' && $this->stamperService->supportsControlledPdf($mimeType, $path)) {
+            try {
+                $document->setRelation('currentVersion', $version);
+                $stampedPdfBinary = $this->stamperService->renderControlledPdf($document);
+                $effectiveMimeType = 'application/pdf';
+                $effectiveFilename = preg_replace('/\.[^.]+$/', '', $cleanFilename) . '_antetli.pdf';
+            } catch (Exception $e) {
+                Log::error('Antetli Kontrollü PDF Üretim Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
+            }
+        } elseif ($mimeType === 'application/pdf') {
             try {
                 $document->setRelation('currentVersion', $version);
                 $stampedPdfBinary = $this->stamperService->stampPdf($document);
@@ -653,7 +677,7 @@ class DocumentController extends Controller
         if ($document->privacy_level === 'strictly_confidential') {
             $supportedWatermarkMimes = ['application/pdf', 'image/jpeg', 'image/png', 'text/html'];
 
-            if (in_array($mimeType, $supportedWatermarkMimes)) {
+            if (in_array($effectiveMimeType, $supportedWatermarkMimes)) {
                 $tmpStampedPath = null;
                 try {
                     $watermarkText = sprintf("Erişim: %s - IP: %s - Tarih: %s", Auth::user()->name, $request->ip(), now()->format('d.m.Y H:i'));
@@ -666,12 +690,12 @@ class DocumentController extends Controller
                     }
 
                     // Servis dosyayı RAM'de işler ve binary döner (Antetli PDF üzerine DLP filigranı basılır)
-                    $watermarkedContent = $watermarkService->applyWatermark($sourceForWatermark, $mimeType, $watermarkText);
+                    $watermarkedContent = $watermarkService->applyWatermark($sourceForWatermark, $effectiveMimeType, $watermarkText);
 
                     return response($watermarkedContent)
-                        ->header('Content-Type', $isHtmlFile ? 'application/octet-stream' : $mimeType)
+                        ->header('Content-Type', $isHtmlFile && $stampedPdfBinary === null ? 'application/octet-stream' : $effectiveMimeType)
                         ->header('X-Content-Type-Options', 'nosniff')
-                        ->header('Content-Disposition', $disposition . '; filename="' . $cleanFilename . '"');
+                        ->header('Content-Disposition', $disposition . '; filename="' . $effectiveFilename . '"');
                 } catch (Exception $e) {
                     Log::error('DLP Güvenlik Filigranı Basım Hatası: ' . $e->getMessage());
                     abort(500, 'Güvenlik protokolü (Filigranlama) başarısız oldu. Veri sızıntısını önlemek amacıyla indirme işlemi durduruldu.');
@@ -690,7 +714,7 @@ class DocumentController extends Controller
             return response($stampedPdfBinary)
                 ->header('Content-Type', 'application/pdf')
                 ->header('X-Content-Type-Options', 'nosniff')
-                ->header('Content-Disposition', $disposition . '; filename="' . $cleanFilename . '"');
+                ->header('Content-Disposition', $disposition . '; filename="' . $effectiveFilename . '"');
         }
 
         // Antet basılamayan PDF veya PDF Dışı Dosyalar
@@ -728,7 +752,26 @@ class DocumentController extends Controller
         $documentTypes = DocumentType::where('is_active', true)
             ->orderBy('name')->get();
 
-        return view('documents.edit', compact('document', 'flatFolders', 'privacyLevels', 'tags', 'departments', 'documentTypes'));
+        $isoCatalog = app(\App\Services\IsoStandardCatalogService::class);
+        $isoStandards = array_values(array_filter(
+            $isoCatalog->active(),
+            static fn (array $s) => empty($s['is_core'])
+        ));
+        $autoMatchedIsoIds = array_values(array_map(
+            static fn (array $s) => (string) $s['id'],
+            $isoCatalog->resolveApplicableStandards($document)
+        ));
+
+        return view('documents.edit', compact(
+            'document',
+            'flatFolders',
+            'privacyLevels',
+            'tags',
+            'departments',
+            'documentTypes',
+            'isoStandards',
+            'autoMatchedIsoIds'
+        ));
     }
 
     /**
@@ -783,6 +826,19 @@ class DocumentController extends Controller
                     }
                 }
 
+                $mergedMetadata = array_key_exists('metadata', $validated) ? $validated['metadata'] : $document->metadata;
+                if (is_array($mergedMetadata)) {
+                    if (($mergedMetadata['iso_origin'] ?? 'internal') !== 'external') {
+                        $mergedMetadata['iso_origin'] = 'internal';
+                        unset($mergedMetadata['iso_external_source']);
+                    }
+                    if (isset($mergedMetadata['iso_standards']) && is_array($mergedMetadata['iso_standards'])) {
+                        $mergedMetadata['iso_standards'] = array_values(array_unique(array_filter(array_map('strval', $mergedMetadata['iso_standards']))));
+                    } else {
+                        unset($mergedMetadata['iso_standards']);
+                    }
+                }
+
                 // 5. Belgeyi Güncelle (related_department_id OBSERVER TARAFINDAN SENKRONİZE EDİLİR)
                 $document->update([
                     'title' => $validated['title'],
@@ -790,12 +846,12 @@ class DocumentController extends Controller
                     'document_number' => $newDocumentNumber,
                     'document_type_id' => $validated['document_type_id'],
                     'privacy_level' => $validated['privacy_level'],
-                    'department_retention_years' => $validated['department_retention_years'] ?? null,
-                    'archive_retention_years' => $validated['archive_retention_years'] ?? null,
+                    'department_retention_years' => isset($validated['department_retention_years']) && $validated['department_retention_years'] !== '' ? (int) $validated['department_retention_years'] : 0,
+                    'archive_retention_years' => isset($validated['archive_retention_years']) && $validated['archive_retention_years'] !== '' ? (int) $validated['archive_retention_years'] : 0,
                     'expire_at' => $validated['expire_at'] ?? null,
                     'review_at' => $validated['review_at'] ?? null,
                     'validity_description' => $validated['validity_description'] ?? null,
-                    'metadata' => array_key_exists('metadata', $validated) ? $validated['metadata'] : $document->metadata,
+                    'metadata' => $mergedMetadata,
                 ]);
 
                 // 6. Etiketleri Güncelle (Sync: Eskileri siler, yenileri ekler)

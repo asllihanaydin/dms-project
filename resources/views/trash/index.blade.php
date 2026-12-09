@@ -8,8 +8,9 @@
                 <i data-lucide="trash-2" style="width: 30px; height: 30px;"></i>
             </div>
             <div>
-                <h1 class="page-title" style="margin: 0 0 4px 0; font-size: 1.45rem; color: var(--primary-color);">
+                <h1 class="page-title" style="margin: 0 0 4px 0; font-size: 1.45rem; color: var(--primary-color); display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
                     {{ __('Çöp Kutusu ve Kalıcı İmha Merkezi (Recycle Bin)') }}
+                    @include('partials.iso10013-tip', ['tip' => 'trash_disposition'])
                 </h1>
                 <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
                     {{ __('Silinmiş (Soft Delete) belgeleri ve klasörleri tek tek veya toplu olarak geri yükleyebilir, gerekçeli olarak kalıcı imha edebilirsiniz.') }}

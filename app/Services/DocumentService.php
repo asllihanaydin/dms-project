@@ -50,7 +50,15 @@ class DocumentService
         return DB::transaction(function () use ($data, $file) {
 
             $expireAt = !empty($data['is_indefinite']) ? null : ($data['expire_at'] ?? null);
-            
+
+            $metadata = $data['metadata'] ?? null;
+            if (is_array($metadata) && ($metadata['iso_origin'] ?? 'internal') !== 'external') {
+                if (array_key_exists('iso_origin', $metadata)) {
+                    $metadata['iso_origin'] = 'internal';
+                }
+                unset($metadata['iso_external_source']);
+            }
+
             // 1. Ana Dokümanı Oluştur (Değişmeyen üst veri - Metadata)
             /** @var Document $document */
             $document = Document::create([
@@ -59,7 +67,9 @@ class DocumentService
                 'document_number' => $data['document_number'],
                 'document_type_id' => $data['document_type_id'],
                 'related_department_id' => $data['related_department_id'] ?? null,
-                'metadata' => $data['metadata'] ?? null,
+                'department_retention_years' => isset($data['department_retention_years']) && $data['department_retention_years'] !== '' ? (int) $data['department_retention_years'] : 0,
+                'archive_retention_years' => isset($data['archive_retention_years']) && $data['archive_retention_years'] !== '' ? (int) $data['archive_retention_years'] : 0,
+                'metadata' => $metadata,
                 'privacy_level' => $data['privacy_level'],
                 'expire_at' => $expireAt,
                 'review_at' => !empty($data['review_at']) ? $data['review_at'] : null,

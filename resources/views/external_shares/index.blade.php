@@ -62,9 +62,10 @@
     {{-- ÜST BAŞLIK --}}
     <div class="flex-between mb-20" style="flex-wrap: wrap; gap: 12px;">
         <div>
-            <h1 style="font-size: 1.55rem; font-weight: 800; margin: 0; display: flex; align-items: center; gap: 10px; color: var(--text-color);">
+            <h1 style="font-size: 1.55rem; font-weight: 800; margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--text-color);">
                 <i data-lucide="share-2" style="color: var(--primary-color); width: 26px; height: 26px;"></i>
                 {{ __('Dış Paylaşım Kontrol Merkezi') }}
+                @include('partials.iso10013-tip', ['tip' => 'external_share'])
             </h1>
             <p class="text-muted" style="margin: 4px 0 0 0; font-size: 0.88rem;">
                 {{ __('Kurum dışına açılmış tüm güvenli belge bağlantılarını, erişim sayaçlarını, PIN korumasını ve anlık iptal işlemlerini tek merkezden yönetin.') }}

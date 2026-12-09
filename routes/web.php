@@ -252,11 +252,21 @@ Route::middleware(['auth'])->group(function () {
             ->name('export-csv')
             ->middleware('can:menu.documents');
 
+        // --- ISO 10013:2021 DOKÜMAN ANA LİSTESİ (MASTER DOCUMENT LIST) ---
+        Route::get('/master-list', [\App\Http\Controllers\Iso10013Controller::class, 'masterList'])
+            ->name('master-list')
+            ->middleware('can:menu.documents');
+        Route::get('/master-list/export', [\App\Http\Controllers\Iso10013Controller::class, 'exportMasterList'])
+            ->name('master-list.export')
+            ->middleware('can:menu.documents');
+
         Route::get('/{document}/edit', [DocumentController::class, 'edit'])->name('edit');
         Route::put('/{document}', [DocumentController::class, 'update'])->name('update');
         Route::delete('/{document}', [DocumentController::class, 'destroy'])->name('destroy');
         Route::patch('/{document}/move', [DocumentController::class, 'move'])->name('move');
         Route::get('/{document}/compare/{version}', [DocumentController::class, 'compareVersions'])->name('compare')->middleware('sensitive');
+        Route::post('/{document}/iso10013-check', [\App\Http\Controllers\Iso10013Controller::class, 'checkDocument'])->name('iso10013.check')->middleware('sensitive');
+        Route::get('/{document}/iso10013-report', [\App\Http\Controllers\Iso10013Controller::class, 'downloadDocumentReport'])->name('iso10013.report')->middleware('sensitive');
 
         // Versiyon Yönetimi (Update / Delete / ISO 9001 Rollback)
         Route::put('/{document}/versions/{version}', [DocumentController::class, 'updateVersion'])->name('versions.update');
@@ -427,6 +437,14 @@ Route::middleware(['auth'])->group(function () {
 
         // 4. Roller ve Yetki Matrisleri Yönetimi
         Route::resource('roles', \App\Http\Controllers\Admin\RoleController::class)->except(['create', 'show']);
+
+        // 5. Dinamik ISO Standartları ve Kural Motoru Yönetimi
+        Route::get('/iso-standards', [\App\Http\Controllers\Admin\IsoStandardController::class, 'index'])->name('iso-standards.index');
+        Route::post('/iso-standards', [\App\Http\Controllers\Admin\IsoStandardController::class, 'store'])->name('iso-standards.store');
+        Route::put('/iso-standards/{standardId}', [\App\Http\Controllers\Admin\IsoStandardController::class, 'update'])->name('iso-standards.update');
+        Route::patch('/iso-standards/{standardId}/toggle', [\App\Http\Controllers\Admin\IsoStandardController::class, 'toggle'])->name('iso-standards.toggle');
+        Route::delete('/iso-standards/{standardId}', [\App\Http\Controllers\Admin\IsoStandardController::class, 'destroy'])->name('iso-standards.destroy');
+        Route::post('/iso-standards/reset-defaults', [\App\Http\Controllers\Admin\IsoStandardController::class, 'resetDefaults'])->name('iso-standards.reset');
 
         // Rolün detayına (edit) girildiğinde 4 sekmeli UI açılacak. 
         Route::put('/roles/{role}/matrix/global', [\App\Http\Controllers\Admin\RoleMatrixController::class, 'updateGlobal'])->name('roles.matrix.global');

@@ -90,6 +90,8 @@ class BatchUploadItemRequest extends FormRequest
             'privacy_level' => [$mode === 'new' ? 'required' : 'nullable', 'string', Rule::in($privacyLevels)],
             'is_indefinite' => ['nullable', 'boolean'],
             'review_at' => ['nullable', 'date'],
+            'department_retention_years' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'archive_retention_years' => ['nullable', 'integer', 'min:0', 'max:100'],
             'validity_description' => ['nullable', 'string', 'max:1000'],
             'expire_at' => [
                 'nullable',

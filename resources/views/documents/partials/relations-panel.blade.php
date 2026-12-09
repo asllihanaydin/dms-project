@@ -1,9 +1,10 @@
 <div id="tab-relations" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
     <div class="tab-header flex-between" style="margin-bottom: 25px; flex-wrap: wrap; gap: 15px;">
         <div>
-            <h2 style="font-size: 1.25rem; margin-bottom: 5px; display: flex; align-items: center; gap: 8px;">
+            <h2 style="font-size: 1.25rem; margin-bottom: 5px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <i data-lucide="git-branch" style="width: 22px; color: var(--primary-color);"></i>
                 {{ __('İlişkili Dokümanlar ve ISO Hiyerarşisi') }}
+                @include('partials.iso10013-tip', ['tip' => 'document_relations'])
             </h2>
             <p class="text-muted" style="font-size: 0.9rem; margin: 0;">
                 {{ __('Bu dokümanın bağlı olduğu üst prosedürler, alt talimat/formlar ve atıf yapılan ilgili dokümanlar.') }}

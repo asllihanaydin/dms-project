@@ -14,6 +14,9 @@
         if (localStorage.getItem('sidebarCollapsed') === 'true') {
             document.documentElement.classList.add('sidebar-collapsed');
         }
+        if (localStorage.getItem('iso10013TipsEnabled') === 'false') {
+            document.documentElement.classList.add('iso10013-tips-hidden');
+        }
     </script>
 
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -159,6 +162,91 @@
 
         @keyframes pulse-red { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); } 70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
 
+        /* --- ISO 10013:2021 BAĞLAMSAL İPUCU ROZETLERİ & POPOVER --- */
+        html.iso10013-tips-hidden .iso10013-tip-trigger,
+        html.iso10013-tips-hidden .iso10013-tab-clause {
+            display: none !important;
+        }
+        .iso10013-tab-clause {
+            font-size: 0.64rem;
+            font-weight: 700;
+            color: #1d4ed8;
+            background: #eff6ff;
+            border: 1px solid #dbeafe;
+            padding: 1px 6px;
+            border-radius: 999px;
+            white-space: nowrap;
+            margin-left: auto;
+        }
+        .iso10013-tip-trigger {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 8px 2px 5px;
+            margin-left: 6px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            color: #1d4ed8;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 999px;
+            cursor: pointer;
+            vertical-align: middle;
+            line-height: 1.3;
+            transition: all 0.15s ease;
+        }
+        .iso10013-tip-trigger:hover,
+        .iso10013-tip-trigger:focus {
+            background: #dbeafe;
+            border-color: #3b82f6;
+            color: #1e3a8a;
+            outline: none;
+        }
+        .iso10013-tip-dot {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #2563eb;
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: 800;
+            font-style: italic;
+            font-family: Georgia, serif;
+        }
+        #iso10013Popover {
+            position: fixed;
+            z-index: 10050;
+            width: 340px;
+            max-width: calc(100vw - 24px);
+            background: #ffffff;
+            border: 1px solid #bfdbfe;
+            border-top: 3px solid #1d4ed8;
+            border-radius: 10px;
+            box-shadow: 0 18px 36px -10px rgba(15, 23, 42, 0.25);
+            padding: 14px 16px;
+            display: none;
+        }
+        .iso10013-topbar-menu {
+            position: absolute;
+            top: 44px;
+            right: 0;
+            width: 270px;
+            background: #fff;
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            box-shadow: 0 14px 30px rgba(15, 23, 42, 0.15);
+            padding: 12px;
+            display: none;
+            z-index: 1020;
+        }
+        .iso10013-topbar-menu.show {
+            display: block;
+        }
+
         @media (max-width: 768px) { .brand-text { display: none; } }
 
         .app-container { display: flex; min-height: 100vh; width: 100%; margin: 0; padding: 0; gap: 0 !important; }
@@ -233,6 +321,12 @@
                             <a href="{{ route('documents.calendar') }}" class="nav-link {{ request()->routeIs('documents.calendar') ? 'active' : '' }}">
                                 <i data-lucide="calendar-range" class="nav-icon"></i>
                                 <span class="nav-text">{{ __('Belge & Sözleşme Takvimi') }}</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('documents.master-list') }}" class="nav-link {{ request()->routeIs('documents.master-list*') ? 'active' : '' }}">
+                                <i data-lucide="clipboard-check" class="nav-icon"></i>
+                                <span class="nav-text">{{ __('ISO 10013 Ana Liste') }}</span>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -317,6 +411,7 @@
                                     <li><a href="{{ route('admin.departments.index') }}" class="nav-link {{ request()->routeIs('admin.departments.*') ? 'active' : '' }}"><i data-lucide="building-2" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Tesis ve Departmanlar') }}</span></a></li>
                                     <li><a href="{{ route('admin.document-types.index') }}" class="nav-link {{ request()->routeIs('admin.document-types.*') ? 'active' : '' }}"><i data-lucide="file-type" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Doküman Tipleri') }}</span></a></li>
                                     <li><a href="{{ route('admin.roles.index') }}" class="nav-link {{ request()->routeIs('admin.roles.*') ? 'active' : '' }}"><i data-lucide="shield" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Roller ve Yetkiler') }}</span></a></li>
+                                    <li><a href="{{ route('admin.iso-standards.index') }}" class="nav-link {{ request()->routeIs('admin.iso-standards.*') ? 'active' : '' }}"><i data-lucide="award" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('ISO Standartları & Kurallar') }}</span></a></li>
                                     <li><a href="{{ route('settings.notifications') }}" class="nav-link {{ request()->routeIs('settings.notifications') ? 'active' : '' }}"><i data-lucide="bell" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Otomatik Raporlar') }}</span></a></li>
                                     <li><a href="{{ route('settings.mail') }}" class="nav-link {{ request()->routeIs('settings.mail') ? 'active' : '' }}"><i data-lucide="mail" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Mail Şablonları') }}</span></a></li>
                                     <li><a href="{{ route('settings.intents.index') }}" class="nav-link {{ request()->routeIs('settings.intents.*') ? 'active' : '' }}"><i data-lucide="bot" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Asistan Eğitimi') }}</span></a></li>
@@ -378,7 +473,37 @@
                         <div class="search-bar-mini"></div>
                     </div>
 
-                    <div class="header-actions flex-between" style="gap: 20px;">
+                    <div class="header-actions flex-between" style="gap: 16px;">
+                        {{-- ISO 10013:2021 İpuçları & Hızlı Rehber Menüsü --}}
+                        <div class="iso10013-topbar-wrapper" style="position: relative;">
+                            <button type="button" id="iso10013TopbarBtn" title="{{ __('ISO 10013:2021 Rehberi ve İpuçları') }}"
+                                style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                                <i data-lucide="award" style="width: 15px; height: 15px;"></i>
+                                <span>ISO 10013</span>
+                            </button>
+                            <div id="iso10013TopbarMenu" class="iso10013-topbar-menu">
+                                <div style="font-size: 0.74rem; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0;">
+                                    ISO 10013:2021 Uyum Yardımı
+                                </div>
+                                <label style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px; border-radius: 8px; background: #f8fafc; cursor: pointer; font-size: 0.83rem; font-weight: 600; color: #334155; margin-bottom: 8px;">
+                                    <span>{{ __('Ekran İpuçlarını Göster') }}</span>
+                                    <input type="checkbox" id="iso10013TipsToggle" checked style="width: 16px; height: 16px; cursor: pointer;">
+                                </label>
+                                <button type="button" onclick="openIso10013GuideModal()"
+                                    style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: none; background: transparent; border-radius: 7px; font-size: 0.83rem; font-weight: 600; color: #1e40af; cursor: pointer; text-align: left;">
+                                    <i data-lucide="book-open-check" style="width: 15px;"></i>
+                                    {{ __('Hızlı Başvuru Rehberi') }}
+                                </button>
+                                @can('menu.documents')
+                                    <a href="{{ route('documents.master-list') }}"
+                                        style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; text-decoration: none; border-radius: 7px; font-size: 0.83rem; font-weight: 600; color: #334155;">
+                                        <i data-lucide="clipboard-check" style="width: 15px; color: #16a34a;"></i>
+                                        {{ __('Doküman Ana Listesi') }}
+                                    </a>
+                                @endcan
+                            </div>
+                        </div>
+
                         <button type="button" id="openFavoritesBtn" class="notification-btn" title="{{ __('Favorilerim') }}" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; transition: background 0.2s;">
                             <i data-lucide="star" style="color: var(--warning-color); fill: rgba(245, 158, 11, 0.2);"></i>
                         </button>
@@ -866,8 +991,169 @@
                     }
                 });
             });
+
+            // --- ISO 10013:2021 POPOVER, TOGGLE & REHBER SİSTEMİ ---
+            const isoPopover = document.getElementById('iso10013Popover');
+            const isoTopBtn = document.getElementById('iso10013TopbarBtn');
+            const isoTopMenu = document.getElementById('iso10013TopbarMenu');
+            const isoTipsToggle = document.getElementById('iso10013TipsToggle');
+
+            if (isoTipsToggle) {
+                isoTipsToggle.checked = localStorage.getItem('iso10013TipsEnabled') !== 'false';
+                isoTipsToggle.addEventListener('change', function () {
+                    const enabled = this.checked;
+                    localStorage.setItem('iso10013TipsEnabled', enabled ? 'true' : 'false');
+                    document.documentElement.classList.toggle('iso10013-tips-hidden', !enabled);
+                    if (!enabled && isoPopover) isoPopover.style.display = 'none';
+                });
+            }
+
+            if (isoTopBtn && isoTopMenu) {
+                isoTopBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    isoTopMenu.classList.toggle('show');
+                });
+            }
+
+            let activeIsoTrigger = null;
+
+            function showIsoPopover(trigger) {
+                if (!isoPopover) return;
+                document.getElementById('iso10013PopClause').textContent = trigger.getAttribute('data-iso-clause') || 'ISO 10013:2021';
+                document.getElementById('iso10013PopTitle').textContent = trigger.getAttribute('data-iso-title') || '';
+                document.getElementById('iso10013PopBody').textContent = trigger.getAttribute('data-iso-body') || '';
+
+                isoPopover.style.display = 'block';
+                const rect = trigger.getBoundingClientRect();
+                const popRect = isoPopover.getBoundingClientRect();
+
+                let top = rect.bottom + 8;
+                if (top + popRect.height > window.innerHeight - 12) {
+                    top = Math.max(12, rect.top - popRect.height - 8);
+                }
+
+                let left = rect.left;
+                if (left + popRect.width > window.innerWidth - 12) {
+                    left = Math.max(12, window.innerWidth - popRect.width - 12);
+                }
+
+                isoPopover.style.top = top + 'px';
+                isoPopover.style.left = left + 'px';
+                activeIsoTrigger = trigger;
+            }
+
+            document.addEventListener('click', function (e) {
+                const trigger = e.target.closest('.iso10013-tip-trigger');
+                if (trigger) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (activeIsoTrigger === trigger && isoPopover && isoPopover.style.display === 'block') {
+                        isoPopover.style.display = 'none';
+                        activeIsoTrigger = null;
+                    } else {
+                        showIsoPopover(trigger);
+                    }
+                    return;
+                }
+
+                if (isoPopover && !isoPopover.contains(e.target)) {
+                    isoPopover.style.display = 'none';
+                    activeIsoTrigger = null;
+                }
+                if (isoTopMenu && isoTopBtn && !isoTopMenu.contains(e.target) && !isoTopBtn.contains(e.target)) {
+                    isoTopMenu.classList.remove('show');
+                }
+            });
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') {
+                    if (isoPopover) isoPopover.style.display = 'none';
+                    const guideModal = document.getElementById('iso10013GuideModal');
+                    if (guideModal) guideModal.style.display = 'none';
+                    if (isoTopMenu) isoTopMenu.classList.remove('show');
+                }
+            });
+
+            window.openIso10013GuideModal = function () {
+                if (isoPopover) isoPopover.style.display = 'none';
+                if (isoTopMenu) isoTopMenu.classList.remove('show');
+                const modal = document.getElementById('iso10013GuideModal');
+                if (modal) {
+                    modal.style.display = 'flex';
+                    if (window.lucide) window.lucide.createIcons();
+                }
+            };
         });
     </script>
+
+    {{-- GLOBAL ISO 10013:2021 POPOVER KUTUSU --}}
+    <div id="iso10013Popover" role="dialog" aria-live="polite">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+            <span id="iso10013PopClause" style="font-size: 0.72rem; font-weight: 800; color: #1d4ed8; background: #eff6ff; padding: 2px 8px; border-radius: 999px;"></span>
+            <button type="button" onclick="document.getElementById('iso10013Popover').style.display='none'"
+                style="background: none; border: none; font-size: 1.15rem; line-height: 1; color: #64748b; cursor: pointer;">&times;</button>
+        </div>
+        <div id="iso10013PopTitle" style="font-weight: 700; font-size: 0.88rem; color: #0f172a; margin-bottom: 6px;"></div>
+        <div id="iso10013PopBody" style="font-size: 0.81rem; color: #334155; line-height: 1.5; margin-bottom: 10px;"></div>
+        <div style="display: flex; justify-content: flex-end; border-top: 1px solid #f1f5f9; padding-top: 8px;">
+            <button type="button" onclick="openIso10013GuideModal()"
+                style="background: none; border: none; color: #1d4ed8; font-size: 0.78rem; font-weight: 700; cursor: pointer; padding: 0;">
+                {{ __('ISO 10013 Tam Rehberi Aç →') }}
+            </button>
+        </div>
+    </div>
+
+    {{-- GLOBAL ISO 10013:2021 HIZLI BAŞVURU REHBERİ MODALI --}}
+    @auth
+        <div id="iso10013GuideModal"
+            style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); z-index: 10040; justify-content: center; align-items: center; padding: 20px; backdrop-filter: blur(3px);"
+            onclick="if (event.target === this) this.style.display='none';">
+            <div style="background: #fff; border-radius: 14px; width: 100%; max-width: 880px; max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.35);">
+                <div style="padding: 18px 24px; background: #1e3a8a; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div>
+                        <h3 style="margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 8px;">
+                            <i data-lucide="award" style="width: 20px;"></i>
+                            ISO 10013:2021 — Dokümante Edilmiş Bilgi Uyum Rehberi
+                        </h3>
+                        <div style="font-size: 0.8rem; opacity: 0.88; margin-top: 3px;">
+                            ISO 9001:2015 Madde 7.5 ile birebir uyumlu KÖKSAN DMS standart referansı
+                        </div>
+                    </div>
+                    <button type="button" onclick="document.getElementById('iso10013GuideModal').style.display='none'"
+                        style="background: rgba(255,255,255,0.15); border: none; color: #fff; width: 32px; height: 32px; border-radius: 8px; font-size: 1.3rem; cursor: pointer;">&times;</button>
+                </div>
+                <div style="padding: 20px 24px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; background: #f8fafc;">
+                    @foreach (config('iso10013.clauses', []) as $cl)
+                        <div style="background: #fff; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 10px; padding: 14px 16px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+                                <strong style="font-size: 0.9rem; color: #0f172a;">{{ $cl['title'] }}</strong>
+                                <span style="font-size: 0.72rem; font-weight: 800; background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 999px; white-space: nowrap;">
+                                    {{ $cl['clause'] }}
+                                </span>
+                            </div>
+                            <p style="margin: 0 0 8px 0; font-size: 0.82rem; color: #334155; line-height: 1.48;">{{ $cl['summary'] }}</p>
+                            <div style="font-size: 0.76rem; color: #0f766e; background: #f0fdfa; border: 1px solid #ccfbf1; padding: 6px 8px; border-radius: 6px;">
+                                <strong>KÖKSAN DMS Karşılığı:</strong> {{ $cl['dms_mapping'] }}
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+                <div style="padding: 12px 24px; background: #fff; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                    <span style="font-size: 0.78rem; color: #64748b;">Üst menüdeki "ISO 10013" butonundan ekran ipuçlarını dilediğiniz zaman açıp kapatabilirsiniz.</span>
+                    <div style="display: flex; gap: 8px;">
+                        @can('menu.documents')
+                            <a href="{{ route('documents.master-list') }}" class="btn btn-sm btn-outline-primary">
+                                {{ __('Doküman Ana Listesini Aç') }}
+                            </a>
+                        @endcan
+                        <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('iso10013GuideModal').style.display='none'">
+                            {{ __('Kapat') }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endauth
 
     @stack('scripts')
 </body>

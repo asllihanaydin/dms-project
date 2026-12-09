@@ -92,9 +92,42 @@
                     </label>
                 </div>
                 <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                    {{ __('Periyodik Gözden Geçirme Tarihi (Opsiyonel)') }}
+                    {{ __('Periyodik Gözden Geçirme Tarihi (Opsiyonel)') }} @include('partials.iso10013-tip', ['tip' => 'periodic_review'])
                 </label>
                 <input type="date" id="drawerReviewAt" class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;">
+                    <div>
+                        <label style="font-size: 0.78rem; font-weight: 600; color: #334155; display: block; margin-bottom: 4px;">
+                            {{ __('Bölüm Saklama (Yıl)') }}
+                        </label>
+                        <input type="number" id="drawerDeptRetention" min="0" max="100" placeholder="Örn: 3"
+                            class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem;">
+                    </div>
+                    <div>
+                        <label style="font-size: 0.78rem; font-weight: 600; color: #334155; display: block; margin-bottom: 4px;">
+                            {{ __('Arşiv Saklama (Yıl)') }}
+                        </label>
+                        <input type="number" id="drawerArchRetention" min="0" max="100" placeholder="Örn: 5"
+                            class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem;">
+                    </div>
+                </div>
+
+                <div style="margin-top: 10px;">
+                    <label style="font-size: 0.78rem; font-weight: 600; color: #334155; display: block; margin-bottom: 4px;">
+                        {{ __('Doküman Kaynağı') }} @include('partials.iso10013-tip', ['tip' => 'external_origin'])
+                    </label>
+                    <select id="drawerIsoOrigin" class="form-control"
+                        onchange="document.getElementById('drawerIsoExternalSourceWrap').style.display = this.value === 'external' ? 'block' : 'none';"
+                        style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem;">
+                        <option value="internal">{{ __('İç Kaynaklı') }}</option>
+                        <option value="external">{{ __('Dış Kaynaklı (Mevzuat/Standart/Müşteri)') }}</option>
+                    </select>
+                    <div id="drawerIsoExternalSourceWrap" style="display: none; margin-top: 8px;">
+                        <input type="text" id="drawerIsoExternalSource" placeholder="{{ __('Dış kaynak kurum/standart adı...') }}"
+                            class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem;">
+                    </div>
+                </div>
             </div>
 
             <div>

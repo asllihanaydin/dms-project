@@ -129,6 +129,10 @@
             this.bulkExpireAt = document.getElementById('bulkExpireAt');
             this.bulkIsIndefinite = document.getElementById('bulkIsIndefinite');
             this.bulkReviewAt = document.getElementById('bulkReviewAt');
+            this.bulkDeptRetention = document.getElementById('bulkDeptRetention');
+            this.bulkArchRetention = document.getElementById('bulkArchRetention');
+            this.bulkIsoOrigin = document.getElementById('bulkIsoOrigin');
+            this.bulkIsoExternalSource = document.getElementById('bulkIsoExternalSource');
             this.btnApplyBulk = document.getElementById('btnApplyBulkToCards');
             this.btnStartUpload = document.getElementById('btnStartBatchUpload');
             this.btnStartText = document.getElementById('btnStartBatchText');
@@ -155,6 +159,10 @@
             this.drawerExpireAt = document.getElementById('drawerExpireAt');
             this.drawerIsIndefinite = document.getElementById('drawerIsIndefinite');
             this.drawerReviewAt = document.getElementById('drawerReviewAt');
+            this.drawerDeptRetention = document.getElementById('drawerDeptRetention');
+            this.drawerArchRetention = document.getElementById('drawerArchRetention');
+            this.drawerIsoOrigin = document.getElementById('drawerIsoOrigin');
+            this.drawerIsoExternalSource = document.getElementById('drawerIsoExternalSource');
             this.drawerRevisionReason = document.getElementById('drawerRevisionReason');
             this.drawerMinorLabel = document.getElementById('drawerMinorLabel');
             this.drawerMajorLabel = document.getElementById('drawerMajorLabel');
@@ -308,7 +316,11 @@
                 this.bulkDepartmentId,
                 this.bulkPrivacyLevel,
                 this.bulkExpireAt,
-                this.bulkReviewAt
+                this.bulkReviewAt,
+                this.bulkDeptRetention,
+                this.bulkArchRetention,
+                this.bulkIsoOrigin,
+                this.bulkIsoExternalSource
             ].forEach(el => {
                 if (el) {
                     el.addEventListener('change', () => this.applyBulkSettingsToCards(false));
@@ -401,6 +413,10 @@
                 isIndefinite: this.bulkIsIndefinite ? this.bulkIsIndefinite.checked : true,
                 expireAt: this.bulkExpireAt?.value || '',
                 reviewAt: this.bulkReviewAt?.value || '',
+                deptRetention: this.bulkDeptRetention?.value ?? '',
+                archRetention: this.bulkArchRetention?.value ?? '',
+                isoOrigin: this.bulkIsoOrigin?.value || 'internal',
+                isoExternalSource: this.bulkIsoExternalSource?.value?.trim() || '',
                 metadata: bulkMeta
             };
         }
@@ -495,6 +511,10 @@
                     isIndefinite: defaults.isIndefinite,
                     expireAt: defaults.expireAt,
                     reviewAt: defaults.reviewAt,
+                    deptRetention: defaults.deptRetention,
+                    archRetention: defaults.archRetention,
+                    isoOrigin: defaults.isoOrigin,
+                    isoExternalSource: defaults.isoExternalSource,
                     metadata: {},
                     thumbDataUrl: null,
                     status: validationError ? 'error' : 'pending',
@@ -1061,6 +1081,10 @@
                 item.isIndefinite = defaults.isIndefinite;
                 item.expireAt = defaults.expireAt;
                 if (defaults.reviewAt) item.reviewAt = defaults.reviewAt;
+                if (defaults.deptRetention !== '') item.deptRetention = defaults.deptRetention;
+                if (defaults.archRetention !== '') item.archRetention = defaults.archRetention;
+                if (defaults.isoOrigin) item.isoOrigin = defaults.isoOrigin;
+                if (defaults.isoExternalSource !== '') item.isoExternalSource = defaults.isoExternalSource;
                 if (defaults.metadata && Object.keys(defaults.metadata).length > 0) {
                     item.metadata = Object.assign({}, defaults.metadata, item.metadata || {});
                 }
@@ -1133,6 +1157,17 @@
             this.drawerExpireAt.disabled = Boolean(item.isIndefinite);
             this.drawerExpireAt.value = item.isIndefinite ? '' : (item.expireAt || '');
             if (this.drawerReviewAt) this.drawerReviewAt.value = item.reviewAt || this.bulkReviewAt?.value || '';
+            if (this.drawerDeptRetention) this.drawerDeptRetention.value = item.deptRetention ?? this.bulkDeptRetention?.value ?? '';
+            if (this.drawerArchRetention) this.drawerArchRetention.value = item.archRetention ?? this.bulkArchRetention?.value ?? '';
+            if (this.drawerIsoOrigin) {
+                const originVal = item.isoOrigin || this.bulkIsoOrigin?.value || 'internal';
+                this.drawerIsoOrigin.value = originVal;
+                const wrap = document.getElementById('drawerIsoExternalSourceWrap');
+                if (wrap) wrap.style.display = originVal === 'external' ? 'block' : 'none';
+            }
+            if (this.drawerIsoExternalSource) {
+                this.drawerIsoExternalSource.value = item.isoExternalSource || this.bulkIsoExternalSource?.value || '';
+            }
             this.drawerRevisionReason.value = item.revisionReason || '';
 
             const revRadios = document.querySelectorAll('input[name="drawer_revision_type"]');
@@ -1276,6 +1311,10 @@
             item.isIndefinite = this.drawerIsIndefinite.checked;
             item.expireAt = item.isIndefinite ? '' : this.drawerExpireAt.value;
             if (this.drawerReviewAt) item.reviewAt = this.drawerReviewAt.value;
+            if (this.drawerDeptRetention) item.deptRetention = this.drawerDeptRetention.value;
+            if (this.drawerArchRetention) item.archRetention = this.drawerArchRetention.value;
+            if (this.drawerIsoOrigin) item.isoOrigin = this.drawerIsoOrigin.value || 'internal';
+            if (this.drawerIsoExternalSource) item.isoExternalSource = this.drawerIsoExternalSource.value.trim();
 
             const selectedRevType = document.querySelector('input[name="drawer_revision_type"]:checked')?.value || 'minor';
             item.revisionType = selectedRevType;
@@ -1565,6 +1604,12 @@
             if (item.reviewAt) {
                 formData.append('review_at', item.reviewAt);
             }
+            if (item.deptRetention !== undefined && item.deptRetention !== null && String(item.deptRetention).trim() !== '') {
+                formData.append('department_retention_years', String(item.deptRetention).trim());
+            }
+            if (item.archRetention !== undefined && item.archRetention !== null && String(item.archRetention).trim() !== '') {
+                formData.append('archive_retention_years', String(item.archRetention).trim());
+            }
 
             if (item.mode === 'revision' && item.targetDocument) {
                 formData.append('target_document_id', item.targetDocument.id);
@@ -1580,8 +1625,17 @@
                 }
             }
 
-            if (item.metadata && Object.keys(item.metadata).length > 0) {
-                formData.append('metadata', JSON.stringify(item.metadata));
+            const finalMetadata = Object.assign({}, item.metadata || {});
+            if (item.mode !== 'revision') {
+                finalMetadata.iso_origin = item.isoOrigin === 'external' ? 'external' : 'internal';
+                if (finalMetadata.iso_origin === 'external' && item.isoExternalSource) {
+                    finalMetadata.iso_external_source = item.isoExternalSource;
+                } else {
+                    delete finalMetadata.iso_external_source;
+                }
+            }
+            if (Object.keys(finalMetadata).length > 0) {
+                formData.append('metadata', JSON.stringify(finalMetadata));
             }
 
             const tags = this.bulkTagsTomSelect ? this.bulkTagsTomSelect.getValue() : [];

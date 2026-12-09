@@ -15,7 +15,7 @@
         {{-- 1. HEDEF KLASÖR (Zorunlu) --}}
         <div>
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                {{ __('Hedef Klasör') }} <span class="text-danger">*</span>
+                {{ __('Hedef Klasör') }} <span class="text-danger">*</span> @include('partials.iso10013-tip', ['tip' => 'folder_hierarchy'])
             </label>
             <select id="bulkFolderId" class="form-control" style="width: 100%; padding: 9px 10px; font-size: 0.86rem; border: 1px solid #cbd5e1; border-radius: 7px;">
                 <option value="">{{ __('-- Klasör Seçiniz --') }}</option>
@@ -36,7 +36,7 @@
         {{-- 2. GİZLİLİK SEVİYESİ (Zorunlu) --}}
         <div>
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                {{ __('Gizlilik Seviyesi') }} <span class="text-danger">*</span>
+                {{ __('Gizlilik Seviyesi') }} <span class="text-danger">*</span> @include('partials.iso10013-tip', ['tip' => 'privacy_access'])
             </label>
             <select id="bulkPrivacyLevel" class="form-control" style="width: 100%; padding: 9px 10px; font-size: 0.86rem; border: 1px solid #cbd5e1; border-radius: 7px;">
                 @foreach ($privacyLevels as $key => $label)
@@ -59,10 +59,51 @@
                 </label>
             </div>
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                {{ __('Periyodik Gözden Geçirme Tarihi (Opsiyonel)') }}
+                {{ __('Periyodik Gözden Geçirme Tarihi (Opsiyonel)') }} @include('partials.iso10013-tip', ['tip' => 'periodic_review'])
             </label>
             <input type="date" id="bulkReviewAt" class="form-control"
                 style="width: 100%; padding: 8px 10px; font-size: 0.84rem; border: 1px solid #cbd5e1; border-radius: 7px;">
+
+            {{-- ISO 10013: SAKLAMA SÜRESİ & KAYNAK (Açılır/Kapanır Kompakt Alan) --}}
+            <details style="margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px;">
+                <summary style="font-size: 0.78rem; font-weight: 700; color: #1e40af; cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between;">
+                    <span>📋 {{ __('ISO 10013: Saklama & Kaynak (Opsiyonel)') }}</span>
+                    <span style="font-size: 0.72rem; color: #64748b;">▾</span>
+                </summary>
+                <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                        <div>
+                            <label style="font-size: 0.74rem; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">
+                                {{ __('Bölüm Saklama (Yıl)') }}
+                            </label>
+                            <input type="number" id="bulkDeptRetention" min="0" max="100" placeholder="Örn: 3"
+                                class="form-control" style="width: 100%; padding: 6px 8px; font-size: 0.82rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.74rem; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">
+                                {{ __('Arşiv Saklama (Yıl)') }}
+                            </label>
+                            <input type="number" id="bulkArchRetention" min="0" max="100" placeholder="Örn: 5"
+                                class="form-control" style="width: 100%; padding: 6px 8px; font-size: 0.82rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        </div>
+                    </div>
+                    <div>
+                        <label style="font-size: 0.74rem; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">
+                            {{ __('Doküman Kaynağı') }} @include('partials.iso10013-tip', ['tip' => 'external_origin'])
+                        </label>
+                        <select id="bulkIsoOrigin" class="form-control"
+                            onchange="document.getElementById('bulkIsoExternalSourceWrap').style.display = this.value === 'external' ? 'block' : 'none';"
+                            style="width: 100%; padding: 6px 8px; font-size: 0.82rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <option value="internal">{{ __('İç Kaynaklı') }}</option>
+                            <option value="external">{{ __('Dış Kaynaklı (Mevzuat/Standart/Müşteri)') }}</option>
+                        </select>
+                    </div>
+                    <div id="bulkIsoExternalSourceWrap" style="display: none;">
+                        <input type="text" id="bulkIsoExternalSource" placeholder="{{ __('Dış kaynak kurum/standart adı...') }}"
+                            class="form-control" style="width: 100%; padding: 6px 8px; font-size: 0.82rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    </div>
+                </div>
+            </details>
         </div>
 
         {{-- 4. ETİKETLER (Opsiyonel) --}}
@@ -80,8 +121,9 @@
         {{-- 5. ONAY AKIŞI (Opsiyonel) --}}
         <div style="border-top: 1px dashed #cbd5e1; padding-top: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: flex; align-items: center; gap: 5px; margin: 0;">
+                <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: flex; align-items: center; gap: 5px; margin: 0; flex-wrap: wrap;">
                     <i data-lucide="git-merge" style="width: 15px; color: var(--accent-color);"></i> {{ __('Onay Akışı (Opsiyonel)') }}
+                    @include('partials.iso10013-tip', ['tip' => 'approval_workflow'])
                 </label>
                 <button type="button" id="btnAddBulkApprover" class="btn btn-sm btn-outline-primary" style="padding: 3px 8px; font-size: 0.75rem;">
                     + {{ __('Onaycı Ekle') }}

@@ -146,6 +146,22 @@
         </div>
     @endif
 
+    @if (in_array($document->status, ['archived', 'rejected'], true))
+        <div class="alert alert-danger flex-between"
+            style="background: #fef2f2; border: 1px solid #fecaca; border-left: 5px solid #dc2626; color: #991b1b; padding: 14px 18px; border-radius: 10px; margin-bottom: 18px; gap: 12px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <i data-lucide="shield-off" style="width: 22px; height: 22px; color: #dc2626; flex-shrink: 0;"></i>
+                <div>
+                    <strong>{{ $document->status === 'archived' ? __('YÜRÜRLÜKTEN KALDIRILDI (GEÇERSİZ KOPYA)') : __('REDDEDİLMİŞ DOKÜMAN (KULLANIM DIŞI)') }}</strong>
+                    @include('partials.iso10013-tip', ['tip' => 'obsolete_disposition'])
+                    <div style="font-size: 0.85rem; margin-top: 2px;">
+                        {{ __('ISO 10013:2021 Md. 4.4.5 gereği bu doküman aktif operasyonlarda kullanılmamalıdır; yalnızca tarihsel kayıt ve denetim amaçlı salt-okunur olarak saklanmaktadır.') }}
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
     @if ($document->is_locked)
         <div class="alert alert-warning lock-banner flex-between"
             style="background: #fffbeb; border-color: #fcd34d; border-left-width: 4px; padding: 15px; margin-bottom: 20px;">
@@ -173,27 +189,75 @@
     @endif
 
     <div class="page-header flex-between"
-        style="background: var(--surface-color); padding: 20px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 25px;">
-        <div>
-            <div class="shiny-doc-badge">
-                <div class="badge-item badge-version">
-                    <i data-lucide="git-merge" style="width: 14px;"></i>
-                    <span>Versiyon: v{{ $document->currentVersion?->version_number ?? 1 }}</span>
-                </div>
-                <div class="badge-divider"></div>
+        style="background: var(--surface-color); padding: 20px; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--card-shadow); margin-bottom: 25px; flex-wrap: wrap; gap: 16px;">
+        <div style="flex: 1; min-width: 300px;">
+            <div class="shiny-doc-badge" style="flex-wrap: wrap;">
                 <div class="badge-item">
                     <i data-lucide="file-code-2" style="width: 14px;"></i>
-                    <span>{{ $document->document_number }}</span>
+                    <span><strong>{{ __('Belge No:') }}</strong> {{ $document->document_number }}</span>
+                </div>
+                <div class="badge-divider"></div>
+                <div class="badge-item badge-version">
+                    <i data-lucide="git-merge" style="width: 14px;"></i>
+                    <span><strong>{{ __('Rev:') }}</strong> v{{ $document->currentVersion?->version_number ?? '1.0' }}</span>
                 </div>
                 <div class="badge-divider"></div>
                 <div class="badge-item">
                     <i data-lucide="calendar" style="width: 14px;"></i>
-                    <span>{{ $document->currentVersion?->created_at->format('d.m.Y') ?? $document->created_at->format('d.m.Y') }}</span>
+                    <span><strong>{{ __('Doküman Tarihi:') }}</strong> {{ $document->created_at?->format('d.m.Y') ?? '-' }}</span>
                 </div>
+                @if ($document->currentVersion?->created_at && $document->currentVersion->created_at->format('d.m.Y') !== $document->created_at?->format('d.m.Y'))
+                    <div class="badge-divider"></div>
+                    <div class="badge-item">
+                        <i data-lucide="refresh-cw" style="width: 13px;"></i>
+                        <span><strong>{{ __('Rev. Tarihi:') }}</strong> {{ $document->currentVersion->created_at->format('d.m.Y') }}</span>
+                    </div>
+                @endif
             </div>
-            <h1 class="page-title" style="margin-bottom: 10px; font-size: 1.5rem; color: var(--primary-color);">
-                {{ $document->title }}</h1>
-            <div class="doc-meta-tags" style="display: flex; gap: 8px;">
+
+            <h1 class="page-title" style="margin-bottom: 8px; font-size: 1.48rem; color: var(--primary-color);">
+                {{ $document->title }}
+            </h1>
+
+            {{-- ISO 10013 Md. 4.3.2 Kurumsal Kimlik Şeridi --}}
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 10px;">
+                <span style="display: inline-flex; align-items: center; gap: 4px;">
+                    <i data-lucide="user" style="width: 13px;"></i>
+                    <strong>{{ __('Hazırlayan:') }}</strong> {{ $document->currentVersion?->createdBy?->name ?? __('Sistem') }}
+                </span>
+                @if ($document->documentType)
+                    <span style="display: inline-flex; align-items: center; gap: 4px;">
+                        <i data-lucide="file-type" style="width: 13px;"></i>
+                        <strong>{{ __('Tür:') }}</strong> {{ $document->documentType->name }}
+                    </span>
+                @endif
+                @if ($document->relatedDepartment)
+                    <span style="display: inline-flex; align-items: center; gap: 4px;">
+                        <i data-lucide="building-2" style="width: 13px;"></i>
+                        <strong>{{ __('Departman:') }}</strong> {{ $document->relatedDepartment->name }}
+                    </span>
+                @endif
+                <span style="display: inline-flex; align-items: center; gap: 4px;">
+                    <i data-lucide="calendar-clock" style="width: 13px;"></i>
+                    <strong>{{ __('Gözden Geçirme:') }}</strong>
+                    @if ($document->review_at)
+                        @php $isBannerReviewPast = \Carbon\Carbon::parse($document->review_at)->startOfDay()->isPast() && in_array($document->status, ['published', 'approved'], true); @endphp
+                        <span style="color: {{ $isBannerReviewPast ? '#dc2626' : 'inherit' }}; font-weight: {{ $isBannerReviewPast ? '700' : '500' }};">
+                            {{ \Carbon\Carbon::parse($document->review_at)->format('d.m.Y') }}
+                        </span>
+                    @else
+                        <span style="font-style: italic;">{{ __('Belirlenmemiş') }}</span>
+                    @endif
+                </span>
+                @if ($document->expire_at)
+                    <span style="display: inline-flex; align-items: center; gap: 4px;">
+                        <i data-lucide="hourglass" style="width: 13px;"></i>
+                        <strong>{{ __('Geçerlilik Bitiş:') }}</strong> {{ \Carbon\Carbon::parse($document->expire_at)->format('d.m.Y') }}
+                    </span>
+                @endif
+            </div>
+
+            <div class="doc-meta-tags" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                 <span class="badge badge-secondary"
                     style="background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color);">{{ mb_strtoupper(__($document->status_text)) }}</span>
                 <span class="badge badge-warning"
@@ -203,6 +267,34 @@
                     @endif
                     {{ mb_strtoupper(__($document->privacy_level_text)) }}
                 </span>
+                @if (!empty($iso10013Compliance))
+                    @php
+                        $isoBg = $iso10013Compliance['level'] === 'high' ? '#dcfce7' : ($iso10013Compliance['level'] === 'medium' ? '#fef3c7' : '#fee2e2');
+                        $isoClr = $iso10013Compliance['level'] === 'high' ? '#166534' : ($iso10013Compliance['level'] === 'medium' ? '#92400e' : '#991b1b');
+                    @endphp
+                    <button type="button" id="bannerIsoScorePill"
+                        onclick="runIso10013DeepAudit()"
+                        title="{{ __('Çoklu ISO uyumluluk denetimini başlat') }}"
+                        style="display: inline-flex; align-items: center; gap: 5px; background: {{ $isoBg }}; color: {{ $isoClr }}; border: 1px solid rgba(0,0,0,0.08); padding: 3px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 800; cursor: pointer;">
+                        <i data-lucide="award" style="width: 13px;"></i>
+                        ISO 10013: %{{ $iso10013Compliance['score'] }}
+                    </button>
+                    @foreach (($iso10013Compliance['applicable_standards'] ?? []) as $appStd)
+                        @if (empty($appStd['is_core']))
+                            @php $stdColor = $appStd['badge_color'] ?? '#1d4ed8'; @endphp
+                            <button type="button" onclick="runIso10013DeepAudit()"
+                                title="{{ $appStd['name'] }} — {{ implode(' · ', $appStd['match_reasons'] ?? []) }}"
+                                style="display: inline-flex; align-items: center; gap: 4px; background: #fff; color: {{ $stdColor }}; border: 1px solid {{ $stdColor }}; padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; cursor: pointer;">
+                                + {{ $appStd['code'] }}
+                            </button>
+                        @endif
+                    @endforeach
+                    @if ($iso10013Compliance['origin'] === 'external')
+                        <span class="badge" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; font-size: 0.74rem; font-weight: 700;">
+                            {{ __('Dış Kaynaklı (Md. 4.4.6)') }}
+                        </span>
+                    @endif
+                @endif
                 @foreach ($document->tags as $tag)
                     <span class="badge badge-secondary"
                         style="background: #f1f5f9; color: #475569;">#{{ $tag->name }}</span>
@@ -210,7 +302,7 @@
             </div>
         </div>
 
-        <div class="action-group" style="display: flex; gap: 10px; align-items: center; justify-content: flex-end;">
+        <div class="action-group" style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap;">
 
             {{-- 1. BİRİNCİL VE ACİL AKSİYONLAR (Her Zaman Görünür) --}}
 
@@ -249,12 +341,21 @@
                 @endif
             @endif
 
+            {{-- ISO 10013:2021 Canlı Uyumluluk Kontrol Butonu --}}
+            <button type="button" id="btnRunIso10013Audit" onclick="runIso10013DeepAudit()"
+                class="btn btn-outline-success"
+                style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; background: #f0fdf4; border-color: #86efac; color: #166534;">
+                <i data-lucide="shield-check" style="width: 17px;"></i>
+                {{ __('ISO Uyumluluğunu Kontrol Et') }}
+            </button>
+
             {{-- Standart Yazdırma Butonu --}}
             <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id ?? time() }}&download=1"
                 class="btn btn-primary" style="box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.3);" download>
                 <i data-lucide="{{ $document->requires_vault ? 'lock' : 'download' }}" style="width: 18px;"></i>
                 {{ $document->requires_vault ? __('Kasadan Yazdır') : __('Yazdır') }}
             </a>
+            @include('partials.iso10013-tip', ['tip' => 'uncontrolled_copy'])
 
 
             {{-- 2. İKİNCİL AKSİYONLAR (Modern Dropdown Menü) --}}
@@ -360,8 +461,10 @@
                 {{ __('BELGE DETAYLARI') }}</div>
             <ul class="vertical-tabs" id="smartTabs" style="list-style: none; padding: 0;">
                 <li class="tab-item active" data-target="tab-preview"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid var(--accent-color); background: var(--bg-color); color: var(--accent-color); font-weight: 500;">
-                    <i data-lucide="eye" style="width: 18px;"></i> {{ __('Doküman Önizleme') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid var(--accent-color); background: var(--bg-color); color: var(--accent-color); font-weight: 500;">
+                    <i data-lucide="eye" style="width: 17px; flex-shrink: 0;"></i>
+                    <span style="flex: 1;">{{ __('Doküman Önizleme') }}</span>
+                    <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.3.3 / 4.4.2">4.3.3</span>
                 </li>
                 {{-- <li class="tab-item" data-target="tab-ai"
                     style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted); position: relative;">
@@ -372,43 +475,59 @@
                     </div>
                 </li> --}}
                 <li class="tab-item" data-target="tab-info"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                    <i data-lucide="info" style="width: 18px;"></i> {{ __('Doküman Bilgileri') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <i data-lucide="info" style="width: 17px; flex-shrink: 0;"></i>
+                    <span style="flex: 1;">{{ __('Doküman Bilgileri') }}</span>
+                    <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.3.2">4.3.2</span>
                 </li>
                 <li class="tab-item" data-target="tab-versions"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                    <i data-lucide="history" style="width: 18px;"></i> {{ __('Revizyon Geçmişi') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <i data-lucide="history" style="width: 17px; flex-shrink: 0;"></i>
+                    <span style="flex: 1;">{{ __('Revizyon Geçmişi') }}</span>
+                    <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.4.4">4.4.4</span>
                 </li>
                 <li class="tab-item" data-target="tab-attachments"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <i data-lucide="paperclip" style="width: 18px;"></i> {{ __('Ek Belgeler ve Revizyonları') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                        <i data-lucide="paperclip" style="width: 17px; flex-shrink: 0;"></i>
+                        <span>{{ __('Ek Belgeler ve Revizyonları') }}</span>
                     </div>
-                    @if ($document->attachments->count() > 0)
-                        <span class="badge badge-secondary"
-                            style="font-size: 0.7rem; background: #e2e8f0; color: #475569;">{{ $document->attachments->count() }}</span>
-                    @endif
+                    <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                        @if ($document->attachments->count() > 0)
+                            <span class="badge badge-secondary"
+                                style="font-size: 0.68rem; background: #e2e8f0; color: #475569;">{{ $document->attachments->count() }}</span>
+                        @endif
+                        <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.2 / 4.4.4">4.2</span>
+                    </div>
                 </li>
                 @php
                     $totalRelationsCount = ($document->outgoingRelations?->count() ?? 0) + ($document->incomingRelations?->count() ?? 0);
                 @endphp
                 <li class="tab-item" data-target="tab-relations"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <i data-lucide="git-branch" style="width: 18px;"></i> {{ __('İlişkili Dokümanlar') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                        <i data-lucide="git-branch" style="width: 17px; flex-shrink: 0;"></i>
+                        <span>{{ __('İlişkili Dokümanlar') }}</span>
                     </div>
-                    @if ($totalRelationsCount > 0)
-                        <span class="badge badge-secondary"
-                            style="font-size: 0.7rem; background: #e2e8f0; color: #475569;">{{ $totalRelationsCount }}</span>
-                    @endif
+                    <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                        @if ($totalRelationsCount > 0)
+                            <span class="badge badge-secondary"
+                                style="font-size: 0.68rem; background: #e2e8f0; color: #475569;">{{ $totalRelationsCount }}</span>
+                        @endif
+                        <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.2">4.2</span>
+                    </div>
                 </li>
                 <li class="tab-item" data-target="tab-approvals"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                    <i data-lucide="check-square" style="width: 18px;"></i> {{ __('İş Akışı Durumu') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <i data-lucide="check-square" style="width: 17px; flex-shrink: 0;"></i>
+                    <span style="flex: 1;">{{ __('İş Akışı Durumu') }}</span>
+                    <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.3.4">4.3.4</span>
                 </li>
                 <li class="tab-item" data-target="tab-physical"
-                    style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                    <i data-lucide="map-pin" style="width: 18px;"></i> {{ __('Fiziksel Zimmet') }}
+                    style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                    <i data-lucide="map-pin" style="width: 17px; flex-shrink: 0;"></i>
+                    <span style="flex: 1;">{{ __('Fiziksel Zimmet') }}</span>
+                    <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.3.3 / 4.4.3">4.4.3</span>
                 </li>
 
                 @php
@@ -421,30 +540,38 @@
 
                 @if ($canViewExternalSharesTab)
                     <li class="tab-item" data-target="tab-external-shares"
-                        style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <i data-lucide="share-2" style="width: 18px;"></i> {{ __('Dış Paylaşımlar') }}
+                        style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                        <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                            <i data-lucide="share-2" style="width: 17px; flex-shrink: 0;"></i>
+                            <span>{{ __('Dış Paylaşımlar') }}</span>
                         </div>
-                        @if ($docExternalShares->count() > 0)
-                            <span class="badge badge-secondary"
-                                style="font-size: 0.7rem; background: {{ $activeExternalSharesCount > 0 ? '#dcfce7' : '#e2e8f0' }}; color: {{ $activeExternalSharesCount > 0 ? '#166534' : '#475569' }};">
-                                {{ $activeExternalSharesCount }}/{{ $docExternalShares->count() }}
-                            </span>
-                        @endif
+                        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                            @if ($docExternalShares->count() > 0)
+                                <span class="badge badge-secondary"
+                                    style="font-size: 0.68rem; background: {{ $activeExternalSharesCount > 0 ? '#dcfce7' : '#e2e8f0' }}; color: {{ $activeExternalSharesCount > 0 ? '#166534' : '#475569' }};">
+                                    {{ $activeExternalSharesCount }}/{{ $docExternalShares->count() }}
+                                </span>
+                            @endif
+                            <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.4.2">4.4.2</span>
+                        </div>
                     </li>
                 @endif
 
                 @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür']) || $isOwner)
                     <div class="sidebar-section-title mt-20"
-                        style="padding: 20px 20px 10px 20px; font-size: 0.75rem; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px;">
+                        style="padding: 20px 16px 10px 16px; font-size: 0.75rem; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px;">
                         {{ __('YÖNETİM & GÜVENLİK') }}</div>
                     <li class="tab-item" data-target="tab-permissions"
-                        style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                        <i data-lucide="shield" style="width: 18px;"></i> {{ __('Yetki Matrisi') }}
+                        style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                        <i data-lucide="shield" style="width: 17px; flex-shrink: 0;"></i>
+                        <span style="flex: 1;">{{ __('Yetki Matrisi') }}</span>
+                        <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.4.2">4.4.2</span>
                     </li>
                     <li class="tab-item" data-target="tab-history"
-                        style="padding: 12px 20px; cursor: pointer; display: flex; align-items: center; gap: 10px; border-left: 3px solid transparent; color: var(--text-muted);">
-                        <i data-lucide="activity" style="width: 18px;"></i> {{ __('Sistem Logları') }}
+                        style="padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-left: 3px solid transparent; color: var(--text-muted);">
+                        <i data-lucide="activity" style="width: 17px; flex-shrink: 0;"></i>
+                        <span style="flex: 1;">{{ __('Sistem Logları') }}</span>
+                        <span class="iso10013-tab-clause" title="ISO 10013:2021 Md. 4.4.4 / 4.4.5">4.4.5</span>
                     </li>
                 @endif
             </ul>
@@ -453,31 +580,106 @@
         <main class="doc-tab-content card relative-container"
             style="padding: 30px; min-height: 600px; background: var(--surface-color); border-radius: var(--border-radius); border: 1px solid var(--border-color);">
 
-            <div id="tab-preview" class="preview-container tab-pane"
-                style="background: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); height: 800px; display: block; opacity: 1; transition: opacity 0.3s;">
+            @php
+                $mimeType = $document->currentVersion->mime_type ?? '';
+                $origFileName = $document->currentVersion->original_file_name ?? '';
+                $storedFilePath = $document->currentVersion->file_path ?? '';
+                $isUdf = $mimeType === \App\Services\UdfParserService::MIME_TYPE
+                    || str_ends_with(strtolower($origFileName), '.udf')
+                    || str_ends_with(strtolower($storedFilePath), '.udf');
+                $isPdf = !$isUdf && str_contains($mimeType, 'pdf');
+                $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
+                $isWord = !$isUdf && (str_contains($mimeType, 'word') || str_contains($mimeType, 'officedocument.wordprocessingml'));
+                $lowerOrigName = strtolower($origFileName);
+                $lowerStoredPath = strtolower($storedFilePath);
+                $isExcel = !$isUdf && !$isWord && (
+                    str_contains($mimeType, 'spreadsheetml')
+                    || str_contains($mimeType, 'ms-excel')
+                    || str_contains($mimeType, 'excel')
+                    || str_ends_with($lowerOrigName, '.xlsx')
+                    || str_ends_with($lowerOrigName, '.xls')
+                    || str_ends_with($lowerStoredPath, '.xlsx')
+                    || str_ends_with($lowerStoredPath, '.xls')
+                );
+            @endphp
 
-                @php
-                    $mimeType = $document->currentVersion->mime_type ?? '';
-                    $origFileName = $document->currentVersion->original_file_name ?? '';
-                    $storedFilePath = $document->currentVersion->file_path ?? '';
-                    $isUdf = $mimeType === \App\Services\UdfParserService::MIME_TYPE
-                        || str_ends_with(strtolower($origFileName), '.udf')
-                        || str_ends_with(strtolower($storedFilePath), '.udf');
-                    $isPdf = !$isUdf && str_contains($mimeType, 'pdf');
-                    $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
-                    $isWord = !$isUdf && (str_contains($mimeType, 'word') || str_contains($mimeType, 'officedocument.wordprocessingml'));
-                    $lowerOrigName = strtolower($origFileName);
-                    $lowerStoredPath = strtolower($storedFilePath);
-                    $isExcel = !$isUdf && !$isWord && (
-                        str_contains($mimeType, 'spreadsheetml')
-                        || str_contains($mimeType, 'ms-excel')
-                        || str_contains($mimeType, 'excel')
-                        || str_ends_with($lowerOrigName, '.xlsx')
-                        || str_ends_with($lowerOrigName, '.xls')
-                        || str_ends_with($lowerStoredPath, '.xlsx')
-                        || str_ends_with($lowerStoredPath, '.xls')
-                    );
-                @endphp
+            <div id="tab-preview" class="preview-container tab-pane"
+                style="background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); height: 920px; display: block; opacity: 1; transition: opacity 0.3s;">
+                <div style="display: flex; flex-direction: column; height: 100%; gap: 8px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 4px; flex-wrap: wrap;">
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 700; color: var(--primary-color);">
+                            <i data-lucide="eye" style="width: 16px;"></i>
+                            <span>{{ __('Kontrollü Elektronik Önizleme') }} (v{{ $document->currentVersion?->version_number ?? '1' }})</span>
+                            @include('partials.iso10013-tip', ['tip' => 'document_preview'])
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            @if ($document->currentVersion && !empty($supportsControlledPdf))
+                                <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion->id }}&format=controlled_pdf&t={{ time() }}"
+                                    target="_blank" rel="noopener"
+                                    class="btn btn-sm btn-outline-secondary"
+                                    title="{{ __('KÖKSAN Antetli Kontrollü PDF çıktısını yeni sekmede aç ve yazdır') }}"
+                                    style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; padding: 4px 10px; background: #fff;">
+                                    <i data-lucide="printer" style="width: 14px;"></i> {{ __('Antetli Yazdır / Önizle') }}
+                                </a>
+                                <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion->id }}&download=1&format=controlled_pdf"
+                                    class="btn btn-sm btn-primary"
+                                    title="{{ __('KÖKSAN logolu ve ISO antetli kontrollü PDF olarak indir') }}"
+                                    style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; padding: 4px 10px; font-weight: 700;">
+                                    <i data-lucide="file-down" style="width: 14px;"></i> {{ __('Antetli PDF İndir') }}
+                                </a>
+                            @endif
+                        </div>
+                    </div>
+
+                    {{-- KÖKSAN KURUMSAL ISO DOKÜMAN ANTETİ (PDF dışı dosyalarda önizleme tepesinde; PDF'lerde bizzat sayfa içinde damgalı gelir) --}}
+                    @if (!$isPdf && !empty($headerMeta))
+                        @php $showPreviewPageNo = !$isImage && ($isWord || $isExcel || $isUdf); @endphp
+                        <div id="koksanPreviewCorporateHeader"
+                            style="background: #ffffff; border: 1.5px solid #1e293b; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 6px rgba(15,23,42,0.06); flex-shrink: 0;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 0.76rem; color: #0f172a; table-layout: fixed;">
+                                <tbody>
+                                    <tr>
+                                        <td rowspan="{{ $showPreviewPageNo ? 4 : 3 }}" style="width: 135px; border-right: 1px solid #1e293b; padding: 8px; text-align: center; vertical-align: middle; background: #fff;">
+                                            @if (!empty($headerMeta['logo_exists']))
+                                                <img src="{{ asset('assets/images/koksan-logo.jpg') }}" alt="KÖKSAN"
+                                                    style="max-width: 112px; max-height: 54px; object-fit: contain;">
+                                            @else
+                                                <strong style="font-size: 1.15rem; color: #1e3a8a; letter-spacing: 0.5px;">KÖKSAN</strong>
+                                            @endif
+                                        </td>
+                                        <td rowspan="{{ $showPreviewPageNo ? 4 : 3 }}" style="border-right: 1px solid #1e293b; padding: 8px 12px; text-align: center; vertical-align: middle; background: #fff;">
+                                            <div style="font-size: 0.94rem; font-weight: 800; color: #0f172a; line-height: 1.3; word-break: break-word;">
+                                                {{ mb_strtoupper($headerMeta['title'], 'UTF-8') }}
+                                            </div>
+                                            <div style="font-size: 0.72rem; color: #475569; margin-top: 4px; font-weight: 600;">
+                                                {{ $headerMeta['document_type'] }} · {{ $headerMeta['department'] }}
+                                            </div>
+                                        </td>
+                                        <td style="width: 108px; border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 4px 8px; background: #f8fafc; font-weight: 600; color: #475569;">{{ __('Doküman No') }}</td>
+                                        <td style="width: 175px; border-bottom: 1px solid #cbd5e1; padding: 4px 8px; font-weight: 800; color: #1e3a8a; word-break: break-all;">{{ $headerMeta['document_number'] }}</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 4px 8px; background: #f8fafc; font-weight: 600; color: #475569;">{{ __('Yayın Tarihi') }}</td>
+                                        <td style="border-bottom: 1px solid #cbd5e1; padding: 4px 8px; font-weight: 700;">{{ $headerMeta['publish_date'] }}</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="border-right: 1px solid #cbd5e1; {{ $showPreviewPageNo ? 'border-bottom: 1px solid #cbd5e1;' : '' }} padding: 4px 8px; background: #f8fafc; font-weight: 600; color: #475569;">{{ __('Rev. No / Tarihi') }}</td>
+                                        <td style="{{ $showPreviewPageNo ? 'border-bottom: 1px solid #cbd5e1;' : '' }} padding: 4px 8px; font-weight: 700;">{{ $headerMeta['rev_no'] }} / {{ $headerMeta['rev_date'] }}</td>
+                                    </tr>
+                                    @if ($showPreviewPageNo)
+                                        <tr>
+                                            <td style="border-right: 1px solid #cbd5e1; padding: 4px 8px; background: #f8fafc; font-weight: 600; color: #475569;">{{ __('Sayfa No') }}</td>
+                                            <td style="padding: 4px 8px; font-weight: 700;">
+                                                <span id="previewHeaderPageNo">1 / {{ $headerMeta['page_count'] ?? 1 }}</span>
+                                            </td>
+                                        </tr>
+                                    @endif
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+
+                    <div style="flex: 1; min-height: 0; position: relative;">
 
                 @if ($document->currentVersion)
                     @if ($isUdf)
@@ -534,9 +736,32 @@
                                 style="max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
                         </div>
                     @elseif ($isWord)
-                        <div id="docx-preview-container" style="width: 100%; height: 100%; overflow: auto; background: #fff; border-radius: 4px; padding: 20px;">
+                        <style>
+                            #docx-preview-container {
+                                background: #e2e8f0 !important;
+                                padding: 16px !important;
+                            }
+                            #docx-preview-container .docx-wrapper {
+                                background: transparent !important;
+                                padding: 0 !important;
+                                display: flex;
+                                flex-direction: column;
+                                align-items: center;
+                                gap: 16px;
+                            }
+                            #docx-preview-container .docx-wrapper > section.docx {
+                                width: 210mm !important;
+                                max-width: 100% !important;
+                                min-height: 297mm !important;
+                                background: #ffffff !important;
+                                box-shadow: 0 3px 14px rgba(15, 23, 42, 0.14) !important;
+                                margin: 0 auto !important;
+                                box-sizing: border-box !important;
+                            }
+                        </style>
+                        <div id="docx-preview-container" style="width: 100%; height: 100%; overflow: auto; background: #e2e8f0; border-radius: 4px; padding: 16px;">
                             <div style="display: flex; justify-content: center; align-items: center; height: 100%; color: var(--text-muted);" id="docx-loading">
-                                <i data-lucide="loader" class="spin" style="width: 24px; margin-right: 10px; animation: spin 1s linear infinite;"></i> {{ __('Word belgesi yükleniyor...') }}
+                                <i data-lucide="loader" class="spin" style="width: 24px; margin-right: 10px; animation: spin 1s linear infinite;"></i> {{ __('Word belgesi A4 formatında yükleniyor...') }}
                             </div>
                         </div>
                         @push('scripts')
@@ -554,8 +779,48 @@
                                             const container = document.getElementById("docx-preview-container");
                                             document.getElementById('docx-loading').style.display = 'none';
                                             
-                                            // docx-preview yalnızca docx destekler. Eski doc dosyaları render edilemeyebilir, ama dener.
-                                            docx.renderAsync(blob, container)
+                                            // A4 (210x297mm) sayfa düzeni ile render et
+                                            docx.renderAsync(blob, container, null, {
+                                                inWrapper: true,
+                                                ignoreWidth: false,
+                                                ignoreHeight: false,
+                                                breakPages: true,
+                                                className: 'docx'
+                                            })
+                                                .then(() => {
+                                                    const pageCounterEl = document.getElementById('previewHeaderPageNo');
+                                                    const sections = Array.from(container.querySelectorAll('section.docx'));
+                                                    if (pageCounterEl && sections.length > 0) {
+                                                        // Her bölümün gerçek A4 (210x297mm -> oran 1.4143) sayfa yüksekliğine göre A4 sayfa sayısını hesapla
+                                                        const sectionMeta = sections.map(sec => {
+                                                            const rect = sec.getBoundingClientRect();
+                                                            const a4HeightPx = Math.max(400, (rect.width || 794) * (297 / 210));
+                                                            const subPages = Math.max(1, Math.ceil((sec.scrollHeight - 40) / a4HeightPx));
+                                                            return { sec, a4HeightPx, subPages };
+                                                        });
+                                                        const totalA4Pages = sectionMeta.reduce((acc, m) => acc + m.subPages, 0);
+                                                        pageCounterEl.textContent = '1 / ' + totalA4Pages;
+
+                                                        const updateCurrentA4Page = () => {
+                                                            const cRect = container.getBoundingClientRect();
+                                                            const viewMidY = cRect.top + (cRect.height * 0.35);
+                                                            let current = 1;
+                                                            let offset = 0;
+                                                            for (let i = 0; i < sectionMeta.length; i++) {
+                                                                const m = sectionMeta[i];
+                                                                const r = m.sec.getBoundingClientRect();
+                                                                if (r.top <= viewMidY) {
+                                                                    const scrolledInto = Math.max(0, viewMidY - r.top);
+                                                                    const subIdx = Math.min(m.subPages, Math.floor(scrolledInto / m.a4HeightPx) + 1);
+                                                                    current = offset + subIdx;
+                                                                }
+                                                                offset += m.subPages;
+                                                            }
+                                                            pageCounterEl.textContent = Math.min(totalA4Pages, Math.max(1, current)) + ' / ' + totalA4Pages;
+                                                        };
+                                                        container.addEventListener('scroll', updateCurrentA4Page, { passive: true });
+                                                    }
+                                                })
                                                 .catch(e => {
                                                     container.innerHTML = '<div style="padding:20px; color:var(--danger-color); display:flex; flex-direction:column; align-items:center;"><i data-lucide="file-x" style="width:48px;height:48px;margin-bottom:15px;opacity:0.5;"></i><p>Bu Word belgesi (.doc veya karmaşık formatlı) önizlenemedi.</p><a href="' + docxUrl + '&download=1" class="btn btn-primary mt-15"><i data-lucide="download" style="width: 16px; margin-right: 5px;"></i>Dosyayı Bilgisayara Yazdır</a></div>';
                                                     lucide.createIcons();
@@ -806,6 +1071,20 @@
                                         tbody.appendChild(fragment);
                                         table.appendChild(tbody);
                                         viewport.appendChild(table);
+
+                                        // Excel tablosunu A4 Yatay (ortalama 26 satır/sayfa) düzenine göre sayfa numaralandır
+                                        const pageCounterEl = document.getElementById('previewHeaderPageNo');
+                                        if (pageCounterEl) {
+                                            const ROWS_PER_A4 = 26;
+                                            const totalA4Pages = Math.max(1, Math.ceil((totalDataCount + 1) / ROWS_PER_A4));
+                                            pageCounterEl.textContent = '1 / ' + totalA4Pages;
+                                            viewport.onscroll = function () {
+                                                const maxScroll = Math.max(1, viewport.scrollHeight - viewport.clientHeight);
+                                                const ratio = Math.min(1, Math.max(0, viewport.scrollTop / maxScroll));
+                                                const current = Math.min(totalA4Pages, Math.floor(ratio * totalA4Pages) + 1);
+                                                pageCounterEl.textContent = current + ' / ' + totalA4Pages;
+                                            };
+                                        }
                                     }
 
                                     function selectSheet(sheetName) {
@@ -900,6 +1179,13 @@
                         <p>{{ __('Bu belgeye ait fiziksel bir dosya bulunamadı.') }}</p>
                     </div>
                 @endif
+                    </div>
+                    @if (!$isPdf && !empty($headerMeta))
+                        <div style="flex-shrink: 0; border-top: 1px solid {{ !empty($headerMeta['is_warning_status']) ? '#fca5a5' : '#cbd5e1' }}; background: {{ !empty($headerMeta['is_warning_status']) ? '#fef2f2' : '#ffffff' }}; color: {{ !empty($headerMeta['is_warning_status']) ? '#b91c1c' : '#64748b' }}; font-size: 0.72rem; font-weight: {{ !empty($headerMeta['is_warning_status']) ? '700' : '500' }}; text-align: center; padding: 5px 10px; border-radius: 4px;">
+                            {{ $headerMeta['footer_text'] }}
+                        </div>
+                    @endif
+                </div>
             </div>
 
             {{-- 2. AI  --}}
@@ -940,12 +1226,96 @@
 
             <div id="tab-info" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
                 <div class="tab-header" style="margin-bottom: 25px;">
-                    <h2 style="font-size: 1.25rem; margin-bottom: 5px;">{{ __('Doküman Üst Verileri (Kurumsal Kimlik)') }}
+                    <h2 style="font-size: 1.25rem; margin-bottom: 5px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                        {{ __('Doküman Üst Verileri (Kurumsal Kimlik)') }}
+                        @include('partials.iso10013-tip', ['tip' => 'document_identification'])
                     </h2>
                     <p class="text-muted" style="font-size: 0.9rem;">
-                        {{ __('Bu belgenin sistem üzerindeki kimlik ve imha bilgileri aşağıdadır.') }}
+                        {{ __('Bu belgenin sistem üzerindeki kimlik, ISO 10013 uyumluluk ve imha bilgileri aşağıdadır.') }}
                     </p>
                 </div>
+
+                {{-- CANLI ISO 10013:2021 UYUMLULUK KONTROL KARTI --}}
+                @if (!empty($iso10013Compliance))
+                    @php
+                        $barColor = $iso10013Compliance['level'] === 'high' ? '#16a34a' : ($iso10013Compliance['level'] === 'medium' ? '#d97706' : '#dc2626');
+                        $cardBg = $iso10013Compliance['level'] === 'high' ? '#f0fdf4' : ($iso10013Compliance['level'] === 'medium' ? '#fffbeb' : '#fef2f2');
+                    @endphp
+                    <div id="iso10013-compliance-card"
+                        style="margin-bottom: 24px; border: 1px solid var(--border-color); border-left: 4px solid {{ $barColor }}; border-radius: 12px; background: #fff; overflow: hidden;">
+                        <div style="padding: 14px 18px; background: {{ $cardBg }}; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                            <div style="display: flex; align-items: center; gap: 10px;">
+                                <i data-lucide="award" style="width: 22px; height: 22px; color: {{ $barColor }};"></i>
+                                <div>
+                                    <div style="font-weight: 800; font-size: 0.96rem; color: #0f172a;">
+                                        {{ __('ISO 10013:2021 Uyumluluk Karnesi') }} — %{{ $iso10013Compliance['score'] }} ({{ $iso10013Compliance['passed_count'] }}/{{ $iso10013Compliance['total_count'] }})
+                                    </div>
+                                    <div style="font-size: 0.78rem; color: #475569;">
+                                        {{ $iso10013Compliance['level_label'] }} ·
+                                        {{ __('Kaynak:') }}
+                                        <strong>{{ $iso10013Compliance['origin'] === 'external' ? __('Dış Kaynaklı') : __('İç Kaynaklı') }}</strong>
+                                        @if ($iso10013Compliance['external_source'])
+                                            ({{ $iso10013Compliance['external_source'] }})
+                                        @endif
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                @can('update', $document)
+                                    @if ($iso10013Compliance['score'] < 100)
+                                        <a href="{{ route('documents.edit', $document->id) }}" class="btn btn-sm btn-outline-primary" style="background: #fff; font-size: 0.78rem;">
+                                            <i data-lucide="edit-3" style="width: 13px;"></i> {{ __('Eksikleri Tamamla') }}
+                                        </a>
+                                    @endif
+                                @endcan
+                                <button type="button" onclick="openIso10013GuideModal()" class="btn btn-sm btn-outline-secondary" style="background: #fff; font-size: 0.78rem;">
+                                    {{ __('Rehber') }}
+                                </button>
+                            </div>
+                        </div>
+                        <div style="height: 5px; background: #e2e8f0; width: 100%;">
+                            <div style="height: 100%; width: {{ $iso10013Compliance['score'] }}%; background: {{ $barColor }}; transition: width 0.3s ease;"></div>
+                        </div>
+                        <div style="padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;">
+                            @php $canEditDocForIso = auth()->user()->can('update', $document); @endphp
+                            @foreach ($iso10013Compliance['checks'] as $chk)
+                                @php
+                                    $chkBg = $chk['status'] === 'pass' ? '#f0fdf4' : ($chk['status'] === 'info' ? '#f8fafc' : ($chk['status'] === 'warn' ? '#fffbeb' : '#fef2f2'));
+                                    $chkBorder = $chk['status'] === 'pass' ? '#bbf7d0' : ($chk['status'] === 'info' ? '#cbd5e1' : ($chk['status'] === 'warn' ? '#fde68a' : '#fecaca'));
+                                    $chkIcon = $chk['status'] === 'pass' ? '✅' : ($chk['status'] === 'info' ? 'ℹ️' : ($chk['status'] === 'warn' ? '⚠️' : '❌'));
+                                    $chkAction = $chk['action'] ?? null;
+                                    $isActionable = !empty($chkAction) && (($chkAction['type'] ?? '') !== 'edit' || $canEditDocForIso);
+                                @endphp
+                                <div @if ($isActionable)
+                                        role="button" tabindex="0"
+                                        class="iso-check-actionable"
+                                        data-iso-action-type="{{ $chkAction['type'] }}"
+                                        data-iso-action-target="{{ $chkAction['target'] }}"
+                                        data-iso-action-hint="{{ $chk['label'] }}"
+                                        onclick="handleIsoFixAction(this.dataset.isoActionType, this.dataset.isoActionTarget, this.dataset.isoActionHint)"
+                                        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"
+                                        title="{{ __('Düzeltmek için tıklayın: ') . ($chkAction['label'] ?? '') }}"
+                                    @endif
+                                    style="padding: 9px 11px; border-radius: 8px; background: {{ $chkBg }}; border: 1px solid {{ $chkBorder }}; font-size: 0.8rem; {{ $isActionable ? 'cursor: pointer;' : '' }}">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px;">
+                                        <strong style="color: #0f172a;">{{ $chkIcon }} {{ $chk['label'] }}</strong>
+                                        <span style="font-size: 0.68rem; font-weight: 700; color: #1d4ed8; background: #fff; padding: 1px 6px; border-radius: 999px; border: 1px solid #bfdbfe; white-space: nowrap;">
+                                            {{ $chk['clause'] }}
+                                        </span>
+                                    </div>
+                                    <div style="color: #475569; font-size: 0.76rem; line-height: 1.4;">{{ $chk['detail'] }}</div>
+                                    @if ($isActionable)
+                                        <div style="margin-top: 7px; display: flex; justify-content: flex-end;">
+                                            <span class="iso-fix-pill">
+                                                {{ $chkAction['label'] ?? __('Düzeltmeye Git') }} →
+                                            </span>
+                                        </div>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
 
                 <div class="metadata-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
 
@@ -1178,7 +1548,10 @@
 
             <div id="tab-versions" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
                 <div class="tab-header" style="margin-bottom: 20px;">
-                    <h2 style="font-size: 1.25rem;">{{ __('Revizyon ve Değişiklik Geçmişi') }}</h2>
+                    <h2 style="font-size: 1.25rem; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                        {{ __('Revizyon ve Değişiklik Geçmişi') }}
+                        @include('partials.iso10013-tip', ['tip' => 'change_control'])
+                    </h2>
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 15px;">
@@ -1324,8 +1697,9 @@
                 <div
                     style="margin-bottom: 35px; padding: 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;">
                     <h4
-                        style="font-size: 0.9rem; color: var(--primary-color); margin: 0 0 15px 0; display: flex; align-items: center; gap: 8px;">
+                        style="font-size: 0.9rem; color: var(--primary-color); margin: 0 0 15px 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
                         <i data-lucide="map" style="width: 18px;"></i> {{ __('Planlanan Onay Akış Şeması') }}
+                        @include('partials.iso10013-tip', ['tip' => 'approval_workflow'])
                     </h4>
 
                     <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
@@ -1479,9 +1853,10 @@
             </div>
             <div id="tab-physical" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
                 <div class="tab-header flex-between" style="margin-bottom: 20px;">
-                    <h2 style="font-size: 1.25rem; display: flex; align-items: center; gap: 8px;">
+                    <h2 style="font-size: 1.25rem; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
                         <i data-lucide="archive" class="text-warning" style="width: 24px;"></i>
                         {{ __('Fiziksel Evrak Geçmişi ve Zimmet') }}
+                        @include('partials.iso10013-tip', ['tip' => 'physical_custody'])
                     </h2>
                     {{-- Evrak ya bana zimmetliyse YA DA henüz kimseye zimmetlenmemişse ve evrakın sahibi bensem butonu göster --}}
                     @if (
@@ -1689,7 +2064,10 @@
 
             @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) || $isOwner)
                 <div id="tab-permissions" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
-                    <h2 style="font-size: 1.25rem; margin-bottom: 20px;">{{ __('Erişim ve Yetki Matrisi') }}</h2>
+                    <h2 style="font-size: 1.25rem; margin-bottom: 20px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                        {{ __('Erişim ve Yetki Matrisi') }}
+                        @include('partials.iso10013-tip', ['tip' => 'privacy_access'])
+                    </h2>
 
                     {{-- 1. BÖLÜM: SİSTEM KURALLARI (Genel Kurallar) --}}
                     <div
@@ -1942,7 +2320,10 @@
 
             @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür']) || $isOwner)
                 <div id="tab-history" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
-                    <h2 style="font-size: 1.25rem; margin-bottom: 20px;">{{ __('Sistem ve Görüntüleme Logları') }}</h2>
+                    <h2 style="font-size: 1.25rem; margin-bottom: 20px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        {{ __('Sistem ve Görüntüleme Logları') }}
+                        @include('partials.iso10013-tip', ['tip' => 'audit_traceability'])
+                    </h2>
 
                     <h3
                         style="font-size: 1rem; color: var(--primary-color); margin-bottom: 15px; border-bottom: 2px solid var(--border-color); padding-bottom: 10px;">
@@ -2110,9 +2491,10 @@
                 <div id="tab-external-shares" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
                     <div class="flex-between" style="margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
                         <div>
-                            <h2 style="font-size: 1.25rem; margin: 0 0 4px 0; display: flex; align-items: center; gap: 8px;">
+                            <h2 style="font-size: 1.25rem; margin: 0 0 4px 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
                                 <i data-lucide="share-2" style="width: 20px; color: var(--primary-color);"></i>
                                 {{ __('Dış Paylaşım Bağlantıları ve İzlenebilirlik') }}
+                                @include('partials.iso10013-tip', ['tip' => 'external_share'])
                             </h2>
                             <p class="text-muted" style="font-size: 0.86rem; margin: 0;">
                                 {{ __('Bu belge için kurum dışına üretilmiş tüm bağlantıları, erişim sayaçlarını, PIN durumunu ve anlık iptal işlemlerini yönetin.') }}
@@ -2298,7 +2680,10 @@
             <div id="tab-attachments" class="tab-pane" style="display: none; opacity: 0; transition: opacity 0.3s;">
                 <div class="tab-header flex-between" style="margin-bottom: 25px;">
                     <div>
-                        <h2 style="font-size: 1.25rem; margin-bottom: 5px;">{{ __('Ek Belgeler ve Revizyonları') }}</h2>
+                        <h2 style="font-size: 1.25rem; margin-bottom: 5px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+                            {{ __('Ek Belgeler ve Revizyonları') }}
+                            @include('partials.iso10013-tip', ['tip' => 'attachments_control'])
+                        </h2>
                         <p class="text-muted" style="font-size: 0.9rem;">
                             {{ __('Bu dokümanla ilişkili ek formlar, sözleşmeler veya görsel kanıtlar. Ek belgelerin de kendi versiyon geçmişleri bulunur.') }}
                         </p>
@@ -3320,6 +3705,67 @@
             </div>
         </div>
     </div>
+
+    {{-- ISO 10013:2021 CANLI BELGE UYUMLULUK DENETİM MODALI --}}
+    <div id="iso10013AuditModal" class="modal-overlay"
+        style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.72); z-index: 10030; justify-content: center; align-items: center; padding: 18px; backdrop-filter: blur(3px);"
+        onclick="if (event.target === this) this.style.display='none';">
+        <div class="modal-content"
+            style="background: #fff; padding: 0; border-radius: 14px; width: 100%; max-width: 960px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.4);">
+
+            <div style="padding: 18px 24px; background: #1e3a8a; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.12rem; display: flex; align-items: center; gap: 8px;">
+                        <i data-lucide="shield-check" style="width: 21px;"></i>
+                        {{ __('Çoklu ISO Belge Uyumluluk Denetimi') }}
+                    </h3>
+                    <div style="font-size: 0.78rem; opacity: 0.88; margin-top: 3px;">
+                        {{ $document->document_number }} · {{ \Illuminate\Support\Str::limit($document->title, 70) }}
+                    </div>
+                </div>
+                <button type="button" onclick="document.getElementById('iso10013AuditModal').style.display='none'"
+                    style="background: rgba(255,255,255,0.16); border: none; color: #fff; width: 32px; height: 32px; border-radius: 8px; font-size: 1.35rem; cursor: pointer;">&times;</button>
+            </div>
+
+            <div id="isoAuditLoading" style="display: none; padding: 55px 24px; text-align: center;">
+                <i data-lucide="loader" class="spin" style="width: 40px; height: 40px; color: var(--primary-color); animation: spin 1s linear infinite;"></i>
+                <div style="margin-top: 12px; font-weight: 600; color: var(--text-color);">
+                    {{ __('Belge üst verileri, dosya içeriği ve eşleşen tüm ISO standartları denetleniyor...') }}
+                </div>
+            </div>
+
+            <div id="isoAuditBody" style="display: none; padding: 20px 24px; overflow-y: auto; flex: 1; background: #f8fafc;"></div>
+
+            <div style="padding: 12px 24px; background: #fff; border-top: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <a href="{{ route('documents.iso10013.report', $document->id) }}" class="btn btn-sm btn-outline-danger"
+                        style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                        <i data-lucide="file-text" style="width: 15px;"></i> {{ __('Denetim Raporunu PDF İndir') }}
+                    </a>
+                    @can('update', $document)
+                        <a href="{{ route('documents.edit', $document->id) }}" class="btn btn-sm btn-outline-primary"
+                            style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                            <i data-lucide="edit-3" style="width: 15px;"></i> {{ __('Belge Bilgilerini Düzenle') }}
+                        </a>
+                    @endcan
+                    @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) && auth()->user()->can('menu.settings'))
+                        <a href="{{ route('admin.iso-standards.index') }}" class="btn btn-sm btn-outline-secondary"
+                            style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                            <i data-lucide="sliders-horizontal" style="width: 14px;"></i> {{ __('ISO Standartlarını Yönet') }}
+                        </a>
+                    @endif
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <button type="button" onclick="runIso10013DeepAudit()" class="btn btn-sm btn-outline-secondary">
+                        {{ __('Tekrar Kontrol Et') }}
+                    </button>
+                    <button type="button" onclick="document.getElementById('iso10013AuditModal').style.display='none'" class="btn btn-sm btn-primary">
+                        {{ __('Kapat') }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @push('scripts')
@@ -4190,8 +4636,288 @@
             });
 
             if (tabs.length > 0) {
-                tabs[0].click(); // Sayfa yüklendiğinde ilk tabı aç
+                if (window.location.hash === '#iso10013-compliance-card') {
+                    const infoTabBtn = document.querySelector('.tab-item[data-target="tab-info"]');
+                    if (infoTabBtn) {
+                        infoTabBtn.click();
+                    } else {
+                        tabs[0].click();
+                    }
+                } else {
+                    tabs[0].click(); // Sayfa yüklendiğinde ilk tabı aç
+                }
             }
+
+            // --- ISO 10013:2021 CANLI BELGE UYUMLULUK DENETİM MOTORU ---
+            const CAN_EDIT_THIS_DOCUMENT = @json(auth()->user()->can('update', $document));
+            const DOCUMENT_EDIT_BASE_URL = @json(route('documents.edit', $document->id));
+
+            function escapeIsoHtml(val) {
+                if (val === null || val === undefined) return '';
+                return String(val)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
+            window.handleIsoFixAction = function (type, target, hintLabel) {
+                if (!type || !target) return;
+
+                if (type === 'edit') {
+                    if (!CAN_EDIT_THIS_DOCUMENT) return;
+                    const sep = DOCUMENT_EDIT_BASE_URL.includes('?') ? '&' : '?';
+                    window.location.href = DOCUMENT_EDIT_BASE_URL + sep + 'iso_focus=' + encodeURIComponent(target) + '&iso_hint=' + encodeURIComponent(hintLabel || '');
+                    return;
+                }
+
+                // Aynı sayfadaki bir sekmeye veya modala geçiş
+                const auditModal = document.getElementById('iso10013AuditModal');
+                if (auditModal) auditModal.style.display = 'none';
+
+                if (type === 'modal') {
+                    const targetModal = document.getElementById(target);
+                    if (targetModal) targetModal.style.display = 'flex';
+                    return;
+                }
+
+                if (type === 'tab') {
+                    const tabBtn = document.querySelector(`.tab-item[data-target="${target}"]`);
+                    if (tabBtn) {
+                        tabBtn.click();
+                    }
+                    const pane = document.getElementById(target);
+                    if (pane) {
+                        setTimeout(() => {
+                            // Eski uyarı bandını temizle
+                            const oldBanner = pane.querySelector('.iso-inline-focus-banner');
+                            if (oldBanner) oldBanner.remove();
+
+                            const banner = document.createElement('div');
+                            banner.className = 'iso-inline-focus-banner';
+                            banner.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1.5px solid #f59e0b; border-left:5px solid #d97706; border-radius:10px; padding:11px 15px; margin-bottom:16px; color:#92400e; font-size:0.84rem; box-shadow:0 6px 20px rgba(245,158,11,0.18);';
+                            const msgSpan = document.createElement('div');
+                            const strongEl = document.createElement('strong');
+                            strongEl.textContent = '🎯 ISO Düzeltme Hedefi: ';
+                            msgSpan.appendChild(strongEl);
+                            msgSpan.appendChild(document.createTextNode((hintLabel || 'Eksik madde') + ' — ilgili işlemi bu sekmeden tamamlayabilirsiniz.'));
+                            const closeBtn = document.createElement('button');
+                            closeBtn.type = 'button';
+                            closeBtn.textContent = '×';
+                            closeBtn.style.cssText = 'background:none; border:none; font-size:1.25rem; line-height:1; color:#92400e; cursor:pointer; font-weight:700;';
+                            closeBtn.onclick = () => banner.remove();
+                            banner.appendChild(msgSpan);
+                            banner.appendChild(closeBtn);
+                            pane.prepend(banner);
+
+                            pane.classList.remove('iso-target-pulse');
+                            void pane.offsetWidth;
+                            pane.classList.add('iso-target-pulse');
+                            pane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            setTimeout(() => pane.classList.remove('iso-target-pulse'), 5500);
+                        }, 80);
+                    }
+                }
+            };
+
+            function canTriggerIsoAction(action) {
+                if (!action || !action.type || !action.target) return false;
+                if (action.type === 'edit' && !CAN_EDIT_THIS_DOCUMENT) return false;
+                return true;
+            }
+
+            function renderIsoChecksList(checks) {
+                return (checks || []).map(chk => {
+                    const bg = chk.status === 'pass' ? '#f0fdf4' : (chk.status === 'info' ? '#f8fafc' : (chk.status === 'warn' ? '#fffbeb' : '#fef2f2'));
+                    const border = chk.status === 'pass' ? '#bbf7d0' : (chk.status === 'info' ? '#cbd5e1' : (chk.status === 'warn' ? '#fde68a' : '#fecaca'));
+                    const icon = chk.status === 'pass' ? '✅' : (chk.status === 'info' ? 'ℹ️' : (chk.status === 'warn' ? '⚠️' : '❌'));
+                    const actionable = canTriggerIsoAction(chk.action);
+                    const attrs = actionable
+                        ? `role="button" tabindex="0" class="iso-check-actionable" data-iso-action-type="${escapeIsoHtml(chk.action.type)}" data-iso-action-target="${escapeIsoHtml(chk.action.target)}" data-iso-action-hint="${escapeIsoHtml(chk.label)}" onclick="handleIsoFixAction(this.dataset.isoActionType, this.dataset.isoActionTarget, this.dataset.isoActionHint)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" title="Düzeltmek için tıklayın"`
+                        : '';
+                    const fixPill = actionable
+                        ? `<div style="margin-top: 8px; display: flex; justify-content: flex-end;"><span class="iso-fix-pill">${escapeIsoHtml(chk.action.label || 'Düzeltmeye Git')} →</span></div>`
+                        : '';
+                    return `
+                        <div ${attrs} style="padding: 10px 12px; border-radius: 8px; background: ${bg}; border: 1px solid ${border}; ${actionable ? 'cursor: pointer;' : ''}">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;">
+                                <strong style="font-size: 0.84rem; color: #0f172a;">${icon} ${escapeIsoHtml(chk.label)}</strong>
+                                <span style="font-size: 0.7rem; font-weight: 700; color: #1d4ed8; background: #fff; border: 1px solid #bfdbfe; padding: 1px 7px; border-radius: 999px; white-space: nowrap;">
+                                    ${escapeIsoHtml(chk.clause)}
+                                </span>
+                            </div>
+                            <div style="font-size: 0.78rem; color: #475569; line-height: 1.45;">${escapeIsoHtml(chk.detail)}</div>
+                            ${fixPill}
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            window.runIso10013DeepAudit = async function () {
+                const modal = document.getElementById('iso10013AuditModal');
+                const loading = document.getElementById('isoAuditLoading');
+                const body = document.getElementById('isoAuditBody');
+                if (!modal || !loading || !body) return;
+
+                modal.style.display = 'flex';
+                loading.style.display = 'block';
+                body.style.display = 'none';
+                body.innerHTML = '';
+
+                try {
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+                    const resp = await fetch('{{ route('documents.iso10013.check', $document->id) }}', {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': csrf,
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json'
+                        }
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok || !data.success || !data.audit) {
+                        throw new Error((data && data.message) ? data.message : 'Denetim servisi yanıt vermedi.');
+                    }
+
+                    const a = data.audit;
+                    const fs = a.file_summary || {};
+                    const scoreClr = a.readiness === 'ready' ? '#166534' : (a.readiness === 'attention' ? '#92400e' : '#991b1b');
+                    const scoreBg = a.readiness === 'ready' ? '#dcfce7' : (a.readiness === 'attention' ? '#fef3c7' : '#fee2e2');
+                    const scoreBorder = a.readiness === 'ready' ? '#86efac' : (a.readiness === 'attention' ? '#fcd34d' : '#fca5a5');
+
+                    // Banner'daki skor rozetini de canlı güncelle
+                    const pill = document.getElementById('bannerIsoScorePill');
+                    if (pill) {
+                        pill.style.background = scoreBg;
+                        pill.style.color = scoreClr;
+                        pill.innerHTML = `<i data-lucide="award" style="width: 13px;"></i> ISO 10013: %${Number(a.overall_score)}`;
+                    }
+
+                    const applicableBadgesHtml = (a.applicable_standards || []).map(function (s) {
+                        const clr = /^#[0-9a-fA-F]{6}$/.test(String(s.badge_color || '')) ? s.badge_color : '#1d4ed8';
+                        const reasons = (s.match_reasons || []).join(' · ');
+                        return `<span title="${escapeIsoHtml(s.name + (reasons ? ' — ' + reasons : ''))}"
+                            style="display:inline-flex; align-items:center; gap:5px; background:${clr}; color:#fff; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:800;">
+                            ${escapeIsoHtml(s.code)}
+                        </span>`;
+                    }).join('');
+
+                    const extraStandardsHtml = (a.extra_standards || []).map(function (std, idx) {
+                        const letter = String.fromCharCode(67 + idx);
+                        const clr = /^#[0-9a-fA-F]{6}$/.test(String(std.badge_color || '')) ? std.badge_color : '#1d4ed8';
+                        const reasons = (std.match_reasons || []).join(' · ');
+                        const stdScore = Number(std.score ?? 100);
+                        const stdPillBg = std.failed_count === 0 && stdScore >= 85 ? '#dcfce7' : (std.failed_count === 0 ? '#fef3c7' : '#fee2e2');
+                        const stdPillClr = std.failed_count === 0 && stdScore >= 85 ? '#166534' : (std.failed_count === 0 ? '#92400e' : '#991b1b');
+                        const checksBlock = (std.checks && std.checks.length > 0)
+                            ? `<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px;">${renderIsoChecksList(std.checks)}</div>`
+                            : `<div style="font-size:0.8rem; color:#64748b; font-style:italic;">Bu standart için özel kontrol kuralı tanımlanmamış.</div>`;
+                        return `
+                            <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid #e2e8f0;">
+                                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                        <span style="background:${clr}; color:#fff; font-weight:800; font-size:0.74rem; padding:2px 9px; border-radius:999px;">
+                                            ${escapeIsoHtml(letter)}) ${escapeIsoHtml(std.code)}
+                                        </span>
+                                        <span style="font-weight:800; font-size:0.9rem; color:#0f172a;">${escapeIsoHtml(std.name)}</span>
+                                        ${reasons ? `<span style="font-size:0.73rem; color:#64748b; background:#fff; border:1px solid #e2e8f0; padding:1px 8px; border-radius:999px;">${escapeIsoHtml(reasons)}</span>` : ''}
+                                    </div>
+                                    <span style="background:${stdPillBg}; color:${stdPillClr}; font-weight:800; font-size:0.76rem; padding:3px 10px; border-radius:999px;">
+                                        Skor: %${stdScore} (${Number(std.passed_count)}/${Number(std.total_count)})
+                                    </span>
+                                </div>
+                                ${checksBlock}
+                            </div>
+                        `;
+                    }).join('');
+
+                    const recItemsList = (a.recommendation_items && a.recommendation_items.length > 0)
+                        ? a.recommendation_items
+                        : (a.recommendations || []).map(r => ({ text: r, label: '', action: null }));
+
+                    const recsHtml = (recItemsList.length > 0)
+                        ? `<div style="margin-top: 16px; background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; border-radius: 10px; padding: 14px 16px;">
+                               <div style="font-weight: 800; font-size: 0.88rem; color: #92400e; margin-bottom: 8px;">Denetim Öncesi İyileştirme Önerileri (${recItemsList.length}) <span style="font-weight:500; font-size:0.75rem; color:#b45309;">— Düzeltmek istediğiniz maddeye tıklayın</span></div>
+                               <div style="display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; color: #78350f; line-height: 1.5;">
+                                   ${recItemsList.map(item => {
+                                       const act = item.action;
+                                       const ok = canTriggerIsoAction(act);
+                                       if (!ok) {
+                                           return `<div style="padding: 6px 8px; border-radius: 6px; background: rgba(255,255,255,0.65);">• ${escapeIsoHtml(item.text)}</div>`;
+                                       }
+                                       return `<div role="button" tabindex="0" class="iso-rec-actionable"
+                                           data-iso-action-type="${escapeIsoHtml(act.type)}"
+                                           data-iso-action-target="${escapeIsoHtml(act.target)}"
+                                           data-iso-action-hint="${escapeIsoHtml(item.label || act.label)}"
+                                           onclick="handleIsoFixAction(this.dataset.isoActionType, this.dataset.isoActionTarget, this.dataset.isoActionHint)"
+                                           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"
+                                           style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 10px; border-radius:7px; background:#fff; border:1px solid #fde68a; cursor:pointer;">
+                                           <span>• ${escapeIsoHtml(item.text)}</span>
+                                           <span class="iso-fix-pill" style="flex-shrink:0;">${escapeIsoHtml(act.label || 'Düzelt')} →</span>
+                                       </div>`;
+                                   }).join('')}
+                               </div>
+                           </div>`
+                        : `<div style="margin-top: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #16a34a; border-radius: 10px; padding: 12px 16px; font-size: 0.84rem; color: #166534; font-weight: 600;">
+                               ✅ Tebrikler! Bu belge eşleşen tüm ISO standartlarının sistem ve dosya kontrollerinden eksiksiz geçmiştir.
+                           </div>`;
+
+                    body.innerHTML = `
+                        <div style="background: ${scoreBg}; border: 1px solid ${scoreBorder}; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+                                <div>
+                                    <div style="font-size: 1.25rem; font-weight: 800; color: ${scoreClr};">
+                                        Genel Uyumluluk Skoru: %${Number(a.overall_score)} — ${escapeIsoHtml(a.readiness_label)}
+                                    </div>
+                                    <div style="font-size: 0.82rem; color: #334155; margin-top: 4px;">
+                                        ✅ Uygun: <strong>${Number(a.passed_count)}</strong> ·
+                                        ⚠️ Öneri: <strong>${Number(a.warning_count)}</strong> ·
+                                        ❌ Kritik Eksik: <strong>${Number(a.failed_count)}</strong> ·
+                                        Kontrol Zamanı: <strong>${escapeIsoHtml(a.checked_at)}</strong>
+                                    </div>
+                                </div>
+                                <div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.76rem;">
+                                    <span style="background: #fff; border: 1px solid #cbd5e1; padding: 4px 9px; border-radius: 999px; font-weight: 700; color: #334155;">${escapeIsoHtml(fs.extension)} · ${escapeIsoHtml(fs.size_human)}</span>
+                                    ${fs.page_count !== null && fs.page_count !== undefined ? `<span style="background: #fff; border: 1px solid #cbd5e1; padding: 4px 9px; border-radius: 999px; font-weight: 700; color: #334155;">${Number(fs.page_count)} Sayfa</span>` : ''}
+                                    <span style="background: #fff; border: 1px solid #cbd5e1; padding: 4px 9px; border-radius: 999px; font-weight: 700; color: #334155;">${Number(fs.char_count || 0).toLocaleString('tr-TR')} Karakter</span>
+                                </div>
+                            </div>
+                            ${applicableBadgesHtml ? `<div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid rgba(0,0,0,0.08);"><span style="font-size:0.75rem; font-weight:700; color:#334155; margin-right:4px;">Denetlenen Standartlar:</span>${applicableBadgesHtml}</div>` : ''}
+                        </div>
+
+                        <div style="margin-bottom: 16px;">
+                            <div style="font-weight: 800; font-size: 0.9rem; color: #1e3a8a; margin-bottom: 10px;">A) ISO 10013:2021 — Sistem ve Üst Veri Kontrolleri (Md. 4.2 – 4.4.6)</div>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px;">
+                                ${renderIsoChecksList(a.metadata_checks)}
+                            </div>
+                        </div>
+
+                        <div>
+                            <div style="font-weight: 800; font-size: 0.9rem; color: #1e3a8a; margin-bottom: 10px;">B) ISO 10013:2021 — Yüklenen Fiziksel Dosya ve İçerik Analizi (Md. 4.3.2 – 4.3.3)</div>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px;">
+                                ${renderIsoChecksList(a.file_checks)}
+                            </div>
+                        </div>
+
+                        ${extraStandardsHtml}
+
+                        ${recsHtml}
+                    `;
+
+                    loading.style.display = 'none';
+                    body.style.display = 'block';
+                    if (window.lucide) window.lucide.createIcons();
+                } catch (err) {
+                    loading.style.display = 'none';
+                    body.style.display = 'block';
+                    body.innerHTML = '';
+                    const alertBox = document.createElement('div');
+                    alertBox.className = 'alert alert-danger';
+                    alertBox.textContent = 'ISO uyumluluk denetimi çalıştırılırken hata oluştu: ' + (err.message || 'Bilinmeyen hata');
+                    body.appendChild(alertBox);
+                }
+            };
 
             // --- MODAL YARDIMCI FONKSİYONU ---
             const setupModal = (btnId, modalId, closeBtnClass = '.close-modal') => {
@@ -5934,6 +6660,57 @@
             100% {
                 background-position: -200% 0;
             }
+        }
+
+        /* --- ISO EKSİK MADDE TIKLA-DÜZELT VE YANAR-DÖNER VURGU --- */
+        .iso-check-actionable {
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+        }
+        .iso-check-actionable:hover,
+        .iso-check-actionable:focus {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.16);
+            border-color: #2563eb !important;
+            outline: none;
+        }
+        .iso-rec-actionable {
+            transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+        }
+        .iso-rec-actionable:hover {
+            background: #fef9c3 !important;
+            border-color: #d97706 !important;
+            transform: translateX(2px);
+        }
+        .iso-fix-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #1d4ed8;
+            background: #eff6ff;
+            border: 1px solid #93c5fd;
+            padding: 2px 9px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .iso-check-actionable:hover .iso-fix-pill,
+        .iso-rec-actionable:hover .iso-fix-pill {
+            background: #2563eb;
+            color: #ffffff;
+            border-color: #2563eb;
+        }
+        @keyframes isoTargetPulse {
+            0%, 100% {
+                box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.0), 0 0 0 2px #f59e0b;
+            }
+            50% {
+                box-shadow: 0 0 0 8px rgba(245, 158, 11, 0.28), 0 0 22px 2px rgba(37, 99, 235, 0.35);
+            }
+        }
+        .iso-target-pulse {
+            border-radius: 10px;
+            animation: isoTargetPulse 1.05s ease-in-out infinite;
         }
     </style>
 @endpush
