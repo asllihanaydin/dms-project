@@ -76,19 +76,78 @@
         </div>
     @endif
 
-    <div class="breadcrumb" style="display: flex; align-items: center; gap: 8px; margin-bottom: 20px;">
+    {{-- YAPIŞKAN (STICKY) ÜST AKSİYON ÇUBUĞU --}}
+    <div id="dmsStickyDocBar" class="dms-sticky-doc-bar" aria-hidden="true">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
+            <span style="background: #eff6ff; color: #1d4ed8; font-weight: 800; font-size: 0.78rem; padding: 3px 9px; border-radius: 6px; white-space: nowrap;">
+                {{ $document->document_number }}
+            </span>
+            <strong style="font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px;">
+                {{ $document->title }}
+            </strong>
+            @if ($document->currentVersion)
+                <span style="background: #f1f5f9; color: #334155; font-size: 0.74rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap;">
+                    v{{ $document->currentVersion->version_number }}
+                </span>
+            @endif
+        </div>
+        <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+            @if ($document->currentVersion)
+                <a href="{{ route('documents.download', ['document' => $document->id, 'download' => 1]) }}"
+                    class="btn btn-sm btn-outline-primary" style="text-decoration: none; font-weight: 600;">
+                    ⬇ {{ __('İndir') }}
+                </a>
+                @if (!empty($supportsControlledPdf))
+                    <a href="{{ route('documents.download', ['document' => $document->id, 'format' => 'controlled_pdf', 'download' => 1]) }}"
+                        class="btn btn-sm btn-outline-secondary" style="text-decoration: none; font-weight: 600;">
+                        📄 {{ __('Kontrollü PDF') }}
+                    </a>
+                @endif
+            @endif
+            @can('update', $document)
+                @if ($document->status !== 'archived')
+                    <a href="{{ route('documents.edit', $document->id) }}"
+                        class="btn btn-sm btn-outline-secondary" style="text-decoration: none; font-weight: 600;">
+                        ✏️ {{ __('Düzenle') }}
+                    </a>
+                @endif
+            @endcan
+            <button type="button" class="btn btn-sm btn-primary"
+                onclick="window.scrollTo({ top: 0, behavior: 'smooth' });" style="font-weight: 700;">
+                ↑ {{ __('Yukarı') }}
+            </button>
+        </div>
+    </div>
+
+    <div id="dmsDocHeaderSentinel" class="breadcrumb" style="display: flex; align-items: center; gap: 8px; margin-bottom: 20px;">
         <i data-lucide="folder" style="width: 16px; color: var(--text-muted);"></i>
         <span>{{ __($breadcrumb) }}</span>
         <span class="separator">/</span>
         <span class="current font-bold" style="color: var(--primary-color);">{{ $document->document_number }}</span>
     </div>
 
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const stickyBar = document.getElementById('dmsStickyDocBar');
+            const sentinel = document.getElementById('dmsDocHeaderSentinel');
+            if (!stickyBar || !sentinel) return;
+
+            function onScroll() {
+                const show = window.scrollY > 240;
+                stickyBar.classList.toggle('visible', show);
+                stickyBar.setAttribute('aria-hidden', show ? 'false' : 'true');
+            }
+            window.addEventListener('scroll', onScroll, { passive: true });
+            onScroll();
+        });
+    </script>
+
     @if ($document->status === 'archived')
         <div class="alert alert-danger flex-between"
             style="background-color: #fef2f2; border-left: 4px solid var(--danger-color); margin-bottom: 20px; padding: 15px;">
             <div style="display: flex; align-items: center; gap: 10px; color: #991b1b;">
                 <i data-lucide="archive" style="color: var(--danger-color);"></i>
-                <span><strong>{{ __('SİSTEM ARŞİVİ (OBSOLETE):') }}</strong>
+                <span><strong>{{ __('SİSTEM ARŞİVİ:') }}</strong>
                     {{ __('BU BELGE YÜRÜRLÜKTEN KALDIRILARAK ARŞİVLENMİŞTİR (SALT OKUNUR). ÜZERİNDE DEĞİŞİKLİK YAPILAMAZ.') }}</span>
             </div>
         </div>
@@ -100,13 +159,13 @@
             <div style="display: flex; align-items: center; gap: 10px; color: #166534;">
                 <i data-lucide="check-circle-2" style="color: #16a34a;"></i>
                 <span><strong>{{ __('Onay Tamamlandı:') }}</strong>
-                    {{ __('Bu belgenin tüm kontrol ve onay adımları tamamlanmıştır. Yayına (Published) alınmayı bekliyor.') }}</span>
+                    {{ __('Bu belgenin tüm kontrol ve onay adımları tamamlanmıştır. Yayına alınmayı bekliyor.') }}</span>
             </div>
             @can('checkout', $document)
                 <form action="{{ route('documents.publish', $document->id) }}" method="POST" style="margin: 0;">
                     @csrf
                     <button type="submit" class="btn btn-sm btn-success" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
-                        <i data-lucide="rocket" style="width: 15px;"></i> {{ __('Şimdi Yayına Al (Publish)') }}
+                        <i data-lucide="rocket" style="width: 15px;"></i> {{ __('Şimdi Yayına Al') }}
                     </button>
                 </form>
             @endcan
@@ -335,7 +394,7 @@
             @if ($document->is_locked && $document->locked_by === auth()->id())
                 <button type="button" id="openCheckinModal" class="btn btn-success"
                     style="background: var(--success-color); color: #fff; box-shadow: 0 4px 6px -1px rgba(16, 185, 129, 0.3);">
-                    <i data-lucide="upload-cloud" style="width: 18px;"></i> {{ __('Yeni Versiyon Yükle (Check-in)') }}
+                    <i data-lucide="upload-cloud" style="width: 18px;"></i> {{ __('Yeni Versiyon Yükle') }}
                 </button>
             @endif
 
@@ -422,7 +481,7 @@
                             <form action="{{ route('documents.publish', $document->id) }}" method="POST" style="margin: 0;">
                                 @csrf
                                 <button type="submit" class="dropdown-item w-100 text-left" style="color: var(--success-color); font-weight: 600;">
-                                    <i data-lucide="rocket"></i> {{ __('Yayına Al (Publish)') }}
+                                    <i data-lucide="rocket"></i> {{ __('Yayına Al') }}
                                 </button>
                             </form>
                         @endcan
@@ -432,7 +491,7 @@
                         @can('update', $document)
                             <button type="button" class="dropdown-item w-100 text-left"
                                 onclick="document.getElementById('archiveDocumentModal').style.display='flex'">
-                                <i data-lucide="archive"></i> {{ __('İptal / Arşive Al (Obsolete)') }}
+                                <i data-lucide="archive"></i> {{ __('İptal / Arşive Al') }}
                             </button>
                         @endcan
                     @endif
@@ -2379,7 +2438,7 @@
                                     <span class="text-danger">*</span></label>
                                 <select name="access_level" class="form-control" style="height: 42px;" required>
                                     <option value="read">{{ __('Sadece Okuyabilir') }}</option>
-                                    <option value="edit">{{ __('Düzenleyebilir (Check-in)') }}</option>
+                                    <option value="edit">{{ __('Düzenleyebilir') }}</option>
                                 </select>
                             </div>
                             <button type="submit" class="btn btn-primary"
@@ -2467,7 +2526,7 @@
 
                     <h3
                         style="font-size: 1rem; color: var(--primary-color); margin-bottom: 15px; border-bottom: 2px solid var(--border-color); padding-bottom: 10px;">
-                        {{ __('İşlem Logları (Audit)') }}</h3>
+                        {{ __('İşlem Logları') }}</h3>
 
                     @php
                         // Log sözlüklerindeki Türkçe kelimeleri dinamik __() kalkanı ile çevireceğiz.
@@ -3139,7 +3198,7 @@
             style="background: #fff; padding: 26px 28px; border-radius: 12px; width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.15);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                 <div>
-                    <h2 style="font-size: 1.25rem; margin: 0;">{{ __('Yeni Versiyon / Revizyon Yükle (Check-in)') }}</h2>
+                    <h2 style="font-size: 1.25rem; margin: 0;">{{ __('Yeni Versiyon / Revizyon Yükle') }}</h2>
                     <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 3px;">
                         {{ __('Tek bir dosya veya geçmiş revizyonlarınız için birden fazla dosyayı tek seferde seçip revizyon numaralarını belirleyebilirsiniz.') }}
                     </div>
@@ -3255,7 +3314,7 @@
                     </select>
                     <small style="color: var(--text-muted); font-size: 0.75rem; margin-top: 5px; display: block;">
                         <i data-lucide="info" style="width: 12px; vertical-align: middle;"></i> Zincirleme posta rotası
-                        (Routing Slip) oluşturmak için sırayla birden fazla kişi seçebilirsiniz.
+                        oluşturmak için sırayla birden fazla kişi seçebilirsiniz.
                     </small>
                 </div>
 
@@ -3869,7 +3928,7 @@
                     <form action="{{ route('documents.iso10013.review-confirm', $document->id) }}" method="POST" style="padding: 20px 22px;">
                         @csrf
                         <p style="margin: 0 0 14px 0; font-size: 0.84rem; color: #334155; line-height: 1.5;">
-                            {{ __('Bu belgenin güncel içeriğini gözden geçirdiğinizi ve revizyon gerekmediğini onaylıyorsunuz. Sistem denetim izine (AuditLog) kanıt kaydı ekler ve bir sonraki gözden geçirme tarihini otomatik olarak ileri alır.') }}
+                            {{ __('Bu belgenin güncel içeriğini gözden geçirdiğinizi ve revizyon gerekmediğini onaylıyorsunuz. Sistem denetim izine kanıt kaydı ekler ve bir sonraki gözden geçirme tarihini otomatik olarak ileri alır.') }}
                         </p>
                         <div style="margin-bottom: 14px;">
                             <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #0f172a; margin-bottom: 5px;">
@@ -5461,47 +5520,55 @@
                 });
             }
 
-            // --- İŞ AKIŞI DİNAMİK SATIR EKLEME (JS) ---
+            // --- İŞ AKIŞI DİNAMİK SATIR EKLEME VE HAZIR ŞABLON UYGULAMA (JS) ---
             let approverIndex = 1;
             const addApproverBtn = document.getElementById('addApproverBtn');
             const approversContainer = document.getElementById('approversContainer');
+            const wfTemplatePicker = document.getElementById('wfTemplatePicker');
+            const wfTemplateAppliedNote = document.getElementById('wfTemplateAppliedNote');
+            const APPROVAL_WORKFLOW_TEMPLATES = @json($approvalTemplates ?? []);
 
             if (addApproverBtn && approversContainer) {
                 // İlk select box'ın innerHTML'ini kopyalayalım (Tüm kullanıcılar)
                 const firstSelect = approversContainer.querySelector('select');
                 const selectOptions = firstSelect ? firstSelect.innerHTML : '';
 
-                addApproverBtn.addEventListener('click', function() {
-                    const nextStepOrder = approverIndex + 1;
+                const appendWorkflowApproverRow = function (preset = null) {
+                    const rowNumber = approversContainer.querySelectorAll('.approver-row').length + 1;
+                    const stepVal = preset && preset.step_order ? Math.max(1, Number(preset.step_order)) : rowNumber;
+                    const roleVal = preset && preset.role_type === 'reviewer' ? 'reviewer' : 'approver';
+                    const idx = approverIndex++;
                     const newRow = document.createElement('div');
                     newRow.className = 'approver-row';
                     newRow.style.cssText =
                         'display: flex; gap: 10px; align-items: flex-end; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; flex-wrap: wrap;';
                     newRow.innerHTML = `
                         <div style="flex: 2; min-width: 210px;">
-                            <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">${nextStepOrder}. Personel <span style="color: var(--danger-color);">*</span></label>
-                            <select name="approvers[${approverIndex}][user_id]" class="form-control wf-user-select" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px;" required>
+                            <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">${rowNumber}. Personel <span style="color: var(--danger-color);">*</span></label>
+                            <select name="approvers[${idx}][user_id]" class="form-control wf-user-select" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px;" required>
                                 ${selectOptions}
                             </select>
                         </div>
                         <div style="flex: 1; min-width: 140px;">
                             <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">Görev / Rol</label>
-                            <select name="approvers[${approverIndex}][role_type]" class="form-control" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.85rem;">
-                                <option value="reviewer">Kontrol Eden</option>
-                                <option value="approver" selected>Onaylayan</option>
+                            <select name="approvers[${idx}][role_type]" class="form-control" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.85rem;">
+                                <option value="reviewer" ${roleVal === 'reviewer' ? 'selected' : ''}>Kontrol Eden</option>
+                                <option value="approver" ${roleVal !== 'reviewer' ? 'selected' : ''}>Onaylayan</option>
                             </select>
                         </div>
                         <div style="width: 85px;">
                             <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">Adım <span style="color: var(--danger-color);">*</span></label>
-                            <input type="number" name="approvers[${approverIndex}][step_order]" value="${nextStepOrder}" min="1" class="form-control" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; text-align: center;" required>
+                            <input type="number" name="approvers[${idx}][step_order]" value="${stepVal}" min="1" class="form-control" style="width: 100%; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; text-align: center;" required>
                         </div>
                         <button type="button" class="btn btn-sm btn-outline-danger remove-approver-btn" style="padding: 9px 12px; height: 40px;">
                             <i data-lucide="trash-2" style="width: 16px;"></i>
                         </button>
                     `;
                     approversContainer.appendChild(newRow);
-                    lucide.createIcons(); // Yeni eklenen ikonları çiz
-                    new TomSelect(newRow.querySelector('.wf-user-select'), {
+                    if (window.lucide) lucide.createIcons();
+
+                    const userSelectEl = newRow.querySelector('.wf-user-select');
+                    const ts = new TomSelect(userSelectEl, {
                         create: false,
                         sortField: {
                             field: "text",
@@ -5509,13 +5576,60 @@
                         },
                         placeholder: "-- Kullanıcı ara ve seç --",
                     });
-                    approverIndex++;
+                    if (preset && preset.user_id) {
+                        ts.setValue(String(preset.user_id), true);
+                    }
 
-                    // Silme butonuna event ekle
                     newRow.querySelector('.remove-approver-btn').addEventListener('click', function() {
-                        newRow.remove();
+                        if (approversContainer.querySelectorAll('.approver-row').length > 1) {
+                            newRow.remove();
+                        }
                     });
+                };
+
+                addApproverBtn.addEventListener('click', function() {
+                    appendWorkflowApproverRow(null);
                 });
+
+                if (wfTemplatePicker) {
+                    wfTemplatePicker.addEventListener('change', function() {
+                        const tplId = this.value;
+                        if (!tplId) return;
+                        const tpl = APPROVAL_WORKFLOW_TEMPLATES.find(t => String(t.id) === String(tplId));
+                        if (!tpl || !Array.isArray(tpl.steps) || tpl.steps.length === 0) return;
+
+                        // Mevcut TomSelect örneklerini temizleyip satırları şablondan kur
+                        approversContainer.querySelectorAll('select').forEach(sel => {
+                            if (sel.tomselect) {
+                                try { sel.tomselect.destroy(); } catch (e) {}
+                            }
+                        });
+                        approversContainer.innerHTML = '';
+                        approverIndex = 0;
+
+                        tpl.steps.forEach(st => {
+                            appendWorkflowApproverRow({
+                                user_id: st.user_id,
+                                role_type: st.role_type,
+                                step_order: st.step_order
+                            });
+                        });
+
+                        const autoPubCb = document.querySelector('#startWorkflowModal input[type="checkbox"][name="auto_publish_on_approval"]');
+                        if (autoPubCb) {
+                            autoPubCb.checked = !!tpl.auto_publish_on_approval;
+                        }
+
+                        if (wfTemplateAppliedNote) {
+                            let noteText = `✓ "${tpl.name}" şablonu uygulandı (${tpl.steps.length} kişi). Gerekirse aşağıdan düzenleyebilirsiniz.`;
+                            if (tpl.skipped_self) {
+                                noteText += ' (Kendi adınız otomatik hariç tutuldu.)';
+                            }
+                            wfTemplateAppliedNote.textContent = noteText;
+                            wfTemplateAppliedNote.style.display = 'block';
+                        }
+                    });
+                }
             }
 
             // --- SAYFADA KALMA SÜRESİ (BEACON API TRACKING) ---

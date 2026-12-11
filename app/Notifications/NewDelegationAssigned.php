@@ -40,8 +40,7 @@ class NewDelegationAssigned extends Notification implements ShouldQueue
      */
     public function toMail(object $notifiable): MailMessage
     {
-        // Tarihleri Türkçe okunaklı formata çeviriyoruz
-        $delegatorName = $this->delegation->delegator->name;
+        $delegatorName = $this->delegation->delegator?->name ?? 'Sistem Kullanıcısı';
         $startDate = Carbon::parse($this->delegation->start_date)->format('d.m.Y H:i');
         $endDate = Carbon::parse($this->delegation->end_date)->format('d.m.Y H:i');
         $reason = $this->delegation->reason ?? 'Belirtilmedi';
@@ -49,11 +48,11 @@ class NewDelegationAssigned extends Notification implements ShouldQueue
         return (new MailMessage)
             ->subject("KÖKSAN DMS - Yeni Vekalet Ataması: {$delegatorName}")
             ->greeting("Merhaba {$notifiable->name},")
-            ->line("Sistem üzerinden **{$delegatorName}** tarafından size yeni bir vekalet (delegation) tanımlanmıştır.")
+            ->line("Sistem üzerinden **{$delegatorName}** tarafından size yeni bir vekalet tanımlanmıştır.")
             ->line("**Başlangıç:** {$startDate}")
             ->line("**Bitiş:** {$endDate}")
             ->line("**Sebep / Açıklama:** {$reason}")
-            ->line("Bu tarihler arasında, vekalet verenin onayında bekleyen tüm iş akışlarına ve belgelere kendi profiliniz (Dashboard) üzerinden erişebilir ve vekaleten işlem yapabilirsiniz.")
+            ->line("Bu tarihler arasında, vekalet verenin onayında bekleyen tüm iş akışlarına ve belgelere kendi profiliniz üzerinden erişebilir ve vekaleten işlem yapabilirsiniz.")
             ->action('Vekaletlerimi Görüntüle', route('profile.delegations'))
             ->line('İyi çalışmalar.');
     }
@@ -63,7 +62,7 @@ class NewDelegationAssigned extends Notification implements ShouldQueue
      */
     public function toArray(object $notifiable): array
     {
-        $delegatorName = $this->delegation->delegator->name;
+        $delegatorName = $this->delegation->delegator?->name ?? 'Sistem Kullanıcısı';
         $startDate = Carbon::parse($this->delegation->start_date)->format('d.m.Y');
         $endDate = Carbon::parse($this->delegation->end_date)->format('d.m.Y');
 

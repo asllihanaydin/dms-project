@@ -174,7 +174,7 @@
                                     </label>
                                     <select name="department_id" id="dtDepartment" class="form-control"
                                         style="padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
-                                        <option value="">-- {{ __('Tüm Şirkete Açık (Global Şablon)') }} --</option>
+                                        <option value="">-- {{ __('Tüm Şirkete Açık Şablon') }} --</option>
                                         @foreach ($departments as $dept)
                                             <option value="{{ $dept->id }}">
                                                 {{ $dept->unit ? "[$dept->unit] " : '' }}{{ $dept->name }}</option>
@@ -202,7 +202,7 @@
                                             style="width: 18px; height: 18px; accent-color: #8b5cf6;"
                                             {{ isset($documentType) && $documentType->is_form_based ? 'checked' : '' }}>
                                         <i data-lucide="form-input" style="width: 18px; color: #8b5cf6;"></i>
-                                        {{ __('Akıllı Form Şablonu (Smart Form)') }}
+                                        {{ __('Akıllı Form Şablonu') }}
                                     </label>
                                     <p class="text-muted"
                                         style="font-size: 0.8rem; margin: 5px 0 0 26px; line-height: 1.4;">

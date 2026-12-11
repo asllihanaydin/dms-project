@@ -1,9 +1,5 @@
 @extends('layouts.app')
 
-<head>
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-</head>
-
 @section('content')
     <div class="dashboard-welcome mb-20 flex-between"
         style="background: linear-gradient(135deg, var(--primary-color) 0%, #0f172a 100%); padding: 30px 40px; border-radius: 16px; color: #fff; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2); margin-bottom: 30px;">
@@ -392,6 +388,7 @@
     </div>
 @endsection
 
+@push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         lucide.createIcons();
@@ -517,6 +514,7 @@
         }
     });
 </script>
+@endpush
 
 @push('styles')
     <style>

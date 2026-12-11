@@ -1,13 +1,23 @@
 @extends('layouts.app')
 
-<head>
-    <link href="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
-</head>
 @section('content')
-    <div class="page-header">
-        <h1 class="page-title">🤝 {{ __('Vekalet Yönetimi') }}</h1>
-        <p class="text-muted">
-            {{ __('İzinli veya raporlu olduğunuz dönemlerde iş akışlarının durmaması için onay yetkilerinizi devredin.') }}
+    @php
+        $initialTab = session('active_tab', 'tab-given');
+        $allowedTabs = !empty($isAdmin) ? ['tab-given', 'tab-received', 'tab-admin-all'] : ['tab-given', 'tab-received'];
+        if (!in_array($initialTab, $allowedTabs, true)) {
+            $initialTab = 'tab-given';
+        }
+        $now = now();
+        $activeGivenCount = $given->filter(fn ($d) => $d->is_active && $d->end_date && $now->lte($d->end_date))->count();
+        $activeReceivedCount = $received->filter(fn ($d) => $d->is_active && $d->start_date && $d->end_date && $now->gte($d->start_date) && $now->lte($d->end_date))->count();
+    @endphp
+
+    <div class="page-header" style="margin-bottom: 18px;">
+        <h1 class="page-title" style="margin: 0 0 6px 0; font-size: 1.65rem; color: var(--primary-color);">
+            🤝 {{ __('Vekalet Yönetimi') }}
+        </h1>
+        <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
+            {{ __('İzinli veya raporlu olduğunuz dönemlerde iş akışlarının ve belge onaylarının durmaması için yetkilerinizi güvenle devredin.') }}
         </p>
     </div>
 
@@ -16,107 +26,155 @@
     <div class="doc-detail-layout mt-20">
         <aside class="doc-tabs-sidebar card glass-card">
             <ul class="vertical-tabs" id="delegationTabs">
-                <li class="tab-item active" data-target="tab-given">📤 {{ __('Verdiğim Vekaletler') }}</li>
-                <li class="tab-item" data-target="tab-received">📥 {{ __('Bana Verilen Vekaletler') }}</li>
+                <li class="tab-item {{ $initialTab === 'tab-given' ? 'active' : '' }}" data-target="tab-given">
+                    <span>📤 {{ __('Verdiğim Vekaletler') }}</span>
+                    @if ($activeGivenCount > 0)
+                        <span class="del-tab-pill">{{ $activeGivenCount }}</span>
+                    @endif
+                </li>
+                <li class="tab-item {{ $initialTab === 'tab-received' ? 'active' : '' }}" data-target="tab-received">
+                    <span>📥 {{ __('Bana Verilen Vekaletler') }}</span>
+                    @if ($activeReceivedCount > 0)
+                        <span class="del-tab-pill pill-warn">{{ $activeReceivedCount }}</span>
+                    @endif
+                </li>
                 @if (!empty($isAdmin))
-                    <li class="tab-item" data-target="tab-admin-all">
-                        🛡️ {{ __('Tüm Aktif Vekaletler') }} ({{ $allActiveDelegations->count() }})
+                    <li class="tab-item {{ $initialTab === 'tab-admin-all' ? 'active' : '' }}" data-target="tab-admin-all">
+                        <span>🛡️ {{ __('Tüm Aktif Vekaletler') }}</span>
+                        <span class="del-tab-pill">{{ $allActiveDelegations->count() }}</span>
                     </li>
                 @endif
             </ul>
         </aside>
 
         <main class="doc-tab-content card glass-card">
-
-            <div id="tab-given" class="tab-pane active">
-                <h2 style="color: var(--primary-color); margin-bottom: 20px;">{{ __('Yeni Vekalet Tanımla') }}</h2>
+            {{-- SEKME 1: VERDİĞİM VEKALETLER --}}
+            <div id="tab-given" class="tab-pane {{ $initialTab === 'tab-given' ? 'active' : '' }}"
+                style="display: {{ $initialTab === 'tab-given' ? 'block' : 'none' }};">
+                <h2 style="color: var(--primary-color); margin: 0 0 16px 0; font-size: 1.2rem;">{{ __('Yeni Vekalet Tanımla') }}</h2>
 
                 <form action="{{ route('profile.delegations.store') }}" method="POST" class="modern-form"
-                    style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px dashed #cbd5e1; margin-bottom: 30px;">
+                    style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px dashed #cbd5e1; margin-bottom: 26px;">
                     @csrf
-                    <div class="metadata-grid-2col">
+                    <div class="del-form-grid">
                         <div class="form-group">
-                            <label>{{ __('Vekil Tayin Edilecek Kişi') }} <span class="text-danger">*</span></label>
-                            <select name="proxy_id" class="form-control" required>
+                            <label for="proxySelect" class="del-label">{{ __('Vekil Tayin Edilecek Personel') }} <span class="text-danger">*</span></label>
+                            <select name="proxy_id" id="proxySelect" class="form-control" required>
                                 <option value="">{{ __('-- Personel Seçin --') }}</option>
                                 @foreach ($users as $u)
-                                    <option value="{{ $u->id }}" {{ (string) old('proxy_id') === (string) $u->id ? 'selected' : '' }}>{{ $u->name }}</option>
+                                    <option value="{{ $u->id }}" {{ (string) old('proxy_id') === (string) $u->id ? 'selected' : '' }}>
+                                        {{ $u->name }}{{ $u->department ? ' — ' . $u->department->name : '' }}
+                                    </option>
                                 @endforeach
                             </select>
-                        </div>
-                        <div class="form-group">
-                            <label>{{ __('Sebep') }} <span class="text-danger">*</span></label>
-                            <input type="text" name="reason" value="{{ old('reason') }}" class="form-control"
-                                placeholder="{{ __('Örn: Yıllık İzin, Sağlık Raporu') }}" required>
-                            @error('reason')
-                                <span class="text-danger"
-                                    style="font-size: 0.85rem; margin-top: 5px; display: block; font-weight: 500;">
-                                    ⚠️ {{ $message }}
-                                </span>
+                            @error('proxy_id')
+                                <span class="del-field-err">⚠️ {{ $message }}</span>
                             @enderror
                         </div>
+
                         <div class="form-group">
-                            <label>{{ __('Başlangıç Tarihi') }} <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="start_date" value="{{ old('start_date') }}" class="form-control" required>
+                            <label for="delReason" class="del-label">{{ __('Vekalet Sebebi') }} <span class="text-danger">*</span></label>
+                            <input type="text" id="delReason" name="reason" value="{{ old('reason') }}" class="form-control"
+                                placeholder="{{ __('Örn: Yıllık İzin, Sağlık Raporu, Seyahat') }}" required maxlength="255">
+                            @error('reason')
+                                <span class="del-field-err">⚠️ {{ $message }}</span>
+                            @enderror
                         </div>
+
                         <div class="form-group">
-                            <label>{{ __('Bitiş Tarihi') }} <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="end_date" value="{{ old('end_date') }}" class="form-control" required>
+                            <label for="delStartDate" class="del-label">{{ __('Başlangıç Tarihi ve Saati') }} <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="delStartDate" name="start_date"
+                                value="{{ old('start_date', now()->format('Y-m-d\TH:i')) }}" class="form-control" required>
+                            @error('start_date')
+                                <span class="del-field-err">⚠️ {{ $message }}</span>
+                            @enderror
+                        </div>
+
+                        <div class="form-group">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                <label for="delEndDate" class="del-label" style="margin: 0;">{{ __('Bitiş Tarihi ve Saati') }} <span class="text-danger">*</span></label>
+                                <div style="display: flex; gap: 4px;">
+                                    <button type="button" class="del-preset-btn" onclick="setDelegationDuration(1)">+1 Gün</button>
+                                    <button type="button" class="del-preset-btn" onclick="setDelegationDuration(3)">+3 Gün</button>
+                                    <button type="button" class="del-preset-btn" onclick="setDelegationDuration(7)">+1 Hafta</button>
+                                    <button type="button" class="del-preset-btn" onclick="setDelegationDuration(14)">+2 Hafta</button>
+                                </div>
+                            </div>
+                            <input type="datetime-local" id="delEndDate" name="end_date"
+                                value="{{ old('end_date', now()->addDay()->setTime(18, 0)->format('Y-m-d\TH:i')) }}" class="form-control" required>
+                            @error('end_date')
+                                <span class="del-field-err">⚠️ {{ $message }}</span>
+                            @enderror
                         </div>
                     </div>
-                    <div class="text-right mt-15">
-                        <button type="submit" class="btn btn-primary pulse-animation">➕
-                            {{ __('Vekaleti Başlat') }}</button>
+
+                    <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+                        <button type="submit" class="btn btn-primary" style="font-weight: 700; padding: 10px 20px;">
+                            ➕ {{ __('Vekaleti Başlat') }}
+                        </button>
                     </div>
                 </form>
 
-                <h3>{{ __('Geçmiş ve Aktif Vekaletlerim') }}</h3>
-                <div class="table-responsive mt-15">
-                    <table class="table modern-table">
+                <h3 style="margin: 0 0 12px 0; font-size: 1.08rem; color: #0f172a;">{{ __('Geçmiş ve Aktif Vekaletlerim') }}</h3>
+                <div style="overflow-x: auto;">
+                    <table class="table modern-table" style="width: 100%; border-collapse: collapse;">
                         <thead>
                             <tr>
                                 <th>{{ __('Vekil Personel') }}</th>
                                 <th>{{ __('Tarih Aralığı') }}</th>
                                 <th>{{ __('Sebep') }}</th>
                                 <th>{{ __('Durum') }}</th>
-                                <th>{{ __('İşlem') }}</th>
+                                <th style="text-align: right;">{{ __('İşlem') }}</th>
                             </tr>
                         </thead>
                         <tbody>
                             @forelse($given as $del)
+                                @php
+                                    $isCancelled = !$del->is_active;
+                                    $isActiveNow = $del->is_active && $now->gte($del->start_date) && $now->lte($del->end_date);
+                                    $isPending = $del->is_active && $now->lt($del->start_date);
+                                    $canCancel = $isActiveNow || $isPending;
+                                @endphp
                                 <tr>
-                                    <td><strong>{{ $del->proxy?->name ?? __('Bilinmeyen / Silinmiş Personel') }}</strong>
-                                    </td>
-                                    <td style="font-size: 0.85rem;">
-                                        {{ $del->start_date->format('d.m.Y H:i') }} <br>
-                                        <span class="text-muted">{{ __('İle') }}</span> <br>
-                                        {{ $del->end_date->format('d.m.Y H:i') }}
-                                    </td>
-                                    <td>{{ $del->reason ?? '-' }}</td>
                                     <td>
-                                        @php
-                                            $now = \Carbon\Carbon::now();
-                                        @endphp
-
-                                        @if ($now->gte($del->start_date) && $now->lte($del->end_date))
-                                            <span class="badge badge-success">🟢 {{ __('Aktif') }}</span>
-                                        @elseif($now->lt($del->start_date))
-                                            <span class="badge badge-warning">⏳ {{ __('Bekliyor') }}</span>
-                                        @else
-                                            <span class="badge badge-secondary">{{ __('Süresi Doldu') }}</span>
+                                        <strong>{{ $del->proxy?->name ?? __('Silinmiş Personel') }}</strong>
+                                        @if ($del->proxy?->department)
+                                            <div style="font-size: 0.76rem; color: #64748b;">{{ $del->proxy->department->name }}</div>
                                         @endif
                                     </td>
+                                    <td style="font-size: 0.84rem; white-space: nowrap;">
+                                        <div>{{ $del->start_date->format('d.m.Y H:i') }}</div>
+                                        <div style="color: #64748b; font-size: 0.76rem;">→ {{ $del->end_date->format('d.m.Y H:i') }}</div>
+                                    </td>
+                                    <td>{{ $del->reason ?: '-' }}</td>
                                     <td>
-                                        <form action="{{ route('profile.delegations.destroy', $del->id) }}" method="POST"
-                                            onsubmit="return confirm('{{ __('Bu vekaleti iptal etmek istediğinize emin misiniz?') }}');">
-                                            @csrf @method('DELETE')
-                                            <button class="btn btn-sm btn-danger">{{ __('İptal') }}</button>
-                                        </form>
+                                        @if ($isCancelled)
+                                            <span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;">⛔ {{ __('İptal Edildi') }}</span>
+                                        @elseif ($isActiveNow)
+                                            <span class="badge badge-success">🟢 {{ __('Aktif') }}</span>
+                                        @elseif ($isPending)
+                                            <span class="badge badge-warning">⏳ {{ __('Bekliyor') }}</span>
+                                        @else
+                                            <span class="badge badge-secondary">⚪ {{ __('Süresi Doldu') }}</span>
+                                        @endif
+                                    </td>
+                                    <td style="text-align: right;">
+                                        @if ($canCancel)
+                                            <form action="{{ route('profile.delegations.destroy', $del->id) }}" method="POST" style="margin: 0;"
+                                                onsubmit="return confirm('{{ __('Bu vekaleti iptal etmek istediğinize emin misiniz?') }}');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <input type="hidden" name="active_tab" value="tab-given">
+                                                <button type="submit" class="btn btn-sm btn-danger">{{ __('İptal Et') }}</button>
+                                            </form>
+                                        @else
+                                            <span style="font-size: 0.78rem; color: #94a3b8;">—</span>
+                                        @endif
                                     </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="5" class="text-center text-muted p-15">
+                                    <td colspan="5" style="text-align: center; color: #64748b; padding: 28px;">
                                         {{ __('Henüz kimseye vekalet vermediniz.') }}
                                     </td>
                                 </tr>
@@ -126,16 +184,16 @@
                 </div>
             </div>
 
-            <div id="tab-received" class="tab-pane" style="display: none;">
-                <h2 style="color: var(--warning-color); margin-bottom: 20px;">{{ __('Bana Devredilen Yetkiler') }}</h2>
-                <div class="alert alert-warning mb-20">
-                    💡 {!! __(
-                        'Aşağıdaki listede durumu <strong>\"Aktif\"</strong> olan kişilere ait iş akışlarını ve belge onaylarını, kendi hesabınız üzerinden <strong>vekaleten</strong> gerçekleştirebilirsiniz.',
-                    ) !!}
+            {{-- SEKME 2: BANA VERİLEN VEKALETLER --}}
+            <div id="tab-received" class="tab-pane {{ $initialTab === 'tab-received' ? 'active' : '' }}"
+                style="display: {{ $initialTab === 'tab-received' ? 'block' : 'none' }};">
+                <h2 style="color: var(--warning-color); margin: 0 0 14px 0; font-size: 1.2rem;">{{ __('Bana Devredilen Yetkiler') }}</h2>
+                <div class="alert alert-warning" style="margin-bottom: 18px; border-radius: 8px; padding: 12px 15px; font-size: 0.88rem;">
+                    💡 {!! __('Aşağıdaki listede durumu <strong>"Aktif"</strong> olan kişilere ait iş akışlarını ve belge onaylarını, kendi hesabınız üzerinden <strong>vekaleten</strong> gerçekleştirebilirsiniz.') !!}
                 </div>
 
-                <div class="table-responsive">
-                    <table class="table modern-table">
+                <div style="overflow-x: auto;">
+                    <table class="table modern-table" style="width: 100%; border-collapse: collapse;">
                         <thead>
                             <tr>
                                 <th>{{ __('Yetkiyi Devreden (Asıl Sahip)') }}</th>
@@ -146,33 +204,40 @@
                         </thead>
                         <tbody>
                             @forelse($received as $rec)
+                                @php
+                                    $recCancelled = !$rec->is_active;
+                                    $recActiveNow = $rec->is_active && $now->gte($rec->start_date) && $now->lte($rec->end_date);
+                                    $recPending = $rec->is_active && $now->lt($rec->start_date);
+                                @endphp
                                 <tr>
-                                    <td><strong>{{ $rec->delegator->name ?? __('Bilinmeyen / Silinmiş Personel') }}</strong>
-                                    </td>
-                                    <td style="font-size: 0.85rem;">
-                                        {{ $rec->start_date->format('d.m.Y H:i') }} <br>
-                                        <span class="text-muted">{{ __('İle') }}</span> <br>
-                                        {{ $rec->end_date->format('d.m.Y H:i') }}
-                                    </td>
-                                    <td>{{ $rec->reason ?? '-' }}</td>
                                     <td>
-                                        @php
-                                            $now = \Carbon\Carbon::now();
-                                        @endphp
-
-                                        @if ($now->gte($rec->start_date) && $now->lte($rec->end_date))
+                                        <strong>{{ $rec->delegator?->name ?? __('Silinmiş Personel') }}</strong>
+                                        @if ($rec->delegator?->department)
+                                            <div style="font-size: 0.76rem; color: #64748b;">{{ $rec->delegator->department->name }}</div>
+                                        @endif
+                                    </td>
+                                    <td style="font-size: 0.84rem; white-space: nowrap;">
+                                        <div>{{ $rec->start_date->format('d.m.Y H:i') }}</div>
+                                        <div style="color: #64748b; font-size: 0.76rem;">→ {{ $rec->end_date->format('d.m.Y H:i') }}</div>
+                                    </td>
+                                    <td>{{ $rec->reason ?: '-' }}</td>
+                                    <td>
+                                        @if ($recCancelled)
+                                            <span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;">⛔ {{ __('İptal Edildi') }}</span>
+                                        @elseif ($recActiveNow)
                                             <span class="badge badge-success">🟢 {{ __('Aktif') }}</span>
-                                        @elseif($now->lt($rec->start_date))
+                                        @elseif ($recPending)
                                             <span class="badge badge-warning">⏳ {{ __('Bekliyor') }}</span>
                                         @else
-                                            <span class="badge badge-secondary">{{ __('Süresi Doldu') }}</span>
+                                            <span class="badge badge-secondary">⚪ {{ __('Süresi Doldu') }}</span>
                                         @endif
                                     </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="4" class="text-center text-muted p-15">
-                                        {{ __('Şu anda kimsenin vekili değilsiniz.') }}</td>
+                                    <td colspan="4" style="text-align: center; color: #64748b; padding: 28px;">
+                                        {{ __('Şu anda kimsenin vekili değilsiniz.') }}
+                                    </td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -180,14 +245,16 @@
                 </div>
             </div>
 
+            {{-- SEKME 3: YÖNETİCİ DENETİMİ (TÜM AKTİF VEKALETLER) --}}
             @if (!empty($isAdmin))
-                <div id="tab-admin-all" class="tab-pane" style="display: none;">
-                    <h2 style="color: var(--primary-color); margin-bottom: 12px;">🛡️ {{ __('Sistemdeki Tüm Aktif ve Bekleyen Vekaletler') }}</h2>
-                    <p class="text-muted" style="margin-bottom: 18px; font-size: 0.9rem;">
+                <div id="tab-admin-all" class="tab-pane {{ $initialTab === 'tab-admin-all' ? 'active' : '' }}"
+                    style="display: {{ $initialTab === 'tab-admin-all' ? 'block' : 'none' }};">
+                    <h2 style="color: var(--primary-color); margin: 0 0 10px 0; font-size: 1.2rem;">🛡️ {{ __('Sistemdeki Tüm Aktif ve Bekleyen Vekaletler') }}</h2>
+                    <p class="text-muted" style="margin: 0 0 18px 0; font-size: 0.88rem;">
                         {{ __('Yönetici yetkisiyle kurum genelindeki aktif veya ileri tarihli vekaletleri denetleyebilir, gerekirse sonlandırabilirsiniz.') }}
                     </p>
-                    <div class="table-responsive">
-                        <table class="table modern-table">
+                    <div style="overflow-x: auto;">
+                        <table class="table modern-table" style="width: 100%; border-collapse: collapse;">
                             <thead>
                                 <tr>
                                     <th>{{ __('Yetkiyi Devreden') }}</th>
@@ -195,36 +262,49 @@
                                     <th>{{ __('Tarih Aralığı') }}</th>
                                     <th>{{ __('Sebep') }}</th>
                                     <th>{{ __('Durum') }}</th>
-                                    <th>{{ __('İşlem') }}</th>
+                                    <th style="text-align: right;">{{ __('İşlem') }}</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @forelse($allActiveDelegations as $admDel)
                                     <tr>
-                                        <td><strong>{{ $admDel->delegator?->name ?? __('Silinmiş Personel') }}</strong></td>
-                                        <td>{{ $admDel->proxy?->name ?? __('Silinmiş Personel') }}</td>
-                                        <td style="font-size: 0.85rem;">
-                                            {{ $admDel->start_date->format('d.m.Y H:i') }} — {{ $admDel->end_date->format('d.m.Y H:i') }}
-                                        </td>
-                                        <td>{{ $admDel->reason ?? '-' }}</td>
                                         <td>
-                                            @if (now()->gte($admDel->start_date))
+                                            <strong>{{ $admDel->delegator?->name ?? __('Silinmiş Personel') }}</strong>
+                                            @if ($admDel->delegator?->department)
+                                                <div style="font-size: 0.75rem; color: #64748b;">{{ $admDel->delegator->department->name }}</div>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            <strong>{{ $admDel->proxy?->name ?? __('Silinmiş Personel') }}</strong>
+                                            @if ($admDel->proxy?->department)
+                                                <div style="font-size: 0.75rem; color: #64748b;">{{ $admDel->proxy->department->name }}</div>
+                                            @endif
+                                        </td>
+                                        <td style="font-size: 0.84rem; white-space: nowrap;">
+                                            <div>{{ $admDel->start_date->format('d.m.Y H:i') }}</div>
+                                            <div style="color: #64748b; font-size: 0.76rem;">→ {{ $admDel->end_date->format('d.m.Y H:i') }}</div>
+                                        </td>
+                                        <td>{{ $admDel->reason ?: '-' }}</td>
+                                        <td>
+                                            @if ($now->gte($admDel->start_date))
                                                 <span class="badge badge-success">🟢 {{ __('Aktif') }}</span>
                                             @else
                                                 <span class="badge badge-warning">⏳ {{ __('Bekliyor') }}</span>
                                             @endif
                                         </td>
-                                        <td>
-                                            <form action="{{ route('profile.delegations.destroy', $admDel->id) }}" method="POST"
+                                        <td style="text-align: right;">
+                                            <form action="{{ route('profile.delegations.destroy', $admDel->id) }}" method="POST" style="margin: 0;"
                                                 onsubmit="return confirm('{{ __('Bu kullanıcıya ait vekaleti yönetici yetkisiyle sonlandırmak istediğinize emin misiniz?') }}');">
-                                                @csrf @method('DELETE')
-                                                <button class="btn btn-sm btn-danger">{{ __('Sonlandır') }}</button>
+                                                @csrf
+                                                @method('DELETE')
+                                                <input type="hidden" name="active_tab" value="tab-admin-all">
+                                                <button type="submit" class="btn btn-sm btn-danger">{{ __('Sonlandır') }}</button>
                                             </form>
                                         </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" class="text-center text-muted p-15">
+                                        <td colspan="6" style="text-align: center; color: #64748b; padding: 28px;">
                                             {{ __('Sistemde aktif veya ileri tarihli vekalet bulunmuyor.') }}
                                         </td>
                                     </tr>
@@ -237,14 +317,34 @@
         </main>
     </div>
 @endsection
+
 @push('scripts')
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
+        function fmtDateTimeLocal(d) {
+            const pad = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+
+        window.setDelegationDuration = function (days) {
+            const startEl = document.getElementById('delStartDate');
+            const endEl = document.getElementById('delEndDate');
+            if (!startEl || !endEl) return;
+
+            const base = startEl.value ? new Date(startEl.value) : new Date();
+            if (isNaN(base.getTime())) return;
+
+            const target = new Date(base.getTime());
+            target.setDate(target.getDate() + Number(days));
+            target.setHours(18, 0, 0, 0);
+            endEl.value = fmtDateTimeLocal(target);
+        };
+
+        document.addEventListener('DOMContentLoaded', function () {
             const tabs = document.querySelectorAll('#delegationTabs .tab-item');
             const panes = document.querySelectorAll('.tab-pane');
 
             tabs.forEach(tab => {
-                tab.addEventListener('click', function() {
+                tab.addEventListener('click', function () {
                     tabs.forEach(t => t.classList.remove('active'));
                     panes.forEach(p => {
                         p.classList.remove('active');
@@ -253,40 +353,74 @@
 
                     this.classList.add('active');
                     const target = document.getElementById(this.getAttribute('data-target'));
-                    target.classList.add('active');
-                    target.style.display = 'block';
-                    target.style.opacity = 0;
-                    setTimeout(() => target.style.opacity = 1, 50);
+                    if (target) {
+                        target.classList.add('active');
+                        target.style.display = 'block';
+                    }
                 });
             });
-            new TomSelect(
-                'select[name="proxy_id"]', { // name kısmı senin select'ine göre değişebilir (Örn: proxy_id, user_id)
+
+            if (typeof TomSelect !== 'undefined' && document.getElementById('proxySelect')) {
+                new TomSelect('#proxySelect', {
                     create: false,
-                    sortField: {
-                        field: "text",
-                        direction: "asc"
-                    },
-                    placeholder: "Kime vekalet vereceğinizi arayın...",
+                    maxOptions: 100,
+                    sortField: { field: 'text', direction: 'asc' },
+                    placeholder: 'Kime vekalet vereceğinizi ad veya departmanla arayın...'
                 });
+            }
         });
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/js/tom-select.complete.min.js"></script>
+
     <style>
-        .tab-pane {
-            transition: opacity 0.3s ease;
+        .del-form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
         }
-
-        /* Tom Select'in senin modern temana uyması için ufak dokunuşlar */
-        .ts-control {
-            border-radius: 6px;
-            padding: 10px 12px;
-            border-color: var(--border-color);
-            font-size: 0.95rem;
+        @media (max-width: 780px) {
+            .del-form-grid {
+                grid-template-columns: 1fr;
+            }
         }
-
-        .ts-control.focus {
-            border-color: var(--primary-color);
-            box-shadow: 0 0 0 0.25rem rgba(59, 130, 246, 0.25);
+        .del-label {
+            display: block;
+            font-weight: 700;
+            font-size: 0.84rem;
+            color: #334155;
+            margin-bottom: 6px;
+        }
+        .del-field-err {
+            display: block;
+            color: #dc2626;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-top: 4px;
+        }
+        .del-preset-btn {
+            background: #e2e8f0;
+            color: #334155;
+            border: none;
+            border-radius: 5px;
+            padding: 2px 7px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .del-preset-btn:hover {
+            background: #cbd5e1;
+        }
+        .del-tab-pill {
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 999px;
+            margin-left: 6px;
+        }
+        .del-tab-pill.pill-warn {
+            background: #fef3c7;
+            color: #92400e;
         }
     </style>
 @endpush

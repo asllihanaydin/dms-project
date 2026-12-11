@@ -9,11 +9,11 @@
             </div>
             <div>
                 <h1 class="page-title" style="margin: 0 0 4px 0; font-size: 1.45rem; color: var(--primary-color); display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                    {{ __('Çöp Kutusu ve Kalıcı İmha Merkezi (Recycle Bin)') }}
+                    {{ __('Çöp Kutusu ve Kalıcı İmha Merkezi') }}
                     @include('partials.iso10013-tip', ['tip' => 'trash_disposition'])
                 </h1>
                 <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
-                    {{ __('Silinmiş (Soft Delete) belgeleri ve klasörleri tek tek veya toplu olarak geri yükleyebilir, gerekçeli olarak kalıcı imha edebilirsiniz.') }}
+                    {{ __('Silinmiş belgeleri ve klasörleri tek tek veya toplu olarak geri yükleyebilir, gerekçeli olarak kalıcı imha edebilirsiniz.') }}
                 </p>
             </div>
         </div>
@@ -195,7 +195,7 @@
                                     <code style="margin-left: 6px;">({{ $fld->prefix }})</code>
                                 @endif
                             </td>
-                            <td style="padding: 14px 18px;">{{ $fld->parent?->name ?? __('Ana Dizin (Root)') }}</td>
+                            <td style="padding: 14px 18px;">{{ $fld->parent?->name ?? __('Ana Dizin') }}</td>
                             <td style="padding: 14px 18px; color: var(--text-muted);">{{ $fld->deleted_at?->format('d.m.Y H:i') }}</td>
                             <td style="padding: 14px 18px; text-align: right;">
                                 <div style="display: inline-flex; gap: 8px;">
@@ -255,7 +255,7 @@
                 <div class="alert alert-danger"
                     style="background: #fef2f2; border-left: 4px solid #dc2626; color: #991b1b; padding: 12px; border-radius: 6px; font-size: 0.84rem; margin-bottom: 18px;">
                     <strong id="forceDeleteTargetLabel"></strong>
-                    {{ __('kaydını ve diskteki tüm fiziksel dosyalarını kalıcı olarak imha etmek üzeresiniz. Bu işlem geri alınamaz (Denetim izi / AuditLog kaydı saklanır).') }}
+                    {{ __('kaydını ve diskteki tüm fiziksel dosyalarını kalıcı olarak imha etmek üzeresiniz. Bu işlem geri alınamaz (Denetim izi kaydı saklanır).') }}
                 </div>
 
                 <form id="forceDeleteForm" method="POST" action="">

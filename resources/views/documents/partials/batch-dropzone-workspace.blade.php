@@ -28,7 +28,7 @@
             </button>
 
             <div class="dms-view-switcher" role="group" aria-label="{{ __('Görünüm Modu') }}">
-                <button type="button" class="dms-view-btn active" data-view="grid" id="btnViewGrid" title="{{ __('Kart (Grid) Görünümü') }}">
+                <button type="button" class="dms-view-btn active" data-view="grid" id="btnViewGrid" title="{{ __('Kart Görünümü') }}">
                     <i data-lucide="layout-grid" style="width: 15px;"></i> {{ __('Kart') }}
                 </button>
                 <button type="button" class="dms-view-btn" data-view="list" id="btnViewList" title="{{ __('Liste Görünümü') }}">

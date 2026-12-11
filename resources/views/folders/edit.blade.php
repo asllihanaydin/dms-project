@@ -85,13 +85,13 @@
                                     @endforeach
                                 </div>
                                 <small class="text-muted mt-2 d-block">
-                                    {{ __('Hiçbirini seçmezseniz klasör "Herkese Açık (Global)" olur.') }}
+                                    {{ __('Hiçbirini seçmezseniz klasör "Herkese Açık" olur.') }}
                                 </small>
                             @else
                                 {{-- EĞER ALT KLASÖR İSE ÜST KLASÖRDEN MİRAS ALIR, DEĞİŞTİREMEZ --}}
                                 <div class="alert alert-warning mb-0" style="padding: 10px; font-size: 0.85rem;">
                                     <i data-lucide="lock" style="width: 16px;"></i>
-                                    {{ __('Bu bir alt klasör olduğu için departman izolasyonu üst klasörden (Parent) miras alınır. Değiştirmek için üst klasörü düzenleyin.') }}
+                                    {{ __('Bu bir alt klasör olduğu için departman izolasyonu üst klasörden miras alınır. Değiştirmek için üst klasörü düzenleyin.') }}
                                 </div>
                             @endif
 
@@ -118,7 +118,7 @@
                         </select>
 
                         <small class="text-muted" style="display: block; margin-top: 8px; font-size: 0.85rem;">
-                            {{ __('Klasörü sadece dosya yükleme (upload) veya yönetim yetkiniz olan dizinlere taşıyabilirsiniz.') }}
+                            {{ __('Klasörü sadece dosya yükleme veya yönetim yetkiniz olan dizinlere taşıyabilirsiniz.') }}
                         </small>
                         @error('parent_id')
                             <div class="text-danger mt-1" style="font-size: 0.85rem;">{{ $message }}</div>

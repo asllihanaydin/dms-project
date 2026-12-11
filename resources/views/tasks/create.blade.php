@@ -98,7 +98,7 @@
                         style="display: flex; justify-content: space-between; align-items: center;">
                         <h4 style="margin: 0; color: var(--secondary-color); display:flex; align-items:center; gap:8px;">
                             <i data-lucide="users" style="width: 20px; color: #f59e0b;"></i>
-                            {{ __('Proje Ekibi (Ad-Hoc)') }}
+                            {{ __('Proje Ekibi') }}
                         </h4>
                         <button type="button" id="addTeamMemberBtn" class="btn btn-sm btn-outline-warning"
                             style="font-weight: 600; color: #d97706; border-color: #fcd34d; background: #fffbeb;">
@@ -143,7 +143,7 @@
             <div style="flex: 1;">
                 <select name="team_members[__INDEX__][role]" class="form-control role-select"
                     style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; cursor: pointer;">
-                    <option value="member">👤 Üye (Member)</option>
+                    <option value="member">👤 Üye</option>
                     <option value="manager">👑 Yönetici (Kapatma Onayı)</option>
                 </select>
             </div>

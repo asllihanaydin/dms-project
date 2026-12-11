@@ -37,7 +37,7 @@
         </button>
         <button type="button" class="dms-batch-tab-btn" id="tabBtnSmartForm" data-pane="smartFormGeneratorPane">
             <i data-lucide="file-signature" style="width: 19px;"></i>
-            <span>{{ __('Form Doldurarak Kurumsal PDF Üret (Smart Form)') }}</span>
+            <span>{{ __('Form Doldurarak Kurumsal PDF Üret') }}</span>
         </button>
     </div>
 
@@ -97,7 +97,8 @@
                 users: @json($batchUsersList),
                 docTypes: @json($batchDocTypesList),
                 flatFolders: @json($flatFolders),
-                privacyLevels: @json($privacyLevels)
+                privacyLevels: @json($privacyLevels),
+                approvalTemplates: @json($approvalTemplates ?? [])
             });
 
             // 2. Sekme Geçişleri (Toplu Yükleme vs Smart Form)

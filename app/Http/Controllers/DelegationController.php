@@ -21,13 +21,28 @@ class DelegationController extends Controller
         $user = Auth::user();
         $isAdmin = $user->id === 1 || $user->hasAnyRole(['Super Admin', 'Admin']);
 
-        $given = $user->givenDelegations()->with('proxy')->orderByDesc('created_at')->get();
-        $received = $user->receivedDelegations()->with('delegator')->orderByDesc('created_at')->get();
-        $users = User::where('is_active', true)->where('id', '!=', $user->id)->orderBy('name')->get();
+        $given = $user->givenDelegations()
+            ->with(['proxy' => fn ($q) => $q->withTrashed()->with('department:id,name')])
+            ->orderByDesc('created_at')
+            ->get();
 
-        // Admin / Super Admin unutulmuş veya çakışan aktif/gelecek vekaletleri denetleyip sonlandırabilir
+        $received = $user->receivedDelegations()
+            ->with(['delegator' => fn ($q) => $q->withTrashed()->with('department:id,name')])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $users = User::with('department:id,name')
+            ->where('is_active', true)
+            ->where('id', '!=', $user->id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'department_id']);
+
+        // Admin / Super Admin kurum genelindeki aktif ve ileri tarihli vekaletleri denetleyip sonlandırabilir
         $allActiveDelegations = $isAdmin
-            ? UserDelegation::with(['delegator', 'proxy'])
+            ? UserDelegation::with([
+                'delegator' => fn ($q) => $q->withTrashed()->with('department:id,name'),
+                'proxy'     => fn ($q) => $q->withTrashed()->with('department:id,name'),
+            ])
                 ->where('is_active', true)
                 ->where('end_date', '>=', now())
                 ->orderBy('end_date')
@@ -51,14 +66,15 @@ class DelegationController extends Controller
                 }),
             ],
             'start_date' => 'required|date',
-            'end_date'   => 'required|date|after:start_date',
+            'end_date'   => 'required|date|after:start_date|after:now',
             'reason'     => 'required|string|max:255',
         ], [
             'proxy_id.required'   => 'Lütfen vekalet vereceğiniz personeli seçin.',
             'proxy_id.not_in'     => 'Kendi kendinize vekalet tanımlayamazsınız.',
             'proxy_id.exists'     => 'Vekil olarak seçilen kullanıcı aktif değil veya sistemde bulunmuyor.',
             'start_date.required' => 'Vekalet başlangıç tarihi zorunludur.',
-            'end_date.after'      => 'Bitiş tarihi, başlangıç tarihinden daha ileri bir zaman olmalıdır.',
+            'end_date.required'   => 'Vekalet bitiş tarihi zorunludur.',
+            'end_date.after'      => 'Bitiş tarihi, hem başlangıç tarihinden hem de şu andan daha ileri bir zaman olmalıdır.',
             'reason.required'     => 'Vekalet sebebi boş geçilemez (Örn: Yıllık İzin, Sağlık Raporu).',
         ]);
 
@@ -97,19 +113,37 @@ class DelegationController extends Controller
             );
         }
 
-        // 3. Vekaleti kaydet
+        // 3. Vekil seçilen kişi aynı tarih aralığında başka birine vekalet vermişse (izinli/raporluysa) engelle
+        $proxyAlreadyAway = UserDelegation::with('proxy:id,name')
+            ->where('delegator_id', $proxyId)
+            ->where('is_active', true)
+            ->where('start_date', '<=', $endDate)
+            ->where('end_date', '>=', $startDate)
+            ->first();
+
+        if ($proxyAlreadyAway) {
+            return back()->withInput()->with(
+                'error',
+                'Vekil olarak seçtiğiniz personel bu tarih aralığında (' .
+                $proxyAlreadyAway->start_date->format('d.m.Y H:i') . ' - ' . $proxyAlreadyAway->end_date->format('d.m.Y H:i') .
+                ') zaten başka birine vekalet vermiş görünüyor. Lütfen müsait bir personel seçin.'
+            );
+        }
+
+        // 4. Vekaleti kaydet
         $delegation = UserDelegation::create([
             'delegator_id' => $delegatorId,
             'proxy_id'     => $proxyId,
             'start_date'   => $startDate,
             'end_date'     => $endDate,
-            'reason'       => $validated['reason'],
+            'reason'       => trim($validated['reason']),
             'is_active'    => true,
         ]);
 
+        $delegation->load(['delegator:id,name', 'proxy:id,name']);
         $proxyUser = User::find($proxyId);
 
-        // 4. Denetim İzi (AuditLog) kaydı
+        // 5. Denetim İzi (AuditLog) kaydı
         AuditLog::create([
             'user_id'        => $delegatorId,
             'event'          => 'delegation_created',
@@ -121,18 +155,20 @@ class DelegationController extends Controller
                 'proxy_name'   => $proxyUser?->name,
                 'start_date'   => $startDate->toDateTimeString(),
                 'end_date'     => $endDate->toDateTimeString(),
-                'reason'       => $validated['reason'],
+                'reason'       => $delegation->reason,
             ],
             'ip_address'     => $request->ip(),
             'user_agent'     => $request->userAgent(),
         ]);
 
-        // 5. Vekile bildirim gönder
+        // 6. Vekile bildirim gönder
         if ($proxyUser) {
             $proxyUser->notify(new NewDelegationAssigned($delegation));
         }
 
-        return back()->with('success', 'Vekalet başarıyla tanımlandı. İş akışlarınız bu tarihler arasında vekilinize yönlendirilecektir.');
+        return back()
+            ->with('success', 'Vekalet başarıyla tanımlandı. İş akışlarınız bu tarihler arasında vekilinize yönlendirilecektir.')
+            ->with('active_tab', 'tab-given');
     }
 
     public function destroy(Request $request, UserDelegation $delegation): RedirectResponse
@@ -146,8 +182,20 @@ class DelegationController extends Controller
             abort(403, 'Bu vekaleti iptal etme yetkiniz bulunmamaktadır.');
         }
 
-        $delegation->loadMissing(['delegator', 'proxy']);
-        $delegationId = $delegation->id;
+        $returnTab = $request->input('active_tab', (int) $delegation->delegator_id === (int) $user->id ? 'tab-given' : 'tab-admin-all');
+
+        if (!$delegation->is_active) {
+            return back()->with('error', 'Bu vekalet zaten iptal edilmiş durumda.')->with('active_tab', $returnTab);
+        }
+
+        if ($delegation->end_date && now()->gt($delegation->end_date)) {
+            return back()->with('error', 'Süresi dolmuş geçmiş vekalet kayıtları denetim izi gereği iptal edilemez veya silinemez.')->with('active_tab', $returnTab);
+        }
+
+        $delegation->loadMissing([
+            'delegator' => fn ($q) => $q->withTrashed(),
+            'proxy'     => fn ($q) => $q->withTrashed(),
+        ]);
 
         $oldValues = [
             'delegator_id'   => $delegation->delegator_id,
@@ -157,23 +205,28 @@ class DelegationController extends Controller
             'start_date'     => $delegation->start_date?->toDateTimeString(),
             'end_date'       => $delegation->end_date?->toDateTimeString(),
             'reason'         => $delegation->reason,
+            'is_active'      => true,
         ];
 
-        $delegation->delete();
+        // ISO izlenebilirliği için kaydı fiziksel silmek yerine pasife (iptal) alıyoruz
+        $delegation->update(['is_active' => false]);
 
         AuditLog::create([
             'user_id'        => $user->id,
             'event'          => 'delegation_cancelled',
             'auditable_type' => UserDelegation::class,
-            'auditable_id'   => $delegationId,
+            'auditable_id'   => $delegation->id,
             'old_values'     => $oldValues,
             'new_values'     => [
+                'is_active'          => false,
                 'cancelled_by_admin' => (int) $oldValues['delegator_id'] !== (int) $user->id,
             ],
             'ip_address'     => $request->ip(),
             'user_agent'     => $request->userAgent(),
         ]);
 
-        return back()->with('success', 'Vekalet başarıyla iptal edildi.');
+        return back()
+            ->with('success', 'Vekalet başarıyla iptal edildi ve denetim geçmişine işlendi.')
+            ->with('active_tab', $returnTab);
     }
 }

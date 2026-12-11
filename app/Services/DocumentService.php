@@ -1415,11 +1415,11 @@ class DocumentService
         }
 
         if ($document->is_locked) {
-            throw new Exception('Belge şu anda revizyon için kilitli olduğundan geri alma (rollback) yapılamaz.');
+            throw new Exception('Belge şu anda revizyon için kilitli olduğundan geri alma yapılamaz.');
         }
 
         if (in_array($document->status, ['pending_approval', 'pending'], true)) {
-            throw new Exception('Onay sürecindeki bir belgede sürüm geri alma (rollback) işlemi yapılamaz.');
+            throw new Exception('Onay sürecindeki bir belgede sürüm geri alma işlemi yapılamaz.');
         }
 
         if (in_array($document->status, ['archived', 'obsolete', 'destroyed'], true)) {

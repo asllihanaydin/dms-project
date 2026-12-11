@@ -1,9 +1,5 @@
 @extends('layouts.app')
 
-<head>
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-</head>
-
 @section('content')
     <div class="page-header flex-between mb-20" style="flex-wrap: wrap; gap: 20px;">
         <div>
@@ -128,7 +124,7 @@
 
         {{-- 2. Gelişmiş Arama ve Filtre Formu --}}
         <form id="searchForm" method="GET" action="{{ route('documents.index') }}">
-            <div style="display: grid; grid-template-columns: 2fr 1.1fr 1.1fr 1fr 1fr; gap: 14px; align-items: flex-end; margin-bottom: 14px;">
+            <div class="doc-filter-row-1">
                 {{-- Kelime ile Ara --}}
                 <div style="position: relative;">
                     <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">
@@ -199,7 +195,7 @@
             </div>
 
             {{-- 2. Satır: Departman, Klasör (+Alt Klasörler), Doküman Tipi, Etiket, Sıralama --}}
-            <div style="display: grid; grid-template-columns: 1.15fr 1.45fr 1.1fr 0.95fr 1.15fr; gap: 14px; align-items: flex-end; margin-bottom: 12px;">
+            <div class="doc-filter-row-2">
                 {{-- Departman --}}
                 <div>
                     <label style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; display: block;">

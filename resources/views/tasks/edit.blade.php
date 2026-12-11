@@ -166,7 +166,7 @@
                                 <h4
                                     style="margin: 0; color: var(--secondary-color); display:flex; align-items:center; gap:8px;">
                                     <i data-lucide="users" style="width: 20px; color: #f59e0b;"></i>
-                                    {{ __('Proje Ekibi (Ad-Hoc)') }}
+                                    {{ __('Proje Ekibi') }}
                                 </h4>
                                 <button type="button" id="addTeamMemberBtn" class="btn btn-sm btn-outline-warning"
                                     style="font-weight: 600; color: #d97706; border-color: #fcd34d; background: #fffbeb;">

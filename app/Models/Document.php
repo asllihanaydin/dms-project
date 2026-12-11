@@ -380,7 +380,7 @@ class Document extends Model
             'approved' => 'Onaylandı (Yayın Bekliyor)',
             'published' => 'Yayında',
             'rejected' => 'Reddedildi',
-            'archived', 'obsolete' => 'İptal / Arşiv (Obsolete)',
+            'archived', 'obsolete' => 'İptal / Arşiv',
             default => 'Bilinmiyor (' . $this->status . ')',
         };
     }

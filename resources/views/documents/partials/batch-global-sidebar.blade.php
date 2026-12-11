@@ -146,6 +146,26 @@
                     + {{ __('Onaycı Ekle') }}
                 </button>
             </div>
+            @if (!empty($approvalTemplates))
+                <div style="margin-bottom: 8px;">
+                    <select id="bulkWorkflowTemplateSelect" class="form-control"
+                        style="width: 100%; padding: 6px 8px; font-size: 0.78rem; border: 1px solid #93c5fd; background: #eff6ff; color: #1e3a8a; font-weight: 600; border-radius: 6px;">
+                        <option value="">⚡ {{ __('Hazır Onay Şablonu Uygula...') }}</option>
+                        @foreach ($approvalTemplates as $wfTpl)
+                            <option value="{{ $wfTpl['id'] }}">
+                                {{ !empty($wfTpl['is_recommended']) ? '⭐ ' : '' }}{{ $wfTpl['name'] }} ({{ count($wfTpl['steps']) }} {{ __('kişi') }})
+                            </option>
+                        @endforeach
+                    </select>
+                    <div id="bulkWorkflowTemplateNote" style="display: none; font-size: 0.72rem; color: #15803d; margin-top: 4px; font-weight: 600;"></div>
+                </div>
+            @elseif (auth()->user()->can('menu.approval_templates'))
+                <div style="margin-bottom: 8px; font-size: 0.73rem;">
+                    <a href="{{ route('admin.approval-templates.index') }}" style="color: #2563eb; text-decoration: none; font-weight: 600;">
+                        ⚡ {{ __('Hazır Onay Şablonu Tanımla →') }}
+                    </a>
+                </div>
+            @endif
             <div id="bulkApproversList" style="display: flex; flex-direction: column; gap: 8px;"></div>
             <small class="text-muted" id="bulkApproversHint" style="font-size: 0.74rem; display: block;">
                 {{ __('Onaycı eklenmezse yüklenen belgeler doğrudan yayınlanır.') }}

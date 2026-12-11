@@ -312,7 +312,7 @@
                                     onmouseover="this.style.transform='translateY(-2px)'"
                                     onmouseout="this.style.transform='translateY(0)'">
                                     <i data-lucide="refresh-cw" style="width: 14px;"></i>
-                                    {{ __('Süreci Yeniden Aç (Re-Open)') }}
+                                    {{ __('Süreci Yeniden Aç') }}
                                 </button>
                             </form>
                         @endif
@@ -404,7 +404,7 @@ if ($task->template->mandatoryGroup) {
                         <div class="alert alert-info mb-20"
                             style="font-size: 0.85rem; padding: 12px; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; border-radius: 8px;">
                             <i data-lucide="info" style="width: 16px; vertical-align: text-bottom;"></i> Bu işlemi
-                            yaptığınızda süreç Kanban tahtasında kilitlenir ve projenin <strong>Yönetici (Manager)</strong>
+                            yaptığınızda süreç Kanban tahtasında kilitlenir ve projenin <strong>Yönetici</strong>
                             rolündeki kişilerin nihai onayı beklenir.
                         </div>
 
@@ -517,7 +517,7 @@ if ($task->template->mandatoryGroup) {
                             </span>
                             <span style="display: flex; align-items: center; gap: 4px;">
                                 <i data-lucide="globe" style="width: 14px;"></i> IP:
-                                {{ $log->ip_address ?? 'Sistem İçi (Internal)' }}
+                                {{ $log->ip_address ?? 'Sistem İçi' }}
                             </span>
                         </div>
                     </div>
@@ -525,7 +525,7 @@ if ($task->template->mandatoryGroup) {
             @empty
                 <div
                     style="padding: 20px; text-align: center; color: var(--text-muted); font-style: italic; background: #f8fafc; border-radius: 8px; border: 1px dashed var(--border-color);">
-                    Bu sürece ait henüz bir denetim izi (log) bulunmuyor.
+                    Bu sürece ait henüz bir denetim izi bulunmuyor.
                 </div>
             @endforelse
 

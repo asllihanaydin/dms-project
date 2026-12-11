@@ -54,7 +54,7 @@
                 </p>
                 <select name="mandatory_user_group_id" class="form-control"
                     style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
-                    <option value="">{{ __('-- Zorunlu Grup Yok (Sadece Ad-Hoc Ekip) --') }}</option>
+                    <option value="">{{ __('-- Zorunlu Grup Yok (Sadece Proje Ekibi) --') }}</option>
                     @foreach ($userGroups as $group)
                         <option value="{{ $group->id }}"
                             {{ isset($processTemplate) && $processTemplate->mandatory_user_group_id == $group->id ? 'selected' : '' }}>
@@ -93,7 +93,7 @@
                 style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h4 style="margin: 0; color: var(--secondary-color); display:flex; align-items:center; gap:8px;">
                     <i data-lucide="layout-template" style="width: 20px; color: #10b981;"></i>
-                    {{ __('Dinamik Form Alanları (No-Code)') }}
+                    {{ __('Dinamik Form Alanları') }}
                 </h4>
                 <button type="button" id="addFieldBtn" class="btn btn-sm btn-outline-success"
                     style="display: flex; align-items: center; gap: 6px;">
@@ -125,7 +125,7 @@
         <div class="field-row"
             style="display: grid; grid-template-columns: 2fr 2fr 1.5fr auto auto; gap: 15px; align-items: center; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px dashed #cbd5e1; transition: all 0.2s;">
             <div>
-                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; display: block;">Görünen Ad (Label)
+                <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; display: block;">Görünen Ad
                     *</label>
                 <input type="text" name="fields[__INDEX__][label]" class="form-control label-input"
                     placeholder="Örn: Araç Plakası" required style="width: 100%; border-radius: 6px;">
@@ -140,11 +140,11 @@
                 <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; display: block;">Veri Tipi</label>
                 <select name="fields[__INDEX__][type]" class="form-control type-select"
                     style="width: 100%; border-radius: 6px;">
-                    <option value="text">Kısa Metin (Text)</option>
-                    <option value="number">Sayısal (Number)</option>
-                    <option value="date">Tarih (Date)</option>
-                    <option value="textarea">Uzun Metin (Textarea)</option>
-                    <option value="select">Açılır Menü (Dropdown)</option>
+                    <option value="text">Kısa Metin</option>
+                    <option value="number">Sayısal</option>
+                    <option value="date">Tarih</option>
+                    <option value="textarea">Uzun Metin</option>
+                    <option value="select">Açılır Menü</option>
                 </select>
             </div>
             <div class="options-wrapper" style="display: none; grid-column: span 2;">

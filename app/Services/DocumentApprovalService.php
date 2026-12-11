@@ -305,7 +305,7 @@ class DocumentApprovalService
     public function archiveDocument(Document $document, string $reason, int $userId, string $ip, string $userAgent): void
     {
         if ($document->status === 'archived') {
-            throw new Exception('Bu belge zaten arşivlenmiş (obsolete) durumda.');
+            throw new Exception('Bu belge zaten arşivlenmiş durumda.');
         }
 
         DB::transaction(function () use ($document, $reason, $userId, $ip, $userAgent) {

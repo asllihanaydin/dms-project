@@ -17,7 +17,8 @@ class MenuPermissionSeeder extends Seeder
             'menu.folders',
             'menu.reports',
             'menu.settings',
-            'menu.users'
+            'menu.users',
+            'menu.approval_templates'
         ];
 
         foreach ($menus as $menu) {

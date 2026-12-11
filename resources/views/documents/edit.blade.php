@@ -12,7 +12,7 @@
                     {{ __('Belge Özelliklerini Düzenle') }}</h1>
                 <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
                     <strong>{{ $document->document_number }}</strong>
-                    {{ __('kodlu belgenin üst verilerini (metadata) düzenliyorsunuz.') }}
+                    {{ __('kodlu belgenin üst verilerini düzenliyorsunuz.') }}
                 </p>
             </div>
         </div>

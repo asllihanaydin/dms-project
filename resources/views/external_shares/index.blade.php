@@ -637,7 +637,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 const data = await res.json();
                 if (data.success && data.pin) {
-                    setPinState(data.pin, 'Bu PIN görüntüleme işlemi denetim kayıtlarına (AuditLog) işlendi. Alıcıya telefon/WhatsApp üzerinden iletebilirsiniz.');
+                    setPinState(data.pin, 'Bu PIN görüntüleme işlemi denetim kayıtlarına işlendi. Alıcıya telefon/WhatsApp üzerinden iletebilirsiniz.');
                 } else {
                     setPinState('', data.message || 'Eski PIN okunamadı. "Yeni PIN Üret" butonuna tıklayarak anında yeni 6 haneli PIN oluşturabilirsiniz.');
                 }

@@ -38,7 +38,7 @@ class DashboardController extends Controller
 
         // 2. STANDART GÜVENLİK KALKANI
         if (!$user->hasRole('Super Admin') && !$user->can('menu.dashboard')) {
-            abort(403, 'Ana sayfayı (Dashboard) görüntüleme yetkiniz bulunmuyor.');
+            abort(403, 'Ana sayfayı görüntüleme yetkiniz bulunmuyor.');
         }
 
         // Favori arama (AJAX kontrolünü en başta yaparak gereksiz DB sorgularından kaçınıyoruz)

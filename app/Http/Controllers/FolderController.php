@@ -410,9 +410,9 @@ class FolderController extends Controller
 
             // 4. Akıllı Yönlendirme (Kök klasörse ana sayfaya, alt klasörse üst klasöre dön)
             if ($parentId) {
-                return redirect()->route('folders.show', $parentId)->with('success', '🗑️ Klasör başarıyla sistem arşivine kaldırıldı (Soft Delete).');
+                return redirect()->route('folders.show', $parentId)->with('success', '🗑️ Klasör başarıyla sistem arşivine kaldırıldı.');
             }
-            return redirect()->route('folders.index')->with('success', '🗑️ Ana klasör başarıyla sistem arşivine kaldırıldı (Soft Delete).');
+            return redirect()->route('folders.index')->with('success', '🗑️ Ana klasör başarıyla sistem arşivine kaldırıldı.');
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::error('Klasör Silme Hatası: ' . $e->getMessage());
             return back()->with('error', 'Klasör silinirken bir hata oluştu: ' . $e->getMessage());

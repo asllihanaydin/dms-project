@@ -92,7 +92,7 @@ class DocumentPhysicalService
                         $movement->receiver_id, // Artık gönderici, evrakı teslim alan bu kişi
                         $nextReceiverId,
                         $location,
-                        "📦 [Sistem Otomasyonu]: Posta Rotası (Routing Slip) gereği evrak otomatik olarak size devredildi."
+                        "📦 [Sistem Otomasyonu]: Posta Rotası gereği evrak otomatik olarak size devredildi."
                     );
                 } else {
                     // Rota başarıyla tamamlandıysa pusulayı temizle
@@ -135,7 +135,7 @@ class DocumentPhysicalService
         // İş Kuralı: Seçilen kişi sayısı 1'den fazlaysa Rota (Routing Slip) başlat
         if (count($receivers) > 1) {
             $this->startRoutingSlip($document, $senderId, $receivers, $data['location_details'] ?? null, $data['comment'] ?? '');
-            return 'Sıralı Posta Rotası (Routing Slip) başarıyla başlatıldı. Evrak ilk sıradaki kişiye yönlendirildi.';
+            return 'Sıralı Posta Rotası başarıyla başlatıldı. Evrak ilk sıradaki kişiye yönlendirildi.';
         }
 
         // İş Kuralı: Tek kişi seçildiyse normal devir başlat

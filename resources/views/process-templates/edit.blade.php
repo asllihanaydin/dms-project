@@ -54,7 +54,7 @@
                         </p>
                         <select name="mandatory_user_group_id" class="form-control"
                             style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
-                            <option value="">{{ __('-- Zorunlu Grup Yok (Sadece Ad-Hoc Ekip) --') }}</option>
+                            <option value="">{{ __('-- Zorunlu Grup Yok (Sadece Proje Ekibi) --') }}</option>
                             @foreach ($userGroups as $group)
                                 <option value="{{ $group->id }}"
                                     {{ $processTemplate->mandatory_user_group_id == $group->id ? 'selected' : '' }}>
@@ -73,7 +73,7 @@
                                 {{ __('Esnek Kadro İzni (Bu süreç başlatılırken dışarıdan ekstra personel davet edilebilsin)') }}
                             </label>
                             <p class="text-muted" style="font-size: 0.8rem; margin-left: 26px; margin-top: 2px;">
-                                Eğer bu izni **kapatırsanız** süreç "Sıkı Mod (Strict Mode)" ile korunur; süreç
+                                Eğer bu izni **kapatırsanız** süreç "Sıkı Mod" ile korunur; süreç
                                 başlatılırken kullanıcılar ekstra kimseyi projeye dahil edemez, sadece yukarıda seçtiğiniz
                                 zorunlu grup süreci yönetir.
                             </p>
@@ -176,7 +176,7 @@
                     <option value="number">Sayı</option>
                     <option value="date">Tarih</option>
                     <option value="textarea">Uzun Metin</option>
-                    <option value="select">Açılır Menü (Dropdown)</option>
+                    <option value="select">Açılır Menü</option>
                 </select>
             </div>
             <div class="options-wrapper" style="display: none; grid-column: span 2;">

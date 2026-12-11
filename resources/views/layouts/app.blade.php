@@ -7,6 +7,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>KÖKSAN DMS</title>
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dms-ui-enhancements.css') }}?v={{ file_exists(public_path('css/dms-ui-enhancements.css')) ? filemtime(public_path('css/dms-ui-enhancements.css')) : '1' }}">
     <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
     <link href="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
     
@@ -16,6 +17,12 @@
         }
         if (localStorage.getItem('iso10013TipsEnabled') === 'false') {
             document.documentElement.classList.add('iso10013-tips-hidden');
+        }
+        if (localStorage.getItem('dmsTheme') === 'dark') {
+            document.documentElement.classList.add('dark-mode');
+        }
+        if (localStorage.getItem('dmsCompact') === 'true') {
+            document.documentElement.classList.add('compact-mode');
         }
     </script>
 
@@ -365,7 +372,7 @@
                         </li>
                     @endcanany
 
-                    @canany(['menu.analytics', 'menu.users', 'menu.settings', 'menu.process_templates'])
+                    @canany(['menu.analytics', 'menu.users', 'menu.settings', 'menu.process_templates', 'menu.approval_templates'])
                         <li class="nav-section">{{ __('SİSTEM YÖNETİMİ') }}</li>
 
                         @can('menu.analytics')
@@ -411,7 +418,14 @@
                                     <li><a href="{{ route('admin.departments.index') }}" class="nav-link {{ request()->routeIs('admin.departments.*') ? 'active' : '' }}"><i data-lucide="building-2" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Tesis ve Departmanlar') }}</span></a></li>
                                     <li><a href="{{ route('admin.document-types.index') }}" class="nav-link {{ request()->routeIs('admin.document-types.*') ? 'active' : '' }}"><i data-lucide="file-type" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Doküman Tipleri') }}</span></a></li>
                                     <li><a href="{{ route('admin.roles.index') }}" class="nav-link {{ request()->routeIs('admin.roles.*') ? 'active' : '' }}"><i data-lucide="shield" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Roller ve Yetkiler') }}</span></a></li>
+                                    <li><a href="{{ route('admin.settings.index') }}" class="nav-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}"><i data-lucide="lock" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Gizlilik Seviyeleri') }}</span></a></li>
                                     <li><a href="{{ route('admin.iso-standards.index') }}" class="nav-link {{ request()->routeIs('admin.iso-standards.*') ? 'active' : '' }}"><i data-lucide="award" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('ISO Standartları & Kurallar') }}</span></a></li>
+                                    @can('menu.approval_templates')
+                                        <li><a href="{{ route('admin.approval-templates.index') }}" class="nav-link {{ request()->routeIs('admin.approval-templates.*') ? 'active' : '' }}"><i data-lucide="git-merge" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Onay Akışı Şablonları') }}</span></a></li>
+                                    @endcan
+                                    @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']))
+                                        <li><a href="{{ route('admin.release-notes.index') }}" class="nav-link {{ request()->routeIs('admin.release-notes.*') ? 'active' : '' }}"><i data-lucide="sparkles" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Sürüm Duyuruları') }}</span></a></li>
+                                    @endif
                                     <li><a href="{{ route('settings.notifications') }}" class="nav-link {{ request()->routeIs('settings.notifications') ? 'active' : '' }}"><i data-lucide="bell" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Otomatik Raporlar') }}</span></a></li>
                                     <li><a href="{{ route('settings.mail') }}" class="nav-link {{ request()->routeIs('settings.mail') ? 'active' : '' }}"><i data-lucide="mail" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Mail Şablonları') }}</span></a></li>
                                     <li><a href="{{ route('settings.intents.index') }}" class="nav-link {{ request()->routeIs('settings.intents.*') ? 'active' : '' }}"><i data-lucide="bot" class="nav-icon" style="width: 14px;"></i> <span class="nav-text">{{ __('Asistan Eğitimi') }}</span></a></li>
@@ -428,6 +442,15 @@
                                 </a>
                             </li>
                         @endcan
+
+                        @if (!auth()->user()->can('menu.settings') && auth()->user()->can('menu.approval_templates'))
+                            <li class="nav-item">
+                                <a href="{{ route('admin.approval-templates.index') }}" class="nav-link {{ request()->routeIs('admin.approval-templates.*') ? 'active' : '' }}">
+                                    <i data-lucide="git-merge" class="nav-icon"></i>
+                                    <span class="nav-text">{{ __('Onay Akışı Şablonları') }}</span>
+                                </a>
+                            </li>
+                        @endif
 
                         @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) || auth()->user()->hasAnyPermission(['document.manage_all', 'document.restore', 'document.force_delete']))
                             <li class="nav-item">
@@ -470,16 +493,33 @@
                             <span class="brand-text">KÖKSAN DMS</span>
                         </a>
 
-                        <div class="search-bar-mini"></div>
+                        <div class="search-bar-mini">
+                            <button type="button" id="dmsTopbarSearchBtn" class="dms-topbar-search-btn" title="{{ __('Hızlı Arama ve Komut Paleti (Ctrl+K)') }}">
+                                <i data-lucide="search" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
+                                <span class="dms-search-placeholder">{{ __('Belge, klasör veya sayfa ara...') }}</span>
+                                <kbd>Ctrl+K</kbd>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="header-actions flex-between" style="gap: 16px;">
+                    <div class="header-actions flex-between" style="gap: 12px;">
+                        {{-- Tema, Tablo Yoğunluğu ve Neler Yeni? Kontrolleri --}}
+                        <button type="button" id="dmsWhatsNewBtn" class="dms-topbar-icon-btn dms-wn-trigger-btn" title="{{ __('Neler Yeni? — Sistem Yenilikleri') }}" style="display: none;">
+                            <i data-lucide="sparkles" style="width: 17px; height: 17px;"></i>
+                            <span id="dmsWhatsNewDot" class="dms-wn-unread-dot" aria-hidden="true"></span>
+                        </button>
+                        <button type="button" id="dmsCompactModeBtn" class="dms-topbar-icon-btn" title="{{ __('Kompakt Tablo Görünümü') }}">
+                            <i data-lucide="rows-3" style="width: 17px; height: 17px;"></i>
+                        </button>
+                        <button type="button" id="dmsDarkModeBtn" class="dms-topbar-icon-btn" title="{{ __('Koyu Temaya Geç') }}">
+                            <i data-lucide="moon" style="width: 18px; height: 18px;"></i>
+                        </button>
                         {{-- ISO 10013:2021 İpuçları & Hızlı Rehber Menüsü --}}
                         <div class="iso10013-topbar-wrapper" style="position: relative;">
                             <button type="button" id="iso10013TopbarBtn" title="{{ __('ISO 10013:2021 Rehberi ve İpuçları') }}"
                                 style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
                                 <i data-lucide="award" style="width: 15px; height: 15px;"></i>
-                                <span>ISO 10013</span>
+                                <span class="dms-iso-btn-label">ISO 10013</span>
                             </button>
                             <div id="iso10013TopbarMenu" class="iso10013-topbar-menu">
                                 <div style="font-size: 0.74rem; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0;">
@@ -585,9 +625,9 @@
                         </div>
 
                         <div class="user-dropdown-container relative-container" style="position: relative;">
-                            <button id="userDropdownBtn" class="btn btn-outline-primary" style="border-radius: 30px; padding: 6px 16px; border-color: var(--border-color); background: var(--bg-color);">
+                            <button id="userDropdownBtn" class="btn btn-outline-primary" style="border-radius: 30px; padding: 6px 16px; border-color: var(--border-color); background: var(--bg-color); display: inline-flex; align-items: center; gap: 4px;">
                                 <i data-lucide="user-circle" style="width: 18px; height: 18px; color: var(--text-muted);"></i>
-                                <span style="font-weight: 600; margin: 0 6px;">{{ auth()->user()->name }}</span>
+                                <span class="dms-user-name-label" style="font-weight: 600; margin: 0 4px;">{{ auth()->user()->name }}</span>
                                 <i data-lucide="chevron-down" style="width: 16px; height: 16px; color: var(--text-muted);"></i>
                             </button>
                             <div id="userDropdownMenu" class="dropdown-menu glass-card" style="display: none; position: absolute; top: 110%; right: 0; min-width: 220px; z-index: 1000; padding: 8px; border: 1px solid var(--border-color); border-radius: 12px;">
@@ -613,9 +653,91 @@
                         </div>
                     </div>
                 </header>
+
+                {{-- AKTİF VEKALET UYARI ŞERİDİ --}}
+                @php
+                    $dmsActiveIncomingDels = auth()->user()->receivedDelegations()
+                        ->with('delegator:id,name')
+                        ->where('is_active', true)
+                        ->where('start_date', '<=', now())
+                        ->where('end_date', '>=', now())
+                        ->whereHas('delegator', fn ($q) => $q->where('is_active', true)->whereNull('deleted_at'))
+                        ->get();
+                @endphp
+                @if ($dmsActiveIncomingDels->isNotEmpty())
+                    <div class="dms-delegation-banner">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <span>🤝</span>
+                            <span>
+                                {{ __('Aktif Vekalet:') }}
+                                @foreach ($dmsActiveIncomingDels as $incDel)
+                                    <strong>{{ $incDel->delegator?->name }}</strong>
+                                    <span style="font-weight: 500; opacity: 0.85;">({{ $incDel->end_date->format('d.m.Y H:i') }}’e kadar)</span>@if (!$loop->last), @endif
+                                @endforeach
+                                {{ __('adına vekaleten onay ve belge işlemi yapabilirsiniz.') }}
+                            </span>
+                        </div>
+                        <a href="{{ route('profile.delegations') }}">{{ __('Vekaletlerim →') }}</a>
+                    </div>
+                @endif
             @endauth
 
             <section class="content-area">
+                @auth
+                    @php
+                        $curRoute = \Illuminate\Support\Facades\Route::currentRouteName() ?? '';
+                        $crumbMap = [
+                            'documents.index'              => [['Doküman Yönetimi', null], ['Tüm Belgeler', null]],
+                            'documents.create'             => [['Tüm Belgeler', route('documents.index')], ['Yeni Belge / Revizyon Yükle', null]],
+                            'documents.show'               => [['Tüm Belgeler', route('documents.index')], ['Belge Detayı', null]],
+                            'documents.edit'               => [['Tüm Belgeler', route('documents.index')], ['Belge Düzenle', null]],
+                            'documents.master-list'        => [['Tüm Belgeler', route('documents.index')], ['Doküman Ana Listesi (ISO 10013)', null]],
+                            'documents.calendar'           => [['Tüm Belgeler', route('documents.index')], ['Belge ve Sözleşme Takvimi', null]],
+                            'folders.index'                => [['Klasör Ağacı', null]],
+                            'folders.show'                 => [['Klasör Ağacı', route('folders.index')], ['Klasör İçeriği', null]],
+                            'folders.create'               => [['Klasör Ağacı', route('folders.index')], ['Yeni Klasör', null]],
+                            'folders.edit'                 => [['Klasör Ağacı', route('folders.index')], ['Klasör Düzenle', null]],
+                            'tasks.index'                  => [['Görevler ve Süreçler', null]],
+                            'tasks.create'                 => [['Görevler ve Süreçler', route('tasks.index')], ['Yeni Görev', null]],
+                            'tasks.show'                   => [['Görevler ve Süreçler', route('tasks.index')], ['Görev Detayı', null]],
+                            'tasks.archive'                => [['Görevler ve Süreçler', route('tasks.index')], ['Süreç Arşivi', null]],
+                            'analytics.index'              => [['Sistem Yönetimi', null], ['Sistem Analitiği', null]],
+                            'users.index'                  => [['Sistem Yönetimi', null], ['Kullanıcı Listesi', null]],
+                            'users.onay_bekleyenler'       => [['Kullanıcı Listesi', route('users.index')], ['Onay Bekleyenler', null]],
+                            'admin.departments.index'      => [['Sistem Ayarları', null], ['Tesis ve Departmanlar', null]],
+                            'admin.document-types.index'   => [['Sistem Ayarları', null], ['Doküman Tipleri ve Formlar', null]],
+                            'admin.roles.index'            => [['Sistem Ayarları', null], ['Roller ve Yetkiler', null]],
+                            'admin.roles.edit'             => [['Roller ve Yetkiler', route('admin.roles.index')], ['Rol Matrisi Düzenle', null]],
+                            'admin.settings.index'         => [['Sistem Ayarları', null], ['Gizlilik Seviyeleri', null]],
+                            'admin.iso-standards.index'    => [['Sistem Ayarları', null], ['ISO Standartları & Kurallar', null]],
+                            'admin.approval-templates.index' => [['Sistem Ayarları', null], ['Onay Akışı Şablonları', null]],
+                            'admin.release-notes.index'    => [['Sistem Ayarları', null], ['Sürüm Duyuruları', null]],
+                            'settings.notifications'       => [['Sistem Ayarları', null], ['Otomatik Raporlar', null]],
+                            'settings.mail'                => [['Sistem Ayarları', null], ['Mail Şablonları', null]],
+                            'settings.user-groups.index'   => [['Sistem Yönetimi', null], ['Zorunlu Kullanıcı Grupları', null]],
+                            'settings.permissions.explorer' => [['Sistem Yönetimi', null], ['Kullanıcı Yetki Röntgeni', null]],
+                            'system.logs.index'            => [['Sistem Yönetimi', null], ['Global Kanıt ve Log Merkezi', null]],
+                            'profile.delegations'          => [['Profilim', null], ['Vekalet Yönetimi', null]],
+                            'profile.show'                 => [['Profilim', null], ['Performans Özeti', null]],
+                            'trash.index'                  => [['Sistem Yönetimi', null], ['Çöp Kutusu', null]],
+                            'external-shares.index'        => [['Tüm Belgeler', route('documents.index')], ['Dış Paylaşımlar', null]],
+                        ];
+                        $activeCrumbs = $crumbMap[$curRoute] ?? null;
+                    @endphp
+                    @if ($activeCrumbs)
+                        <nav class="dms-breadcrumb-bar" aria-label="Gezinme Yolu">
+                            <a href="{{ route('dashboard') }}">{{ __('Ana Ekran') }}</a>
+                            @foreach ($activeCrumbs as $crumb)
+                                <span class="dms-breadcrumb-sep">›</span>
+                                @if (!empty($crumb[1]) && !$loop->last)
+                                    <a href="{{ $crumb[1] }}">{{ __($crumb[0]) }}</a>
+                                @else
+                                    <span class="dms-breadcrumb-current">{{ __($crumb[0]) }}</span>
+                                @endif
+                            @endforeach
+                        </nav>
+                    @endif
+                @endauth
                 @yield('content')
             </section>
         </main>
@@ -665,9 +787,13 @@
 
             if (sidebarToggleBtn) {
                 sidebarToggleBtn.addEventListener('click', function() {
-                    document.documentElement.classList.toggle('sidebar-collapsed');
-                    const isNowCollapsed = document.documentElement.classList.contains('sidebar-collapsed');
-                    localStorage.setItem('sidebarCollapsed', isNowCollapsed);
+                    if (window.innerWidth <= 1024) {
+                        document.documentElement.classList.toggle('mobile-sidebar-open');
+                    } else {
+                        document.documentElement.classList.toggle('sidebar-collapsed');
+                        const isNowCollapsed = document.documentElement.classList.contains('sidebar-collapsed');
+                        localStorage.setItem('sidebarCollapsed', isNowCollapsed);
+                    }
                 });
             }
 
@@ -1153,6 +1279,112 @@
                 </div>
             </div>
         </div>
+
+        {{-- MOBİL ÇEKMECE ARKAPLANI --}}
+        <div id="dmsMobileBackdrop" class="dms-mobile-backdrop"></div>
+
+        {{-- GLOBAL KOMUT PALETİ & HIZLI ARAMA (CTRL+K) --}}
+        <div id="dmsCmdOverlay" class="dms-cmd-overlay" role="dialog" aria-modal="true" aria-label="{{ __('Hızlı Arama') }}">
+            <div class="dms-cmd-box">
+                <div class="dms-cmd-input-wrap">
+                    <i data-lucide="search" style="width: 19px; color: #64748b; flex-shrink: 0;"></i>
+                    <input type="text" id="dmsCmdInput" class="dms-cmd-input"
+                        placeholder="{{ __('Belge kodu, başlık, klasör veya sayfa adı yazın...') }}" autocomplete="off">
+                    <button type="button" onclick="document.getElementById('dmsCmdOverlay').classList.remove('open')"
+                        style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #64748b; border-radius: 6px; padding: 2px 8px; font-size: 0.72rem; font-weight: 700; cursor: pointer;">ESC</button>
+                </div>
+                <div id="dmsCmdResults" class="dms-cmd-results"></div>
+                <div class="dms-cmd-footer">
+                    <span>↑↓ {{ __('Gezin') }} · ↵ {{ __('Aç') }} · ESC {{ __('Kapat') }}</span>
+                    <span>{{ __('Yalnızca yetkili kayıtlar gösterilir') }}</span>
+                </div>
+            </div>
+        </div>
+
+        {{-- BELGE HIZLI ÖNİZLEME YAN ÇEKMECESİ --}}
+        <div id="dmsQuickPreviewOverlay" class="dms-qp-overlay"></div>
+        <aside id="dmsQuickPreviewDrawer" class="dms-qp-drawer" aria-label="{{ __('Hızlı Belge Önizleme') }}">
+            <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                <h3 id="dmsQpTitle" style="margin: 0; font-size: 1rem; font-weight: 700; color: var(--text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ __('Belge Önizleme') }}
+                </h3>
+                <button type="button" onclick="closeDocumentQuickPreview()"
+                    style="background: none; border: none; font-size: 1.5rem; color: #64748b; cursor: pointer; line-height: 1;">&times;</button>
+            </div>
+            <div id="dmsQpBody" style="padding: 18px 20px; overflow-y: auto; flex: 1;"></div>
+            <div id="dmsQpFooter" style="padding: 14px 20px; border-top: 1px solid var(--border-color); display: flex; gap: 8px; flex-wrap: wrap;"></div>
+        </aside>
+
+        {{-- TOAST BİLDİRİM YIĞINI --}}
+        <div id="dmsToastStack" class="dms-toast-stack" aria-live="polite"></div>
+
+        {{-- KURUMSAL ONAY MODALI --}}
+        <div id="dmsConfirmOverlay" class="dms-confirm-overlay" role="dialog" aria-modal="true">
+            <div class="dms-confirm-box">
+                <h3 id="dmsConfirmTitle" style="margin: 0 0 8px 0; font-size: 1.1rem; font-weight: 700; color: var(--text-color);"></h3>
+                <p id="dmsConfirmMessage" style="margin: 0 0 20px 0; font-size: 0.9rem; color: var(--text-muted); line-height: 1.5;"></p>
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <button type="button" id="dmsConfirmCancelBtn" class="btn btn-outline-secondary">{{ __('Vazgeç') }}</button>
+                    <button type="button" id="dmsConfirmOkBtn" class="btn btn-primary">{{ __('Onayla') }}</button>
+                </div>
+            </div>
+        </div>
+
+        {{-- NELER YENİ? (SÜRÜM DUYURULARI) MODALI --}}
+        <div id="dmsWhatsNewModal" class="dms-wn-overlay" role="dialog" aria-modal="true" aria-labelledby="dmsWnHeading">
+            <div class="dms-wn-dialog">
+                <div class="dms-wn-header">
+                    <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                        <div class="dms-wn-header-icon">
+                            <i data-lucide="sparkles" style="width: 20px; height: 20px;"></i>
+                        </div>
+                        <div style="min-width: 0;">
+                            <h3 id="dmsWnHeading" style="margin: 0; font-size: 1.12rem; font-weight: 800; color: #fff;">
+                                {{ __('Sistemde Neler Yeni?') }}
+                            </h3>
+                            <div id="dmsWnSubtitle" style="font-size: 0.78rem; color: rgba(255,255,255,0.88); margin-top: 2px;">
+                                {{ __('KÖKSAN DMS güncel özellikler ve iyileştirmeler') }}
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" id="dmsWnCloseX" class="dms-wn-close-x" aria-label="{{ __('Kapat') }}">&times;</button>
+                </div>
+
+                <div id="dmsWnTabs" class="dms-wn-tabs" style="display: none;"></div>
+
+                <div id="dmsWnBody" class="dms-wn-body"></div>
+
+                <div class="dms-wn-footer">
+                    <label class="dms-wn-mute-label">
+                        <input type="checkbox" id="dmsWnMuteCheckbox">
+                        <span>{{ __('Yeni güncellemelerde otomatik açılmasın') }}</span>
+                    </label>
+                    <div class="dms-wn-footer-actions">
+                        <button type="button" id="dmsWnSnoozeBtn" class="btn btn-sm btn-outline-secondary">{{ __('Şimdi Değil') }}</button>
+                        <button type="button" id="dmsWnAckBtn" class="btn btn-sm btn-primary" style="font-weight: 700;">{{ __('Anladım, Kapat') }}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @php
+            $dmsFlashToasts = array_values(array_filter([
+                session('success') ? ['type' => 'success', 'message' => session('success')] : null,
+                session('error') ? ['type' => 'error', 'message' => session('error')] : null,
+                session('warning') ? ['type' => 'warning', 'message' => session('warning')] : null,
+                session('info') ? ['type' => 'info', 'message' => session('info')] : null,
+            ]));
+            $dmsReleasePayload = app(\App\Services\ReleaseNoteService::class)->getPayloadForUser(auth()->user());
+            $dmsCurrentUserId = (int) auth()->id();
+        @endphp
+        <script>
+            window.DMS_USER_ID = @json($dmsCurrentUserId);
+            window.DMS_RELEASE_NOTES = @json($dmsReleasePayload);
+            window.DMS_QUICK_SEARCH_URL = @json(route('api.quick-search'));
+            window.DMS_DOCUMENTS_BASE_URL = @json(url('/documents'));
+            window.DMS_FLASH_TOASTS = @json($dmsFlashToasts);
+        </script>
+        <script src="{{ asset('js/dms-ui-enhancements.js') }}?v={{ file_exists(public_path('js/dms-ui-enhancements.js')) ? filemtime(public_path('js/dms-ui-enhancements.js')) : '1' }}"></script>
     @endauth
 
     @stack('scripts')

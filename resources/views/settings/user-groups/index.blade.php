@@ -11,7 +11,7 @@
                 {{ __('Zorunlu Çekirdek Ekipler (Gruplar)') }}
             </h1>
             <p class="text-muted" style="font-size: 0.95rem; margin-top: 5px;">
-                {{ __('Süreç başlatılırken atlanması (bypass edilmesi) yasak olan zorunlu personel gruplarını buradan yönetebilirsiniz.') }}
+                {{ __('Süreç başlatılırken atlanması yasak olan zorunlu personel gruplarını buradan yönetebilirsiniz.') }}
             </p>
         </div>
 

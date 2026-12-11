@@ -48,14 +48,14 @@ class IsoStandardCatalogService
             ],
             'review_period_max_months' => [
                 'label'       => 'Periyodik Gözden Geçirme Süresi (Max Ay)',
-                'description' => 'Belgede gözden geçirme tarihi (review_at) tanımlı olmasını, tarihinin geçmemiş olmasını ve belirtilen ay sınırını aşmamasını denetler.',
+                'description' => 'Belgede gözden geçirme tarihi tanımlı olmasını, tarihinin geçmemiş olmasını ve belirtilen ay sınırını aşmamasını denetler.',
                 'params'      => [
                     'max_months' => ['type' => 'number', 'label' => 'Maksimum gözden geçirme periyodu (Ay)', 'default' => 12, 'min' => 1, 'max' => 120],
                 ],
             ],
             'expiry_date_required' => [
                 'label'       => 'Geçerlilik Bitiş Tarihi (Süre Kontrolü)',
-                'description' => 'Belgede geçerlilik bitiş tarihi (expire_at) tanımlı olmasını ve süresinin dolmamış olmasını denetler (kalibrasyon, çevre izni, risk analizi vb.).',
+                'description' => 'Belgede geçerlilik bitiş tarihi tanımlı olmasını ve süresinin dolmamış olmasını denetler (kalibrasyon, çevre izni, risk analizi vb.).',
                 'params'      => [],
             ],
             'retention_min_years' => [
@@ -67,7 +67,7 @@ class IsoStandardCatalogService
             ],
             'privacy_min_level' => [
                 'label'       => 'Gizlilik Sınıflandırması Koruması',
-                'description' => 'Belgenin herkese açık (public) bırakılmamasını ve izin verilen güvenli gizlilik sınıflarından birine atanmış olmasını denetler.',
+                'description' => 'Belgenin herkese açık bırakılmamasını ve izin verilen güvenli gizlilik sınıflarından birine atanmış olmasını denetler.',
                 'params'      => [
                     'allowed_levels' => ['type' => 'text', 'label' => 'Kabul edilen gizlilik kodları (virgülle)', 'default' => 'confidential,strictly_confidential'],
                 ],
@@ -86,12 +86,12 @@ class IsoStandardCatalogService
             ],
             'change_notes_required' => [
                 'label'       => 'Revizyon / Değişiklik Gerekçesi',
-                'description' => 'Aktif sürümde değişiklik notunun (change_notes) açıkça yazılmış olmasını denetler.',
+                'description' => 'Aktif sürümde değişiklik notunun açıkça yazılmış olmasını denetler.',
                 'params'      => [],
             ],
             'notification_sent' => [
                 'label'       => 'İlgili Personele Bilgilendirme / Okundu İzleme',
-                'description' => 'Belgenin ilgili personele bilgilendirme kaydı veya okundu onayı (DocumentReadLog) içerip içermediğini denetler.',
+                'description' => 'Belgenin ilgili personele bilgilendirme kaydı veya okundu onayı içerip içermediğini denetler.',
                 'params'      => [],
             ],
             'external_source_required' => [
@@ -538,7 +538,7 @@ class IsoStandardCatalogService
             case 'review_period_max_months':
                 $maxMonths = max(1, (int) ($params['max_months'] ?? 12));
                 if (!$document->review_at) {
-                    return $make($severity, "Gözden geçirme tarihi (review_at) tanımlanmamış; en fazla {$maxMonths} aylık periyot belirlenmelidir.");
+                    return $make($severity, "Gözden geçirme tarihi tanımlanmamış; en fazla {$maxMonths} aylık periyot belirlenmelidir.");
                 }
                 $reviewDate = Carbon::parse($document->review_at)->startOfDay();
                 if ($reviewDate->isPast() && in_array($document->status, ['published', 'approved'], true)) {
@@ -553,7 +553,7 @@ class IsoStandardCatalogService
 
             case 'expiry_date_required':
                 if (!$document->expire_at) {
-                    return $make($severity, 'Geçerlilik bitiş tarihi (expire_at) belirtilmemiş; süreli belgelerde zorunludur.');
+                    return $make($severity, 'Geçerlilik bitiş tarihi belirtilmemiş; süreli belgelerde zorunludur.');
                 }
                 $exp = Carbon::parse($document->expire_at)->startOfDay();
                 if ($exp->isPast()) {
@@ -607,7 +607,7 @@ class IsoStandardCatalogService
                 if (mb_strlen($notes) >= 5) {
                     return $make('pass', 'Aktif sürümde revizyon/değişiklik gerekçesi kayıt altına alınmıştır.');
                 }
-                return $make($severity, 'Aktif sürümün değişiklik notu (change_notes) boş veya yetersiz; denetim izi için değişiklik gerekçesi eklenmelidir.');
+                return $make($severity, 'Aktif sürümün değişiklik notu boş veya yetersiz; denetim izi için değişiklik gerekçesi eklenmelidir.');
 
             case 'notification_sent':
                 $readCount = (int) ($context['read_logs_count'] ?? DocumentReadLog::where('document_id', $document->id)->count());

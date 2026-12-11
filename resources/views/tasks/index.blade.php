@@ -405,7 +405,7 @@
                         <div class="alert alert-info mb-20"
                             style="font-size: 0.85rem; padding: 12px; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; border-radius: 8px;">
                             <i data-lucide="info" style="width: 16px; vertical-align: text-bottom;"></i> Bu işlemi
-                            yaptığınızda süreç Kanban tahtasında kilitlenir ve projenin <strong>Yönetici (Manager)</strong>
+                            yaptığınızda süreç Kanban tahtasında kilitlenir ve projenin <strong>Yönetici</strong>
                             rolündeki kişilerin nihai onayı beklenir.
                         </div>
                         <div class="form-group mb-20">

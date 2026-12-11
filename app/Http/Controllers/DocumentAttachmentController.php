@@ -295,7 +295,7 @@ class DocumentAttachmentController extends Controller
 
         try {
             $this->attachmentService->deleteAttachmentVersion($version, Auth::id(), request()->ip());
-            return back()->with('success', __('Ek belgenin ilgili versiyonu silindi. (Gerekiyorsa otomatik rollback yapıldı).'));
+            return back()->with('success', __('Ek belgenin ilgili versiyonu silindi.'));
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }

@@ -16,7 +16,7 @@ class FolderPermissionController extends Controller
     public function getPermissions(Folder $folder)
     {
         if (!Auth::user()->hasAnyRole(['Super Admin', 'Admin']) && !Auth::user()->can_manage_acl) {
-            abort(403, 'Güvenlik ve Yetki Matrisini görüntüleme (ACL) izniniz bulunmamaktadır.');
+            abort(403, 'Güvenlik ve Yetki Matrisini görüntüleme izniniz bulunmamaktadır.');
         }
 
         // Yetkileri role_id anahtarıyla formatlayarak gönderiyoruz ki JS kolay okusun
@@ -32,7 +32,7 @@ class FolderPermissionController extends Controller
     {
         // YENİ ACL KİLİDİ: Sadece Adminler veya ACL yöneticileri Rol Matrisini değiştirebilir!
         if (!Auth::user()->hasAnyRole(['Super Admin', 'Admin']) && !Auth::user()->can_manage_acl) {
-            abort(403, 'Güvenlik ve Yetki Matrisini yönetme (ACL) izniniz bulunmamaktadır.');
+            abort(403, 'Güvenlik ve Yetki Matrisini yönetme izniniz bulunmamaktadır.');
         }
 
         $request->validate([
@@ -85,7 +85,7 @@ class FolderPermissionController extends Controller
     {
         // YENİ ACL KİLİDİ: Sadece Adminler veya ACL yöneticileri!
         if (!Auth::user()->hasAnyRole(['Super Admin', 'Admin']) && !Auth::user()->can_manage_acl) {
-            abort(403, 'Güvenlik ve Yetki Matrisini yönetme (ACL) izniniz bulunmamaktadır.');
+            abort(403, 'Güvenlik ve Yetki Matrisini yönetme izniniz bulunmamaktadır.');
         }
 
         $request->validate([
@@ -132,7 +132,7 @@ class FolderPermissionController extends Controller
     {
         // YENİ ACL KİLİDİ: Sadece Adminler veya ACL yöneticileri!
         if (!Auth::user()->hasAnyRole(['Super Admin', 'Admin']) && !Auth::user()->can_manage_acl) {
-            abort(403, 'Güvenlik ve Yetki Matrisini yönetme (ACL) izniniz bulunmamaktadır.');
+            abort(403, 'Güvenlik ve Yetki Matrisini yönetme izniniz bulunmamaktadır.');
         }
 
         $existing = \App\Models\FolderUserPermission::where('folder_id', $folder->id)

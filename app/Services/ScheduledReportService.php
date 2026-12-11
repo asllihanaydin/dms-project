@@ -19,7 +19,7 @@ class ScheduledReportService
         'documents'  => 'Belgeler ve Revizyonlar',
         'workflows'  => 'Görevler ve İş Akışları',
         'users'      => 'Kullanıcılar',
-        'audit_logs' => 'Denetim İzi (Audit Log)',
+        'audit_logs' => 'Denetim İzi',
     ];
 
     public const FREQUENCY_LABELS = [

@@ -92,7 +92,7 @@ class Iso10013ComplianceService
 
         // 4. Md. 4.3.4 — Periyodik Gözden Geçirme Tarihi
         $reviewStatus = 'warn';
-        $reviewDetail = 'Periyodik gözden geçirme tarihi (review_at) tanımlanmamış.';
+        $reviewDetail = 'Periyodik gözden geçirme tarihi tanımlanmamış.';
         if ($isObsolete) {
             $reviewStatus = 'pass';
             $reviewDetail = 'Arşivlenmiş/geçersiz belge için periyodik gözden geçirme gerekmez.';

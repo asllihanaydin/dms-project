@@ -1,165 +1,196 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="page-header mb-4">
-        <div class="d-flex justify-content-between align-items-center">
-            <div>
-                <h1 class="page-title" style="font-size: 1.8rem; color: var(--primary-color); display: flex; align-items: center; gap: 10px;">
-                    <i data-lucide="building-2"></i> {{ __('Tesis ve Departman Yönetimi') }}
-                </h1>
-                <p class="text-muted mt-1">
-                    {{ __('Şirketinizin fiziksel tesislerini ve bu tesislere bağlı departmanları buradan yönetebilirsiniz.') }}
-                </p>
-            </div>
-            
-            <div class="d-flex gap-2">
-                <form action="{{ route('settings.departments.sync') }}" method="POST"
-                    onsubmit="const btn = this.querySelector('button'); btn.disabled = true; btn.innerHTML = '<i data-lucide=\'refresh-cw\' class=\'spin\' style=\'width: 16px;\'></i> {{ __('Bekleyin...') }}';">
-                    @csrf
-                    <button type="submit" class="btn btn-outline-primary d-flex align-items-center gap-2">
-                        <i data-lucide="refresh-cw" style="width: 16px;"></i>
-                        {{ __('MYS\'den Senkronize Et') }}
-                    </button>
-                </form>
+    <div class="dept-page-header">
+        <div>
+            <h1 class="page-title" style="font-size: 1.65rem; color: var(--primary-color); display: flex; align-items: center; gap: 10px; margin: 0;">
+                <i data-lucide="building-2" style="width: 26px;"></i> {{ __('Tesis ve Departman Yönetimi') }}
+            </h1>
+            <p class="text-muted" style="margin: 6px 0 0 0; font-size: 0.9rem;">
+                {{ __('Şirketinizin tesislerini, bağlı departmanları ve departman bazlı zorunlu belge onayı kurallarını yönetin.') }}
+            </p>
+        </div>
 
-                <button class="btn btn-primary d-flex align-items-center gap-2" onclick="openAddModal()">
-                    <i data-lucide="plus" style="width: 18px;"></i> {{ __('Yeni Departman Ekle') }}
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            <form action="{{ route('settings.departments.sync') }}" method="POST" style="margin: 0;"
+                onsubmit="const btn = this.querySelector('button'); btn.disabled = true; btn.innerHTML = '⏳ {{ __('Senkronize Ediliyor...') }}';">
+                @csrf
+                <button type="submit" class="btn btn-outline-primary" style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600;">
+                    <i data-lucide="refresh-cw" style="width: 16px;"></i>
+                    {{ __('MYS\'den Senkronize Et') }}
                 </button>
-            </div>
+            </form>
+
+            <button type="button" class="btn btn-primary" onclick="openAddModal()"
+                style="display: inline-flex; align-items: center; gap: 7px; font-weight: 700;">
+                <i data-lucide="plus" style="width: 17px;"></i> {{ __('Yeni Departman Ekle') }}
+            </button>
         </div>
     </div>
 
     @if (session('success'))
-        <div class="alert alert-success d-flex align-items-center gap-2" style="border-radius: 8px; padding: 15px; font-weight: 500;">
-            <i data-lucide="check-circle" style="width: 20px;"></i>
+        <div class="dept-alert dept-alert-success">
+            <i data-lucide="check-circle" style="width: 19px; flex-shrink: 0;"></i>
             <span>{{ session('success') }}</span>
         </div>
     @endif
 
     @if (session('error'))
-        <div class="alert alert-danger d-flex align-items-center gap-2" style="border-radius: 8px; padding: 15px; font-weight: 500;">
-            <i data-lucide="alert-triangle" style="width: 20px;"></i>
+        <div class="dept-alert dept-alert-danger">
+            <i data-lucide="alert-triangle" style="width: 19px; flex-shrink: 0;"></i>
             <span>{{ session('error') }}</span>
         </div>
     @endif
 
+    @if ($errors->any())
+        <div class="dept-alert dept-alert-danger" style="align-items: flex-start;">
+            <i data-lucide="alert-circle" style="width: 19px; flex-shrink: 0; margin-top: 2px;"></i>
+            <ul style="margin: 0; padding-left: 18px;">
+                @foreach ($errors->all() as $err)
+                    <li>{{ $err }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    <div id="deptAjaxToast" class="dept-alert dept-alert-success" style="display: none;"></div>
+
     {{-- DEPARTMAN TABLOSU VE ARAMA ÇUBUĞU --}}
-    <div class="card glass-card" style="border-top: 4px solid var(--primary-color); border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
-        
-        {{-- YENİ EKLENEN ARAMA (SEARCH) KISMI --}}
-        <div class="card-header d-flex justify-content-between align-items-center" style="background: #f8fafc; border-bottom: 1px solid var(--border-color); padding: 15px 20px;">
-            <div class="search-wrapper position-relative" style="width: 100%; max-width: 350px;">
-                <i data-lucide="search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; color: #94a3b8;"></i>
-                <input type="text" id="departmentSearch" class="form-control" placeholder="{{ __('Tesis veya departman adı ara...') }}" 
-                       style="padding-left: 40px; border-radius: 8px; border: 1px solid #e2e8f0; width: 100%; box-shadow: inset 0 1px 2px rgba(0,0,0,0.02);">
+    <div class="card" style="background: var(--surface-color); border: 1px solid var(--border-color); border-top: 4px solid var(--primary-color); border-radius: 12px; overflow: hidden;">
+        <div class="dept-toolbar">
+            <div style="position: relative; width: 100%; max-width: 360px;">
+                <i data-lucide="search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 17px; color: #94a3b8; pointer-events: none;"></i>
+                <input type="text" id="departmentSearch" class="form-control" placeholder="{{ __('Tesis veya departman adı ara...') }}"
+                    style="padding: 9px 12px 9px 38px; border-radius: 8px; border: 1px solid #cbd5e1; width: 100%;">
             </div>
-            <div class="text-muted" style="font-size: 0.85rem; font-weight: 500;">
+            <div class="text-muted" style="font-size: 0.85rem; font-weight: 600;">
                 <span id="rowCount">{{ count($departments) }}</span> {{ __('kayıt listeleniyor') }}
             </div>
         </div>
 
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table modern-table mb-0" style="font-size: 0.95rem;">
-                    <thead style="background: #fff; border-bottom: 2px solid var(--border-color);">
-                        <tr>
-                            <th style="padding: 15px 20px; font-weight: 600;">{{ __('Tesis (Ünite)') }}</th>
-                            <th style="padding: 15px 20px; font-weight: 600;">{{ __('Departman Adı') }}</th>
-                            <th class="text-center" style="padding: 15px 20px; font-weight: 600;">{{ __('Zorunlu Belge Onayı') }}</th>
-                            <th class="text-right" style="padding: 15px 20px; width: 120px; font-weight: 600;">{{ __('İşlem') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody id="departmentTableBody">
-                        @forelse ($departments as $dept)
-                            <tr class="hover-row" style="border-bottom: 1px solid #e2e8f0;">
-                                <td style="padding: 15px 20px; vertical-align: middle;">
-                                    <span class="badge" style="font-size: 0.85rem; background: #e0e7ff; color: #3730a3; padding: 6px 10px; border-radius: 6px;">
-                                        <i data-lucide="map-pin" style="width: 14px; margin-right: 4px; display: inline-block; vertical-align: text-bottom;"></i>
-                                        <span class="searchable-text">{{ $dept->unit ?? __('Merkez') }}</span>
-                                    </span>
-                                </td>
-                                <td style="padding: 15px 20px; font-weight: 500; color: var(--text-color); vertical-align: middle;" class="searchable-text">
-                                    {{ $dept->name }}
-                                </td>
-                                <td class="text-center" style="padding: 15px 20px; vertical-align: middle;">
-                                    <label class="switch-custom" title="{{ __('Departmana yüklenen belgeler onaya düşsün mü?') }}">
-                                        <input type="checkbox" onchange="toggleApproval({{ $dept->id }}, this.checked)" {{ $dept->requires_approval_on_upload ? 'checked' : '' }}>
-                                        <span class="slider round"></span>
-                                    </label>
-                                </td>
-                                <td style="padding: 15px 20px; vertical-align: middle;">
-                                    <div style="display: flex; gap: 8px; justify-content: flex-end;">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" 
-                                            onclick="openEditModal({{ $dept->id }}, '{{ addslashes($dept->unit) }}', '{{ addslashes($dept->name) }}')" title="{{ __('Düzenle') }}">
-                                            <i data-lucide="edit-2" style="width: 16px;"></i>
+        <div style="overflow-x: auto;">
+            <table class="dept-table">
+                <thead>
+                    <tr>
+                        <th style="width: 220px;">{{ __('Tesis (Ünite)') }}</th>
+                        <th>{{ __('Departman Adı') }}</th>
+                        <th style="text-align: center; width: 140px;">{{ __('Personel') }}</th>
+                        <th style="text-align: center; width: 180px;">{{ __('Zorunlu Belge Onayı') }}</th>
+                        <th style="text-align: right; width: 130px;">{{ __('İşlem') }}</th>
+                    </tr>
+                </thead>
+                <tbody id="departmentTableBody">
+                    @forelse ($departments as $dept)
+                        <tr class="dept-row">
+                            <td>
+                                <span class="dept-unit-badge">
+                                    <i data-lucide="map-pin" style="width: 13px;"></i>
+                                    <span class="searchable-text">{{ $dept->unit ?? __('Merkez') }}</span>
+                                </span>
+                            </td>
+                            <td style="font-weight: 600; color: #0f172a;" class="searchable-text">
+                                {{ $dept->name }}
+                            </td>
+                            <td style="text-align: center;">
+                                <span class="dept-user-badge {{ $dept->users_count > 0 ? 'has-users' : '' }}">
+                                    {{ number_format($dept->users_count, 0, ',', '.') }} {{ __('kişi') }}
+                                </span>
+                            </td>
+                            <td style="text-align: center;">
+                                <label class="switch-custom" title="{{ __('Bu departmana yüklenen belgeler onaya düşsün mü?') }}">
+                                    <input type="checkbox" onchange="toggleApproval({{ (int) $dept->id }}, this)"
+                                        {{ $dept->requires_approval_on_upload ? 'checked' : '' }}>
+                                    <span class="slider round"></span>
+                                </label>
+                            </td>
+                            <td>
+                                <div style="display: flex; gap: 7px; justify-content: flex-end; align-items: center;">
+                                    <button type="button" class="btn btn-sm btn-outline-primary"
+                                        onclick='openEditModal({{ (int) $dept->id }}, @json($dept->unit ?? ""), @json($dept->name))'
+                                        title="{{ __('Düzenle') }}"
+                                        style="display: inline-flex; align-items: center; justify-content: center;">
+                                        <i data-lucide="edit-2" style="width: 15px;"></i>
+                                    </button>
+                                    @if ($dept->users_count > 0)
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled
+                                            title="{{ __('Bu departmanda :count personel bulunduğu için silinemez.', ['count' => $dept->users_count]) }}"
+                                            style="display: inline-flex; align-items: center; justify-content: center; opacity: 0.45; cursor: not-allowed;">
+                                            <i data-lucide="trash-2" style="width: 15px;"></i>
                                         </button>
-                                        <form action="{{ route('admin.departments.destroy', $dept->id) }}" method="POST" onsubmit="return confirm('{{ __('Bu departmanı silmek istediğinize emin misiniz?') }}')" style="margin: 0;">
-                                            @csrf @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="{{ __('Sil') }}">
-                                                <i data-lucide="trash-2" style="width: 16px;"></i>
+                                    @else
+                                        <form action="{{ route('admin.departments.destroy', $dept->id) }}" method="POST"
+                                            onsubmit="return confirm('{{ __('Bu departmanı silmek istediğinize emin misiniz?') }}')"
+                                            style="margin: 0;">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="{{ __('Sil') }}"
+                                                style="display: inline-flex; align-items: center; justify-content: center;">
+                                                <i data-lucide="trash-2" style="width: 15px;"></i>
                                             </button>
                                         </form>
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr id="emptyRow">
-                                <td colspan="4" class="text-center text-muted" style="padding: 40px;">
-                                    <i data-lucide="inbox" style="width: 48px; height: 48px; opacity: 0.5; margin-bottom: 10px;"></i>
-                                    <p>{{ __('Henüz hiç departman eklenmemiş.') }}</p>
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-                
-                {{-- Arama Sonucu Bulunamadı Mesajı --}}
-                <div id="noResultRow" class="text-center text-muted" style="padding: 40px; display: none;">
-                    <i data-lucide="search-x" style="width: 48px; height: 48px; opacity: 0.5; margin-bottom: 10px;"></i>
-                    <p>{{ __('Aradığınız kritere uygun departman bulunamadı.') }}</p>
-                </div>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr id="emptyRow">
+                            <td colspan="5" style="text-align: center; color: #64748b; padding: 40px;">
+                                {{ __('Henüz hiç departman eklenmemiş.') }}
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+
+            <div id="noResultRow" style="text-align: center; color: #64748b; padding: 36px; display: none;">
+                {{ __('Aradığınız kritere uygun departman bulunamadı.') }}
             </div>
         </div>
     </div>
 
-    {{-- DEPARTMAN EKLE/DÜZENLE MODAL (Tek Modal ile SPA Hissiyatı) --}}
-    <div id="deptModal" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); z-index: 1050; justify-content: center; align-items: center; backdrop-filter: blur(4px);">
-        <div class="modal-content" style="background: #fff; border-radius: 12px; width: 100%; max-width: 450px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1); animation: modalSlideUp 0.3s ease;">
-            
-            <div style="padding: 20px 25px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border-radius: 12px 12px 0 0;">
-                <h3 id="modalTitle" style="margin:0; font-size: 1.25rem; font-weight: 600; color: var(--text-color);">
+    {{-- DEPARTMAN EKLE / DÜZENLE MODALI --}}
+    <div id="deptModal" class="dept-modal-overlay" style="display: none;"
+        onclick="if (event.target === this) closeModal();">
+        <div class="dept-modal-box">
+            <div style="padding: 18px 22px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #f8fafc;">
+                <h3 id="modalTitle" style="margin: 0; font-size: 1.15rem; font-weight: 700; color: #0f172a;">
                     {{ __('Yeni Departman Ekle') }}
                 </h3>
-                <button type="button" onclick="closeModal()" style="background:none; border:none; font-size:1.5rem; color: #64748b; cursor:pointer; padding: 0;">&times;</button>
+                <button type="button" onclick="closeModal()"
+                    style="background: none; border: none; font-size: 1.5rem; color: #64748b; cursor: pointer; line-height: 1;">&times;</button>
             </div>
 
-            <form id="deptForm" method="POST" action="{{ route('admin.departments.store') }}" style="padding: 25px;">
+            <form id="deptForm" method="POST" action="{{ route('admin.departments.store') }}" style="padding: 22px;">
                 @csrf
                 <input type="hidden" name="_method" id="formMethod" value="POST">
-                
-                <div class="form-group mb-3">
-                    <label style="font-weight: 600; font-size: 0.9rem; margin-bottom: 8px; display:block; color: #475569;">
-                        {{ __('Tesis (Ünite) Adı') }} <span class="text-danger">*</span>
+
+                <div style="margin-bottom: 14px;">
+                    <label for="deptUnit" style="font-weight: 700; font-size: 0.85rem; margin-bottom: 6px; display: block; color: #334155;">
+                        {{ __('Tesis (Ünite) Adı *') }}
                     </label>
-                    <input type="text" name="unit" id="deptUnit" class="form-control" list="unit-list" required placeholder="{{ __('Örn: Merkez, Preform, Levha') }}" style="border-radius: 8px; padding: 12px;">
+                    <input type="text" name="unit" id="deptUnit" class="form-control" list="unit-list" required
+                        placeholder="{{ __('Örn: Merkez, Preform, Levha') }}"
+                        style="width: 100%; border-radius: 8px; padding: 10px 12px; border: 1px solid #cbd5e1;">
                     <datalist id="unit-list">
-                        <option value="{{ __('Merkez') }}">
-                        <option value="Preform">
-                        <option value="Levha">
+                        @foreach ($units as $unitOption)
+                            <option value="{{ $unitOption }}">
+                        @endforeach
                     </datalist>
                 </div>
 
-                <div class="form-group mb-4">
-                    <label style="font-weight: 600; font-size: 0.9rem; margin-bottom: 8px; display:block; color: #475569;">
-                        {{ __('Departman Adı') }} <span class="text-danger">*</span>
+                <div style="margin-bottom: 20px;">
+                    <label for="deptName" style="font-weight: 700; font-size: 0.85rem; margin-bottom: 6px; display: block; color: #334155;">
+                        {{ __('Departman Adı *') }}
                     </label>
-                    <input type="text" name="name" id="deptName" class="form-control" required placeholder="{{ __('Örn: İnsan Kaynakları') }}" style="border-radius: 8px; padding: 12px;">
+                    <input type="text" name="name" id="deptName" class="form-control" required
+                        placeholder="{{ __('Örn: İnsan Kaynakları') }}"
+                        style="width: 100%; border-radius: 8px; padding: 10px 12px; border: 1px solid #cbd5e1;">
                 </div>
 
-                <div class="d-flex justify-content-end gap-2">
-                    <button type="button" onclick="closeModal()" class="btn btn-light" style="padding: 10px 20px; font-weight: 500;">{{ __('İptal') }}</button>
-                    <button type="submit" id="submitBtn" class="btn btn-primary d-flex align-items-center gap-2" style="padding: 10px 20px; font-weight: 500;">
-                        <i data-lucide="save" style="width: 18px;"></i> {{ __('Kaydet') }}
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <button type="button" onclick="closeModal()" class="btn btn-outline-secondary">{{ __('İptal') }}</button>
+                    <button type="submit" id="submitBtn" class="btn btn-primary" style="font-weight: 700;">
+                        {{ __('Kaydet') }}
                     </button>
                 </div>
             </form>
@@ -169,25 +200,24 @@
 
 @push('scripts')
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        lucide.createIcons();
+    document.addEventListener('DOMContentLoaded', function () {
+        if (window.lucide) lucide.createIcons();
 
-        // YENİ EKLENEN: Arama (Filtreleme) Scripti
         const searchInput = document.getElementById('departmentSearch');
         if (searchInput) {
-            searchInput.addEventListener('input', function() {
-                const searchTerm = this.value.toLocaleLowerCase('tr-TR');
-                const rows = document.querySelectorAll('#departmentTableBody tr.hover-row');
+            searchInput.addEventListener('input', function () {
+                const searchTerm = this.value.trim().toLocaleLowerCase('tr-TR');
+                const rows = document.querySelectorAll('#departmentTableBody tr.dept-row');
                 const noResultMsg = document.getElementById('noResultRow');
                 let visibleCount = 0;
 
                 rows.forEach(row => {
-                    // Sadece Tesis ve Departman adı sütunlarındaki texti alıyoruz
-                    const textElements = row.querySelectorAll('.searchable-text');
                     let rowText = '';
-                    textElements.forEach(el => rowText += el.textContent.toLocaleLowerCase('tr-TR') + ' ');
+                    row.querySelectorAll('.searchable-text').forEach(el => {
+                        rowText += el.textContent.toLocaleLowerCase('tr-TR') + ' ';
+                    });
 
-                    if (rowText.includes(searchTerm)) {
+                    if (!searchTerm || rowText.includes(searchTerm)) {
                         row.style.display = '';
                         visibleCount++;
                     } else {
@@ -195,89 +225,206 @@
                     }
                 });
 
-                // Sonuç sayısı güncelleme
-                document.getElementById('rowCount').innerText = visibleCount;
-
-                // Hiç sonuç yoksa uyarı gösterme
-                if (visibleCount === 0 && rows.length > 0) {
-                    noResultMsg.style.display = 'block';
-                } else {
-                    noResultMsg.style.display = 'none';
+                const countEl = document.getElementById('rowCount');
+                if (countEl) countEl.textContent = visibleCount;
+                if (noResultMsg) {
+                    noResultMsg.style.display = (visibleCount === 0 && rows.length > 0) ? 'block' : 'none';
                 }
             });
         }
     });
 
-    // Modal İşlemleri
-    const modal = document.getElementById('deptModal');
-    const form = document.getElementById('deptForm');
-    const methodInput = document.getElementById('formMethod');
-    const modalTitle = document.getElementById('modalTitle');
-    const submitBtn = document.getElementById('submitBtn');
+    (function () {
+        const STORE_URL = @json(route('admin.departments.store'));
+        const DEPT_BASE_URL = @json(url('/admin/departments'));
+        const CSRF_TOKEN = @json(csrf_token());
 
-    window.openAddModal = function() {
-        form.reset();
-        form.action = "{{ route('admin.departments.store') }}";
-        methodInput.value = "POST";
-        modalTitle.innerText = "{{ __('Yeni Departman Ekle') }}";
-        submitBtn.innerHTML = '<i data-lucide="plus" style="width: 18px;"></i> {{ __('Ekle') }}';
-        modal.style.display = 'flex';
-        lucide.createIcons();
-    };
+        const modal = document.getElementById('deptModal');
+        const form = document.getElementById('deptForm');
+        const methodInput = document.getElementById('formMethod');
+        const modalTitle = document.getElementById('modalTitle');
+        const submitBtn = document.getElementById('submitBtn');
+        let toastTimer = null;
 
-    window.openEditModal = function(id, unit, name) {
-        form.action = `/admin/departments/${id}`;
-        methodInput.value = "PUT";
-        document.getElementById('deptUnit').value = unit;
-        document.getElementById('deptName').value = name;
-        
-        modalTitle.innerText = "{{ __('Departman Düzenle') }}";
-        submitBtn.innerHTML = '<i data-lucide="refresh-cw" style="width: 18px;"></i> {{ __('Güncelle') }}';
-        submitBtn.classList.replace('btn-primary', 'btn-warning');
-        
-        modal.style.display = 'flex';
-        lucide.createIcons();
-    };
-
-    window.closeModal = function() {
-        modal.style.display = 'none';
-        submitBtn.classList.replace('btn-warning', 'btn-primary');
-    };
-
-    // Modal dışına tıklayınca kapatma
-    modal.addEventListener('click', function(e) {
-        if (e.target === modal) closeModal();
-    });
-
-    // AJAX Toggle Onay İşlemi
-    window.toggleApproval = async function(id, isActive) {
-        try {
-            const response = await fetch(`/admin/departments/${id}/toggle-approval`, {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({ is_active: isActive })
-            });
-            
-            const data = await response.json();
-            
-            if (data.success) {
-                console.log(data.message);
-            } else {
-                alert("{{ __('Bir hata oluştu!') }}");
-            }
-        } catch (error) {
-            console.error('Error:', error);
-            alert("{{ __('Sunucu ile bağlantı kurulamadı.') }}");
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('deptAjaxToast');
+            if (!toast) return;
+            toast.className = 'dept-alert ' + (isError ? 'dept-alert-danger' : 'dept-alert-success');
+            toast.textContent = message;
+            toast.style.display = 'flex';
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 3500);
         }
-    };
+
+        window.openAddModal = function () {
+            form.reset();
+            form.action = STORE_URL;
+            methodInput.value = 'POST';
+            modalTitle.textContent = @json(__('Yeni Departman Ekle'));
+            submitBtn.textContent = @json(__('Ekle'));
+            modal.style.display = 'flex';
+            setTimeout(() => document.getElementById('deptUnit')?.focus(), 40);
+        };
+
+        window.openEditModal = function (id, unit, name) {
+            form.action = DEPT_BASE_URL + '/' + encodeURIComponent(id);
+            methodInput.value = 'PUT';
+            document.getElementById('deptUnit').value = unit || '';
+            document.getElementById('deptName').value = name || '';
+            modalTitle.textContent = @json(__('Departman Düzenle'));
+            submitBtn.textContent = @json(__('Güncelle'));
+            modal.style.display = 'flex';
+            setTimeout(() => document.getElementById('deptName')?.focus(), 40);
+        };
+
+        window.closeModal = function () {
+            modal.style.display = 'none';
+        };
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
+                window.closeModal();
+            }
+        });
+
+        window.toggleApproval = async function (id, checkboxEl) {
+            const isActive = !!checkboxEl.checked;
+            checkboxEl.disabled = true;
+            try {
+                const response = await fetch(DEPT_BASE_URL + '/' + encodeURIComponent(id) + '/toggle-approval', {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': CSRF_TOKEN,
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ is_active: isActive })
+                });
+
+                const data = await response.json().catch(() => null);
+                if (!response.ok || !data || !data.success) {
+                    checkboxEl.checked = !isActive;
+                    showToast((data && data.message) || @json(__('Kural güncellenirken bir hata oluştu.')), true);
+                } else {
+                    showToast(data.message || @json(__('Kural güncellendi.')), false);
+                }
+            } catch (error) {
+                checkboxEl.checked = !isActive;
+                showToast(@json(__('Sunucu ile bağlantı kurulamadı.')), true);
+            } finally {
+                checkboxEl.disabled = false;
+            }
+        };
+    })();
 </script>
 
 <style>
-    /* Modern Switch Tasarımı */
+    .dept-page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+    }
+    .dept-alert {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 13px 16px;
+        border-radius: 9px;
+        font-weight: 500;
+        font-size: 0.9rem;
+        margin-bottom: 16px;
+    }
+    .dept-alert-success {
+        background: #dcfce7;
+        color: #166534;
+        border: 1px solid #bbf7d0;
+    }
+    .dept-alert-danger {
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fecaca;
+    }
+    .dept-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        background: #f8fafc;
+        border-bottom: 1px solid var(--border-color);
+        padding: 14px 20px;
+    }
+    .dept-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+    }
+    .dept-table thead {
+        background: #fff;
+        border-bottom: 2px solid var(--border-color);
+    }
+    .dept-table th {
+        padding: 14px 18px;
+        font-weight: 700;
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        color: #475569;
+        text-align: left;
+    }
+    .dept-table td {
+        padding: 13px 18px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .dept-table tbody tr:hover {
+        background: #f8fafc;
+    }
+    .dept-unit-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        background: #e0e7ff;
+        color: #3730a3;
+        padding: 4px 10px;
+        border-radius: 6px;
+    }
+    .dept-user-badge {
+        display: inline-block;
+        background: #f1f5f9;
+        color: #64748b;
+        font-size: 0.8rem;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 999px;
+    }
+    .dept-user-badge.has-users {
+        background: #eff6ff;
+        color: #1d4ed8;
+    }
+    .dept-modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.6);
+        z-index: 1050;
+        justify-content: center;
+        align-items: center;
+        padding: 16px;
+        backdrop-filter: blur(3px);
+    }
+    .dept-modal-box {
+        background: #fff;
+        border-radius: 12px;
+        width: 100%;
+        max-width: 450px;
+        overflow: hidden;
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+    }
     .switch-custom {
         position: relative;
         display: inline-block;
@@ -294,7 +441,7 @@
         cursor: pointer;
         top: 0; left: 0; right: 0; bottom: 0;
         background-color: #cbd5e1;
-        transition: .3s;
+        transition: 0.25s;
     }
     .slider:before {
         position: absolute;
@@ -303,38 +450,20 @@
         width: 18px;
         left: 3px;
         bottom: 3px;
-        background-color: white;
-        transition: .3s;
+        background-color: #fff;
+        transition: 0.25s;
     }
     input:checked + .slider {
-        background-color: #10b981;
+        background-color: var(--primary-color);
     }
     input:checked + .slider:before {
         transform: translateX(20px);
     }
     .slider.round {
-        border-radius: 34px;
+        border-radius: 24px;
     }
     .slider.round:before {
         border-radius: 50%;
-    }
-
-    .hover-row:hover {
-        background-color: #f1f5f9 !important;
-        transition: 0.2s;
-    }
-
-    @keyframes modalSlideUp {
-        from { opacity: 0; transform: translateY(20px); }
-        to { opacity: 1; transform: translateY(0); }
-    }
-    
-    .spin {
-        animation: spin 1s linear infinite;
-    }
-    @keyframes spin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
     }
 </style>
 @endpush

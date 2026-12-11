@@ -5,7 +5,7 @@
         <div>
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <h1 class="page-title" style="margin: 0; font-size: 1.6rem; color: var(--primary-color);">
-                    📋 {{ __('ISO 10013 Doküman Ana Listesi (Master List)') }}
+                    📋 {{ __('ISO 10013 Doküman Ana Listesi') }}
                 </h1>
                 @include('partials.iso10013-tip', ['tip' => 'master_list'])
             </div>

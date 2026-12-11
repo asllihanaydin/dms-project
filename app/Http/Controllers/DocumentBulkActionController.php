@@ -217,7 +217,7 @@ class DocumentBulkActionController extends Controller
             }
 
             if ($skippedVault > 0) {
-                return back()->with('warning', 'Seçilen belgeler Çok Gizli Kasa (Vault) koruması altında. Toplu indirebilmek için önce Kasa şifrenizi doğrulamanız gerekir.');
+                return back()->with('warning', 'Seçilen belgeler Çok Gizli Kasa koruması altında. Toplu indirebilmek için önce Kasa şifrenizi doğrulamanız gerekir.');
             }
 
             return back()->with('error', 'Seçilen belgelerden indirilebilir veya yetkili olduğunuz bir dosya bulunamadı.');
@@ -418,7 +418,7 @@ class DocumentBulkActionController extends Controller
             return back()->with('warning', 'Seçilen belgeler arşivlenemedi (zaten arşivlenmiş veya yetkiniz yok).');
         }
 
-        $msg = "<strong>{$archivedCount} adet</strong> belge Arşiv (Geçersiz/Obsolete) statüsüne alındı.";
+        $msg = "<strong>{$archivedCount} adet</strong> belge Arşiv (Geçersiz) statüsüne alındı.";
         if ($skippedCount > 0) {
             $msg .= " ({$skippedCount} belge atlandı.)";
         }

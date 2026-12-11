@@ -104,7 +104,7 @@
 
                         @if (!empty($std['applies_globally']) || $isCore)
                             <span style="display: inline-block; background: #dbeafe; color: #1e40af; padding: 2px 8px; border-radius: 6px; font-weight: 600; margin: 2px 4px 2px 0;">
-                                🌐 {{ __('Tüm Belgeler (Global)') }}
+                                🌐 {{ __('Tüm Belgeler') }}
                             </span>
                         @endif
 
@@ -274,7 +274,7 @@
                             </label>
                             <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 0.82rem; font-weight: 600; cursor: pointer;">
                                 <input type="checkbox" name="applies_globally" id="isoFieldGlobal" value="1">
-                                {{ __('Tüm Belgelere Otomatik Uygula (Global)') }}
+                                {{ __('Tüm Belgelere Otomatik Uygula') }}
                             </label>
                         </div>
                     </div>

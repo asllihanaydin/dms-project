@@ -105,7 +105,7 @@ class DocumentApprovalController extends Controller
                 $request->userAgent() ?? 'Unknown'
             );
 
-            return back()->with('success', 'Belge başarıyla yayına alındı (Published).');
+            return back()->with('success', 'Belge başarıyla yayına alındı.');
         } catch (Exception $e) {
             Log::error('DMS Yayınlama Hatası: ' . $e->getMessage(), ['doc_id' => $document->id]);
             return back()->with('error', $e->getMessage());
@@ -135,7 +135,7 @@ class DocumentApprovalController extends Controller
                 $request->userAgent() ?? 'Unknown'
             );
 
-            return back()->with('success', 'Belge gerekçesiyle birlikte İptal / Sistem Arşivine (Obsolete) alındı.');
+            return back()->with('success', 'Belge gerekçesiyle birlikte İptal / Sistem Arşivine alındı.');
         } catch (Exception $e) {
             Log::error('DMS Arşivleme Hatası: ' . $e->getMessage(), ['doc_id' => $document->id]);
             return back()->with('error', $e->getMessage());

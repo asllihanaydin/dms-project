@@ -185,20 +185,32 @@ class PermissionSettingsService
      */
     public function createPrivacyLevel(string $key, string $label): void
     {
+        $normalizedKey = strtolower(trim($key));
+        $cleanLabel = trim($label);
+
         $privacyLevels = SystemSetting::getByKey('privacy_levels', [
             'public' => 'Herkese Açık',
             'confidential' => 'Departmana Özel',
             'strictly_confidential' => 'Çok Gizli'
         ]);
 
-        $privacyLevels[strtolower($key)] = $label;
+        if (array_key_exists($normalizedKey, $privacyLevels)) {
+            throw new Exception("'{$normalizedKey}' anahtar koduna sahip bir gizlilik seviyesi zaten mevcut.");
+        }
+
+        $privacyLevels[$normalizedKey] = $cleanLabel;
 
         SystemSetting::updateOrCreate(
             ['key' => 'privacy_levels'],
             ['value' => $privacyLevels, 'description' => 'Sistemin Dinamik Gizlilik Seviyeleri']
         );
 
-        Permission::firstOrCreate(['name' => 'document.view_' . strtolower($key)]);
+        Permission::firstOrCreate([
+            'name' => 'document.view_' . $normalizedKey,
+            'guard_name' => 'web',
+        ]);
+
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
     /**
@@ -206,19 +218,31 @@ class PermissionSettingsService
      */
     public function deletePrivacyLevel(string $key): void
     {
-        // DÜZELTME 3: config() dönüşünü (array) olarak zorluyoruz
         $corePrivacyLevels = (array) config('dms.security.core_privacy_levels', ['public', 'confidential', 'strictly_confidential']);
 
-        if (in_array($key, $corePrivacyLevels)) {
+        if (in_array($key, $corePrivacyLevels, true)) {
             throw new Exception('Sistemin çekirdek gizlilik seviyeleri silinemez.');
+        }
+
+        $inUseCount = \App\Models\Document::where('privacy_level', $key)->count();
+        if ($inUseCount > 0) {
+            throw new Exception("Bu gizlilik seviyesini kullanan {$inUseCount} belge bulunduğu için silinemez. Önce ilgili belgelerin gizlilik seviyesini değiştirin.");
         }
 
         $privacyLevels = SystemSetting::getByKey('privacy_levels', []);
 
-        if (isset($privacyLevels[$key])) {
-            unset($privacyLevels[$key]);
-            SystemSetting::updateOrCreate(['key' => 'privacy_levels'], ['value' => $privacyLevels]);
+        if (!isset($privacyLevels[$key])) {
+            throw new Exception('Silinmek istenen gizlilik seviyesi bulunamadı.');
         }
+
+        unset($privacyLevels[$key]);
+        SystemSetting::updateOrCreate(['key' => 'privacy_levels'], ['value' => $privacyLevels]);
+
+        Permission::where('name', 'document.view_' . strtolower($key))
+            ->where('guard_name', 'web')
+            ->delete();
+
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
     /**

@@ -107,7 +107,8 @@ class SystemLogController extends Controller
         $auditQuery = $this->buildFilteredAuditQuery($request);
         $auditLogs = $auditQuery->paginate(15, ['*'], 'audit_page')->withQueryString();
 
-        $availableEvents = AuditLog::select('event')->distinct()->orderBy('event')->pluck('event');
+        $availableEvents = AuditLog::select('event')->distinct()->orderBy('event')->pluck('event')
+            ->mapWithKeys(fn ($ev) => [$ev => AuditLog::labelForEvent((string) $ev)]);
         $departments = Department::orderBy('name')->get(['id', 'name']);
 
         // ==========================================
@@ -121,6 +122,9 @@ class SystemLogController extends Controller
 
         if ($userName) {
             $dispatchQuery->where('users.name', 'like', "%{$userName}%");
+        }
+        if ($departmentId) {
+            $dispatchQuery->where('users.department_id', $departmentId);
         }
         if ($docName) {
             $dispatchQuery->where('notifications.data', 'like', "%{$docName}%");
@@ -179,22 +183,13 @@ class SystemLogController extends Controller
                 'Kayıt Türü',
                 'Belge No / Klasör',
                 'IP Adresi',
-                'Tarayıcı (User-Agent)',
+                'Tarayıcı Bilgisi',
                 'Eski Değerler',
                 'Yeni Değerler',
             ], ';');
 
             $auditQuery->chunk(400, function ($logs) use ($handle) {
                 foreach ($logs as $log) {
-                    if ($log->auditable) {
-                        $docNumPrefix = !empty($log->auditable->document_number) ? '[' . $log->auditable->document_number . '] ' : '';
-                        $targetTitle = $docNumPrefix . ($log->auditable->title ?? $log->auditable->report_name ?? $log->auditable->name ?? ('#' . $log->auditable_id));
-                    } else {
-                        $targetTitle = (int) $log->auditable_id === 0
-                            ? 'Toplu İşlem'
-                            : ('Silinmiş Kayıt (#' . $log->auditable_id . ')');
-                    }
-
                     fputcsv($handle, [
                         $log->id,
                         $log->created_at?->format('d.m.Y H:i:s'),
@@ -203,7 +198,7 @@ class SystemLogController extends Controller
                         $log->event,
                         $log->event_text,
                         class_basename($log->auditable_type),
-                        $targetTitle,
+                        $log->target_label,
                         $log->ip_address ?? '-',
                         $log->user_agent ?? '-',
                         $log->old_values ? json_encode($log->old_values, JSON_UNESCAPED_UNICODE) : '',

@@ -160,7 +160,7 @@
                                         title="{{ __('Düzenle') }}">✏️ {{ __('Düzenle') }}</a>
 
                                     <form action="{{ route('users.destroy', $user->id) }}" method="POST"
-                                        onsubmit="return confirm('{{ __('Bu kullanıcıyı sistemden silmek istediğinize emin misiniz? (Soft delete uygulanacaktır)') }}');">
+                                        onsubmit="return confirm('{{ __('Bu kullanıcıyı sistemden silmek istediğinize emin misiniz?') }}');">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="btn btn-sm btn-outline-danger"

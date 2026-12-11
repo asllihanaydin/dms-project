@@ -195,8 +195,9 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/trash/{type}/{id}/restore', [\App\Http\Controllers\TrashController::class, 'restore'])->name('trash.restore');
     Route::delete('/trash/{type}/{id}/force', [\App\Http\Controllers\TrashController::class, 'forceDelete'])->name('trash.force-delete');
 
-    // --- API DİNAMİK FORM ALANLARI ---
+    // --- API DİNAMİK FORM ALANLARI & GLOBAL HIZLI ARAMA (CTRL+K) ---
     Route::get('/api/document-types/{id}/fields', [DocumentController::class, 'getCustomFields'])->name('api.document-types.fields');
+    Route::get('/api/quick-search', [\App\Http\Controllers\QuickSearchController::class, 'search'])->name('api.quick-search');
 
     // --- RAPORLAR ---
     // YENİ: Raporlar sayfasına Menü Kalkanı eklendi
@@ -324,6 +325,7 @@ Route::middleware(['auth'])->group(function () {
 
         // Hassas Görüntüleme (Middleware Korumalı)
         Route::middleware(['sensitive'])->group(function () {
+            Route::get('/{document}/quick-preview', [\App\Http\Controllers\QuickSearchController::class, 'quickPreview'])->name('quick-preview');
             Route::get('/{document}', [DocumentController::class, 'show'])->name('show');
             Route::get('/download/{document}', [DocumentController::class, 'download'])->name('download');
         });
@@ -452,11 +454,27 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/iso-standards/{standardId}', [\App\Http\Controllers\Admin\IsoStandardController::class, 'destroy'])->name('iso-standards.destroy');
         Route::post('/iso-standards/reset-defaults', [\App\Http\Controllers\Admin\IsoStandardController::class, 'resetDefaults'])->name('iso-standards.reset');
 
+        // 5.5 Dinamik Sürüm Duyuruları ("Neler Yeni?") Yönetimi
+        Route::get('/release-notes', [\App\Http\Controllers\Admin\ReleaseNoteController::class, 'index'])->name('release-notes.index');
+        Route::post('/release-notes', [\App\Http\Controllers\Admin\ReleaseNoteController::class, 'store'])->name('release-notes.store');
+        Route::put('/release-notes/{noteId}', [\App\Http\Controllers\Admin\ReleaseNoteController::class, 'update'])->name('release-notes.update');
+        Route::patch('/release-notes/{noteId}/toggle', [\App\Http\Controllers\Admin\ReleaseNoteController::class, 'toggle'])->name('release-notes.toggle');
+        Route::delete('/release-notes/{noteId}', [\App\Http\Controllers\Admin\ReleaseNoteController::class, 'destroy'])->name('release-notes.destroy');
+
         // Rolün detayına (edit) girildiğinde 4 sekmeli UI açılacak. 
         Route::put('/roles/{role}/matrix/global', [\App\Http\Controllers\Admin\RoleMatrixController::class, 'updateGlobal'])->name('roles.matrix.global');
         Route::put('/roles/{role}/matrix/folder', [\App\Http\Controllers\Admin\RoleMatrixController::class, 'updateFolder'])->name('roles.matrix.folder');
         Route::put('/roles/{role}/matrix/document-type', [\App\Http\Controllers\Admin\RoleMatrixController::class, 'updateDocumentType'])->name('roles.matrix.document-type');
         Route::put('/roles/{role}/matrix/menu', [\App\Http\Controllers\Admin\RoleMatrixController::class, 'updateMenu'])->name('roles.matrix.menu');
+    });
+
+    // 6. Dinamik Hazır Onay Akışı Şablonları Yönetimi (Roller ve Yetkiler -> menu.approval_templates ile kontrollü)
+    Route::middleware(['can:menu.approval_templates'])->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/approval-templates', [\App\Http\Controllers\Admin\ApprovalWorkflowTemplateController::class, 'index'])->name('approval-templates.index');
+        Route::post('/approval-templates', [\App\Http\Controllers\Admin\ApprovalWorkflowTemplateController::class, 'store'])->name('approval-templates.store');
+        Route::put('/approval-templates/{templateId}', [\App\Http\Controllers\Admin\ApprovalWorkflowTemplateController::class, 'update'])->name('approval-templates.update');
+        Route::patch('/approval-templates/{templateId}/toggle', [\App\Http\Controllers\Admin\ApprovalWorkflowTemplateController::class, 'toggle'])->name('approval-templates.toggle');
+        Route::delete('/approval-templates/{templateId}', [\App\Http\Controllers\Admin\ApprovalWorkflowTemplateController::class, 'destroy'])->name('approval-templates.destroy');
     });
 });
 

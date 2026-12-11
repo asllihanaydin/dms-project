@@ -14,7 +14,7 @@
             style="background: #fff; padding: 28px; border-radius: 12px; width: 100%; max-width: 480px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.15);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                 <h2 style="font-size: 1.15rem; margin: 0; color: var(--danger-color); display: flex; align-items: center; gap: 8px;">
-                    <i data-lucide="unlock" style="width: 20px;"></i> {{ __('Belge Kilidini Zorla Aç (Force Unlock)') }}
+                    <i data-lucide="unlock" style="width: 20px;"></i> {{ __('Belge Kilidini Zorla Aç') }}
                 </h2>
                 <button type="button" class="close-modal" onclick="document.getElementById('forceUnlockModal').style.display='none'"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
@@ -23,7 +23,7 @@
             <div class="alert alert-warning"
                 style="background: #fffbeb; border-left: 4px solid #f59e0b; color: #92400e; padding: 12px; border-radius: 6px; font-size: 0.85rem; margin-bottom: 18px;">
                 <strong>{{ __('Dikkat:') }}</strong>
-                {{ __('Bu belge şu anda :user tarafından kilitlenmiştir. Kilidi zorla açtığınızda kullanıcıya bildirim gönderilecek ve işlem denetim izine (Audit Log) kaydedilecektir.', ['user' => $document->lockedBy?->name ?? __('Bilinmeyen Kullanıcı')]) }}
+                {{ __('Bu belge şu anda :user tarafından kilitlenmiştir. Kilidi zorla açtığınızda kullanıcıya bildirim gönderilecek ve işlem denetim izine kaydedilecektir.', ['user' => $document->lockedBy?->name ?? __('Bilinmeyen Kullanıcı')]) }}
             </div>
 
             <form action="{{ route('documents.force-unlock', $document->id) }}" method="POST">
@@ -57,7 +57,7 @@
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
             <h2 style="font-size: 1.15rem; margin: 0; color: var(--primary-color); display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="rotate-ccw" style="width: 20px; color: var(--accent-color);"></i>
-                {{ __('ISO 9001 Sürüm Geri Yükleme (Rollback)') }}
+                {{ __('ISO 9001 Sürüm Geri Yükleme') }}
             </h2>
             <button type="button" class="close-modal" onclick="closeRollbackVersionModal()"
                 style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
@@ -74,7 +74,7 @@
             @csrf
             <div style="margin-bottom: 20px;">
                 <label style="display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px;">
-                    {{ __('Geri Dönüş (Rollback) Gerekçesi (Zorunlu)') }} <span style="color: var(--danger-color);">*</span>
+                    {{ __('Geri Dönüş Gerekçesi (Zorunlu)') }} <span style="color: var(--danger-color);">*</span>
                 </label>
                 <textarea name="rollback_reason" rows="3" required minlength="5"
                     style="width: 100%; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit; font-size: 0.9rem;"
@@ -99,7 +99,7 @@
             style="background: #fff; padding: 28px; border-radius: 12px; width: 100%; max-width: 480px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.15);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                 <h2 style="font-size: 1.15rem; margin: 0; color: var(--danger-color); display: flex; align-items: center; gap: 8px;">
-                    <i data-lucide="archive" style="width: 20px;"></i> {{ __('Belgeyi İptal / Arşive Al (Obsolete)') }}
+                    <i data-lucide="archive" style="width: 20px;"></i> {{ __('Belgeyi İptal / Arşive Al') }}
                 </h2>
                 <button type="button" class="close-modal" onclick="document.getElementById('archiveDocumentModal').style.display='none'"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);">&times;</button>
@@ -107,7 +107,7 @@
 
             <div class="alert alert-danger"
                 style="background: #fef2f2; border-left: 4px solid #dc2626; color: #991b1b; padding: 12px; border-radius: 6px; font-size: 0.84rem; margin-bottom: 18px;">
-                {{ __('Arşive (Obsolete) alınan belge yürürlükten kalkar ve salt-okunur hale gelir; üzerinde yeni revizyon yapılamaz.') }}
+                {{ __('Arşive alınan belge yürürlükten kalkar ve salt-okunur hale gelir; üzerinde yeni revizyon yapılamaz.') }}
             </div>
 
             <form action="{{ route('documents.archive', $document->id) }}" method="POST">
@@ -125,7 +125,7 @@
                     <button type="button" class="btn btn-outline-secondary"
                         onclick="document.getElementById('archiveDocumentModal').style.display='none'">{{ __('Vazgeç') }}</button>
                     <button type="submit" class="btn btn-danger" style="display: inline-flex; align-items: center; gap: 6px;">
-                        <i data-lucide="archive" style="width: 16px;"></i> {{ __('Arşive Kaldır (Obsolete)') }}
+                        <i data-lucide="archive" style="width: 16px;"></i> {{ __('Arşive Kaldır') }}
                     </button>
                 </div>
             </form>
@@ -149,9 +149,35 @@
 
         <form action="{{ route('documents.workflow.start', $document->id) }}" method="POST">
             @csrf
-            <div style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 12px 15px; border-radius: 8px; margin-bottom: 18px; font-size: 0.84rem; line-height: 1.45;">
+            <div style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 12px 15px; border-radius: 8px; margin-bottom: 14px; font-size: 0.84rem; line-height: 1.45;">
                 {!! __('Her adım için <strong>"Kontrol Eden"</strong> veya <strong>"Onaylayan"</strong> rolü atayabilirsiniz. Aynı adım sırasını verdiğiniz kişiler paralel, artan sıra verdiğiniz kişiler sıralı olarak sürece dahil edilir.') !!}
             </div>
+
+            {{-- HAZIR ONAY AKIŞI ŞABLONU SEÇİCİ (TEK TIKLA DOLDUR) --}}
+            @if (!empty($approvalTemplates))
+                <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 11px 14px; margin-bottom: 14px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+                        <label for="wfTemplatePicker" style="font-size: 0.8rem; font-weight: 800; color: #1e3a8a; margin: 0;">
+                            ⚡ {{ __('Hazır Onay Şablonu Seç (Tek Tıkla Doldur)') }}
+                        </label>
+                        @can('menu.approval_templates')
+                            <a href="{{ route('admin.approval-templates.index') }}" style="font-size: 0.74rem; color: #2563eb; font-weight: 600; text-decoration: none;">
+                                {{ __('Şablonları Yönet') }} →
+                            </a>
+                        @endcan
+                    </div>
+                    <select id="wfTemplatePicker" class="form-control"
+                        style="width: 100%; padding: 8px 10px; border: 1px solid #93c5fd; border-radius: 6px; background: #fff; font-size: 0.84rem; font-weight: 600; color: #0f172a;">
+                        <option value="">{{ __('-- Şablon seçin veya aşağıdan manuel ekleyin --') }}</option>
+                        @foreach ($approvalTemplates as $wfTpl)
+                            <option value="{{ $wfTpl['id'] }}">
+                                {{ !empty($wfTpl['is_recommended']) ? '⭐ Önerilen: ' : '' }}{{ $wfTpl['name'] }} ({{ count($wfTpl['steps']) }} {{ __('kişi') }})
+                            </option>
+                        @endforeach
+                    </select>
+                    <div id="wfTemplateAppliedNote" style="display: none; margin-top: 6px; font-size: 0.76rem; color: #166534; font-weight: 600;"></div>
+                </div>
+            @endif
 
             <div id="approversContainer" style="display: flex; flex-direction: column; gap: 12px; max-height: 340px; overflow-y: auto; padding-right: 4px;">
                 <div class="approver-row"
@@ -207,10 +233,10 @@
                 <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.86rem; font-weight: 600; color: #166534; margin: 0;">
                     <input type="hidden" name="auto_publish_on_approval" value="0">
                     <input type="checkbox" name="auto_publish_on_approval" value="1" checked style="width: 17px; height: 17px; accent-color: #16a34a;">
-                    <span>{{ __('Son onay tamamlandığında belgeyi otomatik olarak Yayına (Published) al') }}</span>
+                    <span>{{ __('Son onay tamamlandığında belgeyi otomatik olarak Yayına al') }}</span>
                 </label>
                 <small style="display: block; margin-left: 27px; margin-top: 3px; font-size: 0.76rem; color: #15803d;">
-                    {{ __('İşareti kaldırırsanız son onaydan sonra belge "Onaylandı (Approved)" durumunda bekler ve sizin "Yayınla" butonuna basmanızla yayına girer.') }}
+                    {{ __('İşareti kaldırırsanız son onaydan sonra belge "Onaylandı" durumunda bekler ve sizin "Yayınla" butonuna basmanızla yayına girer.') }}
                 </small>
             </div>
 

@@ -51,7 +51,7 @@ class TrashController extends Controller
         $canForceDelete = $this->hasHardDeletePermission($user);
 
         if ($user->id !== 1 && !$user->hasAnyRole(['Super Admin', 'Admin']) && !$canRestore && !$canForceDelete) {
-            abort(403, 'Çöp Kutusu (Recycle Bin) yönetim ekranına erişim yetkiniz bulunmamaktadır.');
+            abort(403, 'Çöp Kutusu yönetim ekranına erişim yetkiniz bulunmamaktadır.');
         }
     }
 
@@ -180,7 +180,7 @@ class TrashController extends Controller
     public function forceDelete(Request $request, string $type, int $id): RedirectResponse
     {
         if (!$this->canForceDeleteItems()) {
-            abort(403, 'Kalıcı imha (Force Delete) işlemi yalnızca Super Admin veya özel yetkili kullanıcılar tarafından yapılabilir.');
+            abort(403, 'Kalıcı imha işlemi yalnızca Super Admin veya özel yetkili kullanıcılar tarafından yapılabilir.');
         }
 
         $validated = $request->validate([
@@ -213,7 +213,7 @@ class TrashController extends Controller
     public function bulkForceDelete(Request $request): RedirectResponse
     {
         if (!$this->canForceDeleteItems()) {
-            abort(403, 'Kalıcı imha (Force Delete) işlemi yalnızca Super Admin veya özel yetkili kullanıcılar tarafından yapılabilir.');
+            abort(403, 'Kalıcı imha işlemi yalnızca Super Admin veya özel yetkili kullanıcılar tarafından yapılabilir.');
         }
 
         $validated = $request->validate([

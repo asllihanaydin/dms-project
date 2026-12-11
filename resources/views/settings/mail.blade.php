@@ -191,7 +191,7 @@
 
                             <div class="form-group" style="margin-bottom: 20px;">
                                 <label
-                                    style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--secondary-color);">{{ __('Mail Konusu (Subject)') }}</label>
+                                    style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--secondary-color);">{{ __('Mail Konusu') }}</label>
                                 <input type="text" id="subject_{{ $template['key'] }}"
                                     name="templates[{{ $template['key'] }}][subject]" class="form-control editor-input"
                                     value="{{ $template['subject_val'] }}" data-template="{{ $template['key'] }}"
@@ -200,7 +200,7 @@
 
                             <div class="form-group" style="margin-bottom: 0;">
                                 <label
-                                    style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--secondary-color);">{{ __('Mail İçeriği (Body)') }}</label>
+                                    style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--secondary-color);">{{ __('Mail İçeriği') }}</label>
                                 <textarea id="body_{{ $template['key'] }}" name="templates[{{ $template['key'] }}][body]"
                                     class="form-control editor-input" rows="8" data-template="{{ $template['key'] }}"
                                     style="width: 100%; padding: 15px; border: 1px solid var(--border-color); border-radius: 6px; resize: vertical; line-height: 1.6;">{{ $template['body_val'] }}</textarea>

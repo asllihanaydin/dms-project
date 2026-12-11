@@ -34,7 +34,7 @@
 
             @can('delete', $folder)
                 <form action="{{ route('folders.destroy', $folder->id) }}" method="POST" class="inline-form"
-                    onsubmit="return confirm('{{ __('Bu klasörü sistemden kaldırmak (Soft Delete) istediğinize emin misiniz?') }}');">
+                    onsubmit="return confirm('{{ __('Bu klasörü sistemden kaldırmak istediğinize emin misiniz?') }}');">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="btn btn-outline-danger"
@@ -379,7 +379,7 @@
             <div class="card-header"
                 style="background: #f8fafc; font-weight: 600; display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="shield" style="color: var(--danger-color);"></i>
-                {{ __('Klasör Özel Yetki Matrisi (ACL)') }}
+                {{ __('Klasör Özel Yetki Matrisi') }}
             </div>
             <div class="card-body" style="padding: 25px;">
                 <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 20px;">
@@ -405,9 +405,9 @@
                             style="font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; display: block;">{{ __('Yetki Seviyesi') }}
                             <span class="text-danger">*</span></label>
                         <select name="access_level" class="form-control" required style="padding: 10px;">
-                            <option value="read">{{ __('Sadece Okuma (Read)') }}</option>
-                            <option value="upload">{{ __('Belge Yükleme (Upload)') }}</option>
-                            <option value="manage">{{ __('Tam Yönetim (Manage)') }}</option>
+                            <option value="read">{{ __('Sadece Okuma') }}</option>
+                            <option value="upload">{{ __('Belge Yükleme') }}</option>
+                            <option value="manage">{{ __('Tam Yönetim') }}</option>
                         </select>
                     </div>
                     <div style="display: flex; align-items: flex-end;">

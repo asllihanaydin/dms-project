@@ -3,20 +3,30 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\Department;
+use App\Models\Document;
+use App\Models\DocumentType;
+use Illuminate\Http\Request;
 
 class DepartmentController extends Controller
 {
     /**
-     * Departmanlar listesini getirir.
+     * Departmanlar listesini personel sayılarıyla birlikte getirir.
      */
     public function index()
     {
-        // Birime (unit) ve isme göre sıralayarak getiriyoruz.
-        $departments = Department::orderBy('unit')->orderBy('name')->get();
+        $departments = Department::withCount('users')
+            ->orderBy('unit')
+            ->orderBy('name')
+            ->get();
 
-        return view('admin.departments.index', compact('departments'));
+        $units = $departments->pluck('unit')
+            ->filter(fn ($u) => is_string($u) && trim($u) !== '')
+            ->unique()
+            ->sort()
+            ->values();
+
+        return view('admin.departments.index', compact('departments', 'units'));
     }
 
     /**
@@ -27,11 +37,29 @@ class DepartmentController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'unit' => 'required|string|max:255',
+        ], [
+            'name.required' => 'Departman adı zorunludur.',
+            'unit.required' => 'Tesis (Ünite) adı zorunludur.',
         ]);
 
-        Department::create(array_merge($validated, ['requires_approval_on_upload' => false]));
+        $name = trim($validated['name']);
+        $unit = trim($validated['unit']);
 
-        return back()->with('success', '🏢 Yeni departman başarıyla eklendi.');
+        $exists = Department::where('unit', $unit)
+            ->where('name', $name)
+            ->exists();
+
+        if ($exists) {
+            return back()->withInput()->with('error', "'{$unit}' tesisinde '{$name}' isimli departman zaten mevcut.");
+        }
+
+        Department::create([
+            'name'                        => $name,
+            'unit'                        => $unit,
+            'requires_approval_on_upload' => false,
+        ]);
+
+        return back()->with('success', "Yeni departman ({$unit} / {$name}) başarıyla eklendi.");
     }
 
     /**
@@ -42,20 +70,49 @@ class DepartmentController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'unit' => 'required|string|max:255',
+        ], [
+            'name.required' => 'Departman adı zorunludur.',
+            'unit.required' => 'Tesis (Ünite) adı zorunludur.',
         ]);
 
-        $department->update($validated);
+        $name = trim($validated['name']);
+        $unit = trim($validated['unit']);
+
+        $duplicate = Department::where('unit', $unit)
+            ->where('name', $name)
+            ->where('id', '!=', $department->id)
+            ->exists();
+
+        if ($duplicate) {
+            return back()->withInput()->with('error', "'{$unit}' tesisinde '{$name}' isimli başka bir departman zaten mevcut.");
+        }
+
+        $department->update([
+            'name' => $name,
+            'unit' => $unit,
+        ]);
 
         return back()->with('success', 'Departman bilgileri başarıyla güncellendi.');
     }
 
     /**
-     * Departmanı siler (Personel kontrolü yaparak).
+     * Departmanı siler (Personel, belge ve doküman tipi ilişkilerini kontrol ederek).
      */
     public function destroy(Department $department)
     {
-        if ($department->users()->exists()) {
-            return back()->with('error', 'Bu departmana kayıtlı personeller var! Önce personellerin departmanını değiştirin.');
+        $userCount = $department->users()->count();
+        if ($userCount > 0) {
+            return back()->with('error', "Bu departmana kayıtlı {$userCount} personel bulunduğu için silinemez. Önce personellerin departmanını değiştirin.");
+        }
+
+        $docCount = Document::where('related_department_id', $department->id)->count();
+        if ($docCount > 0) {
+            return back()->with('error', "Bu departmanla ilişkili {$docCount} belge bulunduğu için silinemez.");
+        }
+
+        $typeCount = DocumentType::where('department_id', $department->id)->count();
+        if ($typeCount > 0) {
+            return back()->with('error', "Bu departmana özel tanımlanmış {$typeCount} doküman tipi bulunduğu için silinemez.");
         }
 
         $department->delete();
@@ -64,17 +121,22 @@ class DepartmentController extends Controller
     }
 
     /**
-     * AJAX ile departman bazlı belge yükleme onay zorunluluğunu (Toggle) günceller.
+     * AJAX ile departman bazlı belge yükleme onay zorunluluğunu günceller.
      */
     public function toggleApproval(Request $request, Department $department)
     {
-        $validated = $request->validate(['is_active' => 'required|boolean']);
+        $validated = $request->validate([
+            'is_active' => 'required|boolean',
+        ]);
 
-        $department->update(['requires_approval_on_upload' => $validated['is_active']]);
+        $department->update([
+            'requires_approval_on_upload' => (bool) $validated['is_active'],
+        ]);
 
         return response()->json([
-            'success' => true,
-            'message' => "{$department->name} departmanı için zorunlu onay kuralı güncellendi."
+            'success'   => true,
+            'is_active' => (bool) $department->requires_approval_on_upload,
+            'message'   => "{$department->name} departmanı için zorunlu belge onayı " . ($department->requires_approval_on_upload ? 'açıldı.' : 'kapatıldı.'),
         ]);
     }
 }

@@ -289,7 +289,7 @@ class Iso10013Controller extends Controller
 </head>
 <body>
     <div class="hdr">
-        <h1>KÖKSAN DMS — ISO DOKÜMAN ANA LİSTESİ (MASTER DOCUMENT LIST)</h1>
+        <h1>KÖKSAN DMS — ISO DOKÜMAN ANA LİSTESİ</h1>
         <div class="meta">
             Kapsam: <strong>' . e($scopeLabel) . '</strong> |
             Toplam Doküman: <strong>' . $docs->count() . '</strong> |

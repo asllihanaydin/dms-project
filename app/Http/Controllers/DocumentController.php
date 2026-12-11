@@ -432,6 +432,11 @@ class DocumentController extends Controller
             )
             : false;
         $ackSummary = \App\Http\Controllers\Iso10013Controller::buildAcknowledgmentSummary($document, Auth::user());
+        $approvalTemplates = app(\App\Services\ApprovalWorkflowTemplateService::class)->getSelectableTemplates(
+            Auth::user(),
+            $document->related_department_id ? (int) $document->related_department_id : null,
+            $document->document_type_id ? (int) $document->document_type_id : null
+        );
 
         return view('documents.show', compact(
             'document',
@@ -448,7 +453,8 @@ class DocumentController extends Controller
             'iso10013Compliance',
             'headerMeta',
             'supportsControlledPdf',
-            'ackSummary'
+            'ackSummary',
+            'approvalTemplates'
         ));
     }
 
@@ -485,8 +491,12 @@ class DocumentController extends Controller
             app(\App\Services\IsoStandardCatalogService::class)->active(),
             static fn (array $s) => empty($s['is_core'])
         ));
+        $approvalTemplates = app(\App\Services\ApprovalWorkflowTemplateService::class)->getSelectableTemplates(
+            $user,
+            $user->department_id ? (int) $user->department_id : null
+        );
 
-        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'documentTypes', 'notifiableSuperiors', 'isoStandards'));
+        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'documentTypes', 'notifiableSuperiors', 'isoStandards', 'approvalTemplates'));
     }
 
     /**
@@ -1115,7 +1125,7 @@ class DocumentController extends Controller
             // Soft Delete İşlemi (Auditable trait otomatik olarak 'delete' kaydını oluşturur)
             $document->delete();
 
-            return redirect()->route('folders.show', $folderId)->with('success', '🗑️ Belge başarıyla sistem arşivine kaldırıldı (Soft Delete).');
+            return redirect()->route('folders.show', $folderId)->with('success', '🗑️ Belge başarıyla sistem arşivine kaldırıldı.');
         } catch (Exception $e) {
             Log::error('Belge Silme Hatası: ' . $e->getMessage());
             return back()->with('error', 'Belge silinirken kritik bir hata oluştu.');

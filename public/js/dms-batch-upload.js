@@ -139,6 +139,8 @@
             this.bulkAppliedFeedback = document.getElementById('bulkAppliedFeedback');
             this.btnAddBulkApprover = document.getElementById('btnAddBulkApprover');
             this.bulkApproversList = document.getElementById('bulkApproversList');
+            this.bulkWorkflowTemplateSelect = document.getElementById('bulkWorkflowTemplateSelect');
+            this.bulkWorkflowTemplateNote = document.getElementById('bulkWorkflowTemplateNote');
 
             // Slide-over Drawer
             this.drawerOverlay = document.getElementById('batchItemDrawerOverlay');
@@ -301,9 +303,16 @@
                 });
             }
 
-            // Sağ Panel: Ortak Onaycı Ekle
+            // Sağ Panel: Ortak Onaycı Ekle & Hazır Şablon Uygula
             if (this.btnAddBulkApprover) {
                 this.btnAddBulkApprover.addEventListener('click', () => this.addBulkApproverRow());
+            }
+            if (this.bulkWorkflowTemplateSelect) {
+                this.bulkWorkflowTemplateSelect.addEventListener('change', (e) => {
+                    const tplId = e.target.value;
+                    if (!tplId) return;
+                    this.applyBulkWorkflowTemplate(tplId);
+                });
             }
 
             // Sağ Panel: Seçili Ayarları Kartlara Uygula (Buton varsa veya alanlar değiştiğinde canlı uygula)
@@ -1119,15 +1128,42 @@
             this.updateStatsAndToolbar();
         }
 
-        addBulkApproverRow() {
-            const stepOrder = this.bulkApproversList.children.length + 1;
+        applyBulkWorkflowTemplate(templateId) {
+            const templates = Array.isArray(this.config.approvalTemplates) ? this.config.approvalTemplates : [];
+            const tpl = templates.find(t => String(t.id) === String(templateId));
+            if (!tpl || !Array.isArray(tpl.steps) || !this.bulkApproversList) return;
+
+            this.bulkApproversList.innerHTML = '';
+            tpl.steps.forEach(st => {
+                this.addBulkApproverRow({
+                    user_id: st.user_id,
+                    role_type: st.role_type,
+                    step_order: st.step_order
+                });
+            });
+
+            if (this.bulkWorkflowTemplateNote) {
+                let msg = `✓ "${tpl.name}" şablonu uygulandı (${tpl.steps.length} kişi).`;
+                if (tpl.skipped_self) {
+                    msg += ' (Kendi adınız otomatik hariç tutuldu.)';
+                }
+                this.bulkWorkflowTemplateNote.textContent = msg;
+                this.bulkWorkflowTemplateNote.style.display = 'block';
+            }
+        }
+
+        addBulkApproverRow(preset = null) {
+            const stepOrder = preset && preset.step_order ? Math.max(1, Number(preset.step_order)) : (this.bulkApproversList.children.length + 1);
+            const selectedUserId = preset && preset.user_id ? Number(preset.user_id) : 0;
+            const selectedRole = preset && preset.role_type === 'reviewer' ? 'reviewer' : 'approver';
             const row = document.createElement('div');
             row.className = 'bulk-approver-row';
             row.style.cssText = 'display:flex; gap:6px; align-items:center; background:#f8fafc; padding:6px; border:1px solid #e2e8f0; border-radius:6px;';
 
             let userOpts = '<option value="">-- Onaycı Seçin --</option>';
             this.config.users.forEach(u => {
-                userOpts += `<option value="${u.id}">${this.escapeHtml(u.name)}</option>`;
+                const sel = Number(u.id) === selectedUserId ? ' selected' : '';
+                userOpts += `<option value="${u.id}"${sel}>${this.escapeHtml(u.name)}</option>`;
             });
 
             row.innerHTML = `
@@ -1135,8 +1171,8 @@
                     ${userOpts}
                 </select>
                 <select class="form-control bulk-approver-role" style="flex:1; padding:6px; font-size:0.78rem; border:1px solid #cbd5e1; border-radius:5px;">
-                    <option value="reviewer">Kontrol Eden</option>
-                    <option value="approver" selected>Onaylayan</option>
+                    <option value="reviewer"${selectedRole === 'reviewer' ? ' selected' : ''}>Kontrol Eden</option>
+                    <option value="approver"${selectedRole !== 'reviewer' ? ' selected' : ''}>Onaylayan</option>
                 </select>
                 <input type="number" class="form-control bulk-approver-step" value="${stepOrder}" min="1" style="width:48px; padding:6px; font-size:0.78rem; text-align:center; border:1px solid #cbd5e1; border-radius:5px;" title="Adım Sırası">
                 <button type="button" class="btn btn-sm btn-outline-danger btn-remove-approver" style="padding:4px 8px;">&times;</button>

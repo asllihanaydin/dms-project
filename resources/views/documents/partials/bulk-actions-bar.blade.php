@@ -213,7 +213,7 @@
             <i data-lucide="tags" style="width: 15px; height: 15px;"></i> {{ __('Etiket Ekle') }}
         </button>
 
-        <button type="button" class="bulk-action-btn bulk-requires-selection" id="bulkBtnArchive" title="{{ __('Seçili belgeleri arşive (Obsolete) al') }}">
+        <button type="button" class="bulk-action-btn bulk-requires-selection" id="bulkBtnArchive" title="{{ __('Seçili belgeleri arşive al') }}">
             <i data-lucide="package-x" style="width: 15px; height: 15px;"></i> {{ __('Arşive Al') }}
         </button>
 
@@ -336,7 +336,7 @@
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid #e2e8f0; background: #fffbeb;">
             <h3 style="margin: 0; font-size: 1rem; font-weight: 700; color: #92400e; display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="package-x" style="width: 18px; color: #d97706;"></i>
-                {{ __('Seçili Belgeleri Arşive Al (Obsolete)') }}
+                {{ __('Seçili Belgeleri Arşive Al') }}
             </h3>
             <button type="button" class="bulk-modal-close" style="background: none; border: none; cursor: pointer; color: #92400e;">
                 <i data-lucide="x" style="width: 18px;"></i>
@@ -346,7 +346,7 @@
             @csrf
             <div class="bulk-hidden-ids"></div>
             <p style="font-size: 0.85rem; color: #475569; margin: 0 0 14px 0;">
-                <strong class="bulk-modal-count">0</strong> {{ __('belge Arşiv (Geçersiz / Obsolete) statüsüne alınacaktır. Bu işlem denetim kayıtlarına işlenir.') }}
+                <strong class="bulk-modal-count">0</strong> {{ __('belge Arşiv (Geçersiz) statüsüne alınacaktır. Bu işlem denetim kayıtlarına işlenir.') }}
             </p>
             <div style="margin-bottom: 18px;">
                 <label style="display: block; font-size: 0.82rem; font-weight: 700; color: #334155; margin-bottom: 6px;">

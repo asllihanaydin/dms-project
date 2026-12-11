@@ -88,7 +88,7 @@
 
                             @can('delete', $folder)
                                 <form action="{{ route('folders.destroy', $folder->id) }}" method="POST" style="margin: 0;"
-                                    onsubmit="return confirm('{{ __('Bu klasörü sistemden kaldırmak (Soft Delete) istediğinize emin misiniz?') }}');">
+                                    onsubmit="return confirm('{{ __('Bu klasörü sistemden kaldırmak istediğinize emin misiniz?') }}');">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="btn btn-sm btn-outline-danger"
