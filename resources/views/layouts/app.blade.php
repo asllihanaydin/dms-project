@@ -703,6 +703,8 @@
                             'tasks.archive'                => [['Görevler ve Süreçler', route('tasks.index')], ['Süreç Arşivi', null]],
                             'analytics.index'              => [['Sistem Yönetimi', null], ['Sistem Analitiği', null]],
                             'users.index'                  => [['Sistem Yönetimi', null], ['Kullanıcı Listesi', null]],
+                            'users.create'                 => [['Kullanıcı Listesi', route('users.index')], ['Yeni Personel Ekle', null]],
+                            'users.edit'                   => [['Kullanıcı Listesi', route('users.index')], ['Kullanıcıyı Düzenle', null]],
                             'users.onay_bekleyenler'       => [['Kullanıcı Listesi', route('users.index')], ['Onay Bekleyenler', null]],
                             'admin.departments.index'      => [['Sistem Ayarları', null], ['Tesis ve Departmanlar', null]],
                             'admin.document-types.index'   => [['Sistem Ayarları', null], ['Doküman Tipleri ve Formlar', null]],

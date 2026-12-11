@@ -45,9 +45,13 @@ class UserController extends Controller
 
     public function create(): View
     {
+        $rolesQuery = Role::withCount('permissions')
+            ->orderBy('hierarchy_level', 'desc')
+            ->orderBy('name');
+
         $roles = Auth::user()->hasRole('Super Admin')
-            ? Role::all()
-            : Role::where('name', '!=', 'Super Admin')->get();
+            ? $rolesQuery->get()
+            : $rolesQuery->where('name', '!=', 'Super Admin')->get();
 
         $departments = Department::orderBy('unit')->orderBy('name')->get()->groupBy('unit');
 
@@ -80,9 +84,13 @@ class UserController extends Controller
     {
         $departments = Department::orderBy('unit')->orderBy('name')->get()->groupBy('unit');
 
+        $rolesQuery = Role::withCount('permissions')
+            ->orderBy('hierarchy_level', 'desc')
+            ->orderBy('name');
+
         $roles = Auth::user()->hasRole('Super Admin')
-            ? Role::all()
-            : Role::where('name', '!=', 'Super Admin')->get();
+            ? $rolesQuery->get()
+            : $rolesQuery->where('name', '!=', 'Super Admin')->get();
 
         $userRoles = $user->roles->pluck('name')->toArray();
 
