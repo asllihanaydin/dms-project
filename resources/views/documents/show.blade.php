@@ -162,6 +162,25 @@
         </div>
     @endif
 
+    @if (in_array($document->status, ['published', 'approved'], true) && $document->review_at && \Carbon\Carbon::parse($document->review_at)->startOfDay()->isPast())
+        <div class="alert flex-between"
+            style="background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; padding: 13px 18px; margin-bottom: 18px; border-radius: 8px; flex-wrap: wrap; gap: 12px;">
+            <div style="display: flex; align-items: center; gap: 10px; color: #991b1b; font-size: 0.88rem;">
+                <i data-lucide="calendar-alert" style="width: 20px; color: #dc2626; flex-shrink: 0;"></i>
+                <div>
+                    <strong>{{ __('ISO Periyodik Gözden Geçirme Süresi Geçti:') }}</strong>
+                    {{ __('Bu belgenin gözden geçirme tarihi (:date) geçmiş durumda. Değişiklik varsa yeni revizyon yükleyin; değişiklik yoksa aşağıdan gözden geçirme onayı verin.', ['date' => \Carbon\Carbon::parse($document->review_at)->format('d.m.Y')]) }}
+                </div>
+            </div>
+            @can('update', $document)
+                <button type="button" onclick="document.getElementById('isoReviewConfirmModal').style.display='flex'"
+                    class="btn btn-sm btn-success" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700;">
+                    <i data-lucide="check-circle-2" style="width: 15px;"></i> {{ __('Gözden Geçirildi (Değişiklik Yok)') }}
+                </button>
+            @endcan
+        </div>
+    @endif
+
     @if ($document->is_locked)
         <div class="alert alert-warning lock-banner flex-between"
             style="background: #fffbeb; border-color: #fcd34d; border-left-width: 4px; padding: 15px; margin-bottom: 20px;">
@@ -450,6 +469,41 @@
             </div>
         </div>
     </div>
+
+    {{-- ISO DAĞITIM ONAYI: "OKUDUM, ANLADIM" ŞERİDİ (YÜRÜRLÜKTEKİ BELGELERDE) --}}
+    @if (in_array($document->status, ['published', 'approved'], true) && !empty($ackSummary) && $document->currentVersion)
+        @if (empty($ackSummary['user_acknowledged']))
+            <div id="isoAcknowledgeStrip"
+                style="background: linear-gradient(135deg, #eff6ff, #f0fdf4); border: 1px solid #86efac; border-left: 4px solid #16a34a; border-radius: 10px; padding: 12px 18px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px; color: #14532d; font-size: 0.86rem;">
+                    <i data-lucide="clipboard-check" style="width: 20px; color: #16a34a; flex-shrink: 0;"></i>
+                    <div>
+                        <strong>{{ __('ISO Dağıtım / Okudum Onayı (v:ver):', ['ver' => $ackSummary['version_number']]) }}</strong>
+                        {{ __('Bu belgenin güncel sürümünü incelediyseniz denetim izine kaydedilmek üzere onaylayın.', ) }}
+                    </div>
+                </div>
+                <form action="{{ route('documents.acknowledge', $document->id) }}" method="POST" style="margin: 0;">
+                    @csrf
+                    <button type="submit" class="btn btn-sm btn-success"
+                        style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700; padding: 7px 14px;">
+                        <i data-lucide="check-circle" style="width: 15px;"></i> {{ __('Okudum, Anladım ve Kabul Ediyorum') }}
+                    </button>
+                </form>
+            </div>
+        @else
+            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 8px 14px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; color: #166534;">
+                <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                    <i data-lucide="badge-check" style="width: 16px; color: #16a34a;"></i>
+                    {{ __('Güncel v:ver sürümünü :date tarihinde okuyup anladığınızı onayladınız.', ['ver' => $ackSummary['version_number'], 'date' => $ackSummary['user_acknowledged_at']]) }}
+                </span>
+                @if ($ackSummary['target_total'] > 0)
+                    <span style="font-size: 0.76rem; font-weight: 700; background: #fff; border: 1px solid #86efac; padding: 2px 9px; border-radius: 999px;">
+                        {{ __('Departman Onay Oranı:') }} %{{ $ackSummary['rate'] }} ({{ $ackSummary['dept_acknowledged'] ?? 0 }}/{{ $ackSummary['target_total'] }})
+                    </span>
+                @endif
+            </div>
+        @endif
+    @endif
 
     <div class="doc-detail-layout"
         style="display: grid; grid-template-columns: 250px 1fr; gap: 25px; align-items: start;">
@@ -1257,11 +1311,21 @@
                                         @if ($iso10013Compliance['external_source'])
                                             ({{ $iso10013Compliance['external_source'] }})
                                         @endif
+                                        @php $docMetaArr = is_array($document->metadata) ? $document->metadata : []; @endphp
+                                        @if (!empty($docMetaArr['last_reviewed_at']))
+                                            · {{ __('Son Gözden Geçirme:') }} <strong>{{ $docMetaArr['last_reviewed_at'] }}</strong> ({{ $docMetaArr['last_reviewed_by'] ?? '' }})
+                                        @endif
                                     </div>
                                 </div>
                             </div>
-                            <div style="display: flex; align-items: center; gap: 8px;">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                 @can('update', $document)
+                                    @if ($document->status !== 'archived')
+                                        <button type="button" onclick="document.getElementById('isoReviewConfirmModal').style.display='flex'"
+                                            class="btn btn-sm btn-outline-success" style="background: #fff; font-size: 0.78rem; font-weight: 600;">
+                                            <i data-lucide="check-circle-2" style="width: 13px;"></i> {{ __('Gözden Geçirildi (Değişiklik Yok)') }}
+                                        </button>
+                                    @endif
                                     @if ($iso10013Compliance['score'] < 100)
                                         <a href="{{ route('documents.edit', $document->id) }}" class="btn btn-sm btn-outline-primary" style="background: #fff; font-size: 0.78rem;">
                                             <i data-lucide="edit-3" style="width: 13px;"></i> {{ __('Eksikleri Tamamla') }}
@@ -1313,6 +1377,82 @@
                                     @endif
                                 </div>
                             @endforeach
+                        </div>
+                    </div>
+                @endif
+
+                {{-- OKUDUM / ANLADIM DAĞITIM TAKİBİ KARTI (ISO 45001 / 22000 / 27001 / 10013 Md. 4.4.2) --}}
+                @if (!empty($ackSummary) && $document->currentVersion)
+                    @php
+                        $canRemindAck = auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür'])
+                            || auth()->user()->can('update', $document)
+                            || $isOwner;
+                        $ackBarClr = $ackSummary['rate'] >= 80 ? '#16a34a' : ($ackSummary['rate'] >= 40 ? '#d97706' : '#dc2626');
+                    @endphp
+                    <div id="iso-ack-tracker-card"
+                        style="margin-bottom: 24px; border: 1px solid var(--border-color); border-left: 4px solid {{ $ackBarClr }}; border-radius: 12px; background: #fff; overflow: hidden;">
+                        <div style="padding: 13px 18px; background: #f8fafc; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                            <div>
+                                <div style="font-weight: 800; font-size: 0.92rem; color: #0f172a;">
+                                    📌 {{ __('Okudum / Anladım Dağıtım Takibi') }} (v{{ $ackSummary['version_number'] }})
+                                </div>
+                                <div style="font-size: 0.77rem; color: #475569; margin-top: 2px;">
+                                    @if ($ackSummary['target_total'] > 0)
+                                        {{ __('Departman Hedefi:') }} <strong>{{ $ackSummary['dept_acknowledged'] ?? 0 }} / {{ $ackSummary['target_total'] }}</strong> (%{{ $ackSummary['rate'] }}) ·
+                                        {{ __('Toplam Onaylayan:') }} <strong>{{ $ackSummary['acknowledged_count'] }}</strong>
+                                    @else
+                                        {{ __('Toplam Onaylayan Personel:') }} <strong>{{ $ackSummary['acknowledged_count'] }}</strong>
+                                    @endif
+                                </div>
+                            </div>
+                            @if ($canRemindAck && $ackSummary['unacknowledged_users']->isNotEmpty())
+                                <form action="{{ route('documents.acknowledge.remind', $document->id) }}" method="POST" style="margin: 0;"
+                                    onsubmit="return confirm('{{ __('Henüz onaylamayan :count personele hatırlatma bildirimi gönderilsin mi?', ['count' => $ackSummary['unacknowledged_users']->count()]) }}');">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline-primary" style="background: #fff; font-size: 0.78rem; font-weight: 600;">
+                                        <i data-lucide="bell-ring" style="width: 13px;"></i>
+                                        {{ __('Okumayanlara Hatırlat') }} ({{ $ackSummary['unacknowledged_users']->count() }})
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                        @if ($ackSummary['target_total'] > 0)
+                            <div style="height: 5px; background: #e2e8f0;">
+                                <div style="height: 100%; width: {{ $ackSummary['rate'] }}%; background: {{ $ackBarClr }};"></div>
+                            </div>
+                        @endif
+                        <div style="padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+                            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px;">
+                                <div style="font-weight: 700; font-size: 0.8rem; color: #166534; margin-bottom: 6px;">
+                                    ✅ {{ __('Onaylayanlar') }} ({{ $ackSummary['acknowledged_entries']->count() }})
+                                </div>
+                                <div style="max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem;">
+                                    @forelse ($ackSummary['acknowledged_entries'] as $ackLog)
+                                        <div style="display: flex; justify-content: space-between; gap: 8px; background: #fff; padding: 4px 8px; border-radius: 5px; border: 1px solid #dcfce7;">
+                                            <span style="font-weight: 600; color: #0f172a;">{{ $ackLog->user?->name ?? 'Kullanıcı' }}</span>
+                                            <span style="color: #64748b; white-space: nowrap;">{{ $ackLog->created_at?->format('d.m.Y H:i') }}</span>
+                                        </div>
+                                    @empty
+                                        <span style="color: #64748b; font-style: italic;">{{ __('Bu sürüm için henüz onay veren personel yok.') }}</span>
+                                    @endforelse
+                                </div>
+                            </div>
+
+                            <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px;">
+                                <div style="font-weight: 700; font-size: 0.8rem; color: #92400e; margin-bottom: 6px;">
+                                    ⏳ {{ __('Henüz Onaylamayanlar (Departman)') }} ({{ $ackSummary['unacknowledged_users']->count() }})
+                                </div>
+                                <div style="max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem;">
+                                    @forelse ($ackSummary['unacknowledged_users'] as $unreadU)
+                                        <div style="display: flex; justify-content: space-between; gap: 8px; background: #fff; padding: 4px 8px; border-radius: 5px; border: 1px solid #fef3c7;">
+                                            <span style="font-weight: 600; color: #0f172a;">{{ $unreadU->name }}</span>
+                                            <span style="color: #64748b; font-size: 0.72rem;">{{ $unreadU->email }}</span>
+                                        </div>
+                                    @empty
+                                        <span style="color: #166534; font-weight: 600;">{{ $ackSummary['target_total'] > 0 ? __('Tüm departman personeli onayladı!') : __('Belgeye bağlı departman personeli tanımlı değil.') }}</span>
+                                    @endforelse
+                                </div>
+                            </div>
                         </div>
                     </div>
                 @endif
@@ -3050,6 +3190,10 @@
                         </button>
                     </div>
 
+                    <div id="checkinFormatMismatchNotice"
+                        style="display: none; margin-bottom: 10px; font-size: 0.78rem; color: #92400e; background: #fffbeb; border: 1px solid #fcd34d; border-left: 4px solid #d97706; padding: 8px 11px; border-radius: 7px; line-height: 1.45;">
+                    </div>
+
                     <div id="checkinFilesRows" style="display: flex; flex-direction: column; gap: 10px; max-height: 290px; overflow-y: auto; padding-right: 4px;">
                     </div>
 
@@ -3705,6 +3849,61 @@
             </div>
         </div>
     </div>
+
+    {{-- ISO 10013 Md. 4.3.4 — GÖZDEN GEÇİRİLDİ (DEĞİŞİKLİK YOK) ONAY MODALI --}}
+    @can('update', $document)
+        @if ($document->status !== 'archived')
+            <div id="isoReviewConfirmModal" class="modal-overlay"
+                style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); z-index: 10035; justify-content: center; align-items: center; padding: 18px; backdrop-filter: blur(3px);"
+                onclick="if (event.target === this) this.style.display='none';">
+                <div class="modal-content"
+                    style="background: #fff; padding: 0; border-radius: 14px; width: 100%; max-width: 500px; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.35);">
+                    <div style="padding: 16px 22px; background: linear-gradient(135deg, #166534, #16a34a); color: #fff; display: flex; align-items: center; justify-content: space-between;">
+                        <div>
+                            <div style="font-weight: 800; font-size: 1rem;">✓ {{ __('Gözden Geçirildi — Değişiklik Yok') }}</div>
+                            <div style="font-size: 0.76rem; opacity: 0.9;">{{ $document->document_number }} · v{{ $document->currentVersion?->version_number ?? '1.0' }}</div>
+                        </div>
+                        <button type="button" onclick="document.getElementById('isoReviewConfirmModal').style.display='none'"
+                            style="background: rgba(255,255,255,0.18); border: none; color: #fff; width: 30px; height: 30px; border-radius: 8px; font-size: 1.25rem; cursor: pointer;">&times;</button>
+                    </div>
+                    <form action="{{ route('documents.iso10013.review-confirm', $document->id) }}" method="POST" style="padding: 20px 22px;">
+                        @csrf
+                        <p style="margin: 0 0 14px 0; font-size: 0.84rem; color: #334155; line-height: 1.5;">
+                            {{ __('Bu belgenin güncel içeriğini gözden geçirdiğinizi ve revizyon gerekmediğini onaylıyorsunuz. Sistem denetim izine (AuditLog) kanıt kaydı ekler ve bir sonraki gözden geçirme tarihini otomatik olarak ileri alır.') }}
+                        </p>
+                        <div style="margin-bottom: 14px;">
+                            <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #0f172a; margin-bottom: 5px;">
+                                {{ __('Bir Sonraki Gözden Geçirme Periyodu') }}
+                            </label>
+                            <select name="next_review_months" class="form-control" style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px;">
+                                @php $defMonths = (int) ($document->review_period_months ?: 12); @endphp
+                                <option value="6" {{ $defMonths === 6 ? 'selected' : '' }}>6 {{ __('Ay Sonra') }} ({{ now()->addMonths(6)->format('d.m.Y') }})</option>
+                                <option value="12" {{ $defMonths === 12 ? 'selected' : '' }}>12 {{ __('Ay Sonra (ISO Önerilen)') }} ({{ now()->addMonths(12)->format('d.m.Y') }})</option>
+                                <option value="24" {{ $defMonths === 24 ? 'selected' : '' }}>24 {{ __('Ay Sonra') }} ({{ now()->addMonths(24)->format('d.m.Y') }})</option>
+                                <option value="36" {{ $defMonths === 36 ? 'selected' : '' }}>36 {{ __('Ay Sonra') }} ({{ now()->addMonths(36)->format('d.m.Y') }})</option>
+                            </select>
+                        </div>
+                        <div style="margin-bottom: 18px;">
+                            <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #0f172a; margin-bottom: 5px;">
+                                {{ __('Gözden Geçirme Notu (Opsiyonel)') }}
+                            </label>
+                            <textarea name="review_note" rows="2" class="form-control"
+                                placeholder="{{ __('Örn: Yıllık kalite gözden geçirmesi yapıldı, içerik yürürlükteki süreçlerle tam uyumludur.') }}"
+                                style="width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem;"></textarea>
+                        </div>
+                        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                            <button type="button" onclick="document.getElementById('isoReviewConfirmModal').style.display='none'" class="btn btn-outline-secondary btn-sm">
+                                {{ __('Vazgeç') }}
+                            </button>
+                            <button type="submit" class="btn btn-success btn-sm" style="font-weight: 700;">
+                                ✓ {{ __('Gözden Geçirmeyi Onayla') }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @endif
+    @endcan
 
     {{-- ISO 10013:2021 CANLI BELGE UYUMLULUK DENETİM MODALI --}}
     <div id="iso10013AuditModal" class="modal-overlay"
@@ -5037,12 +5236,23 @@
                     .replace(/"/g, '&quot;');
             }
 
+            const checkinCurrentExt = @json(strtolower(pathinfo((string) ($document->currentVersion?->original_file_name ?: $document->currentVersion?->file_path ?? ''), PATHINFO_EXTENSION)));
+            const checkinFormatNotice = document.getElementById('checkinFormatMismatchNotice');
+            function normalizeExtForCheck(ext) {
+                const e = String(ext || '').trim().toLowerCase().replace(/^\./, '');
+                return e === 'jpeg' ? 'jpg' : e;
+            }
+
             function renderCheckinEntries() {
                 if (!checkinFilesRows || !checkinFilesListWrapper) return;
 
                 if (checkinEntries.length === 0) {
                     checkinFilesListWrapper.style.display = 'none';
                     checkinFilesRows.innerHTML = '';
+                    if (checkinFormatNotice) {
+                        checkinFormatNotice.style.display = 'none';
+                        checkinFormatNotice.innerHTML = '';
+                    }
                     if (checkinFileName) {
                         checkinFileName.textContent = 'Dosya(ları) Seçin veya Buraya Sürükleyin';
                         checkinFileName.style.color = '';
@@ -5057,16 +5267,27 @@
                     checkinFileName.style.color = 'var(--success-color)';
                 }
 
+                const normCurr = normalizeExtForCheck(checkinCurrentExt);
+                const mismatchedExts = [];
+
                 checkinFilesRows.innerHTML = checkinEntries.map((entry, idx) => {
                     const sizeKB = (entry.file.size / 1024).toFixed(1);
+                    const fileExtRaw = (entry.file.name.includes('.') ? entry.file.name.split('.').pop() : '').toLowerCase();
+                    const isDiffFormat = normCurr !== '' && fileExtRaw !== '' && normalizeExtForCheck(fileExtRaw) !== normCurr;
+                    if (isDiffFormat && !mismatchedExts.includes('.' + fileExtRaw.toUpperCase())) {
+                        mismatchedExts.push('.' + fileExtRaw.toUpperCase());
+                    }
+                    const diffBadge = isDiffFormat
+                        ? `<span style="font-size: 0.68rem; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; padding: 1px 6px; border-radius: 999px; margin-left: 5px;">⚠️ .${escapeCheckinHtml(fileExtRaw.toUpperCase())}</span>`
+                        : '';
                     return `
                         <div class="checkin-entry-row" data-idx="${idx}"
-                            style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+                            style="background: ${isDiffFormat ? '#fffbeb' : '#f8fafc'}; border: 1px solid ${isDiffFormat ? '#fcd34d' : '#cbd5e1'}; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
                                 <div style="font-size: 0.84rem; font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
                                     title="${escapeCheckinHtml(entry.file.name)}">
                                     📄 ${escapeCheckinHtml(entry.file.name)}
-                                    <span style="font-weight: 400; color: #64748b; font-size: 0.76rem;">(${sizeKB} KB)</span>
+                                    <span style="font-weight: 400; color: #64748b; font-size: 0.76rem;">(${sizeKB} KB)</span>${diffBadge}
                                 </div>
                                 <button type="button" class="btn-remove-checkin-entry" data-idx="${idx}"
                                     style="background: none; border: none; color: #dc2626; cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 2px 6px;" title="Kaldır">&times;</button>
@@ -5088,6 +5309,16 @@
                         </div>
                     `;
                 }).join('');
+
+                if (checkinFormatNotice) {
+                    if (mismatchedExts.length > 0) {
+                        checkinFormatNotice.innerHTML = `<strong>⚠️ Format Değişikliği Bilgisi:</strong> Mevcut aktif sürüm <strong>.${escapeCheckinHtml(checkinCurrentExt.toUpperCase())}</strong>, seçtiğiniz dosya(lar) <strong>${escapeCheckinHtml(mismatchedExts.join(', '))}</strong> formatında. Bilinçli bir geçiş (ör. Word → PDF) yapıyorsanız normal şekilde yükleyebilirsiniz; yanlış dosya seçmediğinizden emin olun.`;
+                        checkinFormatNotice.style.display = 'block';
+                    } else {
+                        checkinFormatNotice.style.display = 'none';
+                        checkinFormatNotice.innerHTML = '';
+                    }
+                }
             }
 
             if (checkinFileInput) {

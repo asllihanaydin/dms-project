@@ -128,6 +128,24 @@
                             class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem;">
                     </div>
                 </div>
+
+                @if (!empty($isoStandards))
+                    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
+                        <label style="font-size: 0.78rem; font-weight: 700; color: #1e40af; display: block; margin-bottom: 6px;">
+                            {{ __('Bu Belgeye Özel Ek ISO Standartları (Opsiyonel)') }}
+                        </label>
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                            @foreach ($isoStandards as $isoStd)
+                                @php $clr = $isoStd['badge_color'] ?? '#1d4ed8'; @endphp
+                                <label style="display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 1px solid #cbd5e1; border-radius: 7px; padding: 4px 8px; font-size: 0.75rem; cursor: pointer;"
+                                    title="{{ $isoStd['name'] }}">
+                                    <input type="checkbox" class="drawer-iso-std-cb" value="{{ $isoStd['id'] }}">
+                                    <span style="font-weight: 700; color: {{ $clr }};">{{ $isoStd['code'] }}</span>
+                                </label>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             </div>
 
             <div>

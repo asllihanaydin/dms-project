@@ -102,6 +102,23 @@
                         <input type="text" id="bulkIsoExternalSource" placeholder="{{ __('Dış kaynak kurum/standart adı...') }}"
                             class="form-control" style="width: 100%; padding: 6px 8px; font-size: 0.82rem; border: 1px solid #cbd5e1; border-radius: 6px;">
                     </div>
+                    @if (!empty($isoStandards))
+                        <div style="border-top: 1px dashed #cbd5e1; padding-top: 8px;">
+                            <label style="font-size: 0.74rem; font-weight: 700; color: #1e40af; display: block; margin-bottom: 5px;">
+                                {{ __('Belgeye Özel Ek ISO Standartları (Opsiyonel)') }}
+                            </label>
+                            <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                                @foreach ($isoStandards as $isoStd)
+                                    @php $clr = $isoStd['badge_color'] ?? '#1d4ed8'; @endphp
+                                    <label style="display: inline-flex; align-items: center; gap: 4px; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 7px; font-size: 0.72rem; cursor: pointer;"
+                                        title="{{ $isoStd['name'] }}">
+                                        <input type="checkbox" class="bulk-iso-std-cb" value="{{ $isoStd['id'] }}">
+                                        <span style="font-weight: 700; color: {{ $clr }};">{{ $isoStd['code'] }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 </div>
             </details>
         </div>

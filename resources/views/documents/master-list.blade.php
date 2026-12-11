@@ -15,17 +15,23 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <a href="{{ route('documents.master-list.audit-pack', request()->query()) }}"
+                class="btn btn-primary"
+                title="{{ __('Mevcut filtrelere göre Master Liste PDF + Excel + Denetime Hazırlık ve Eksikler Raporunu tek ZIP olarak indir') }}"
+                style="display: inline-flex; align-items: center; gap: 7px; font-weight: 700; background: linear-gradient(135deg, #1e3a8a, #2563eb); border: none;">
+                <i data-lucide="package-check" style="width: 17px;"></i> {{ __('Denetim Paketi (ZIP)') }}
+            </a>
             <a href="{{ route('documents.master-list.export', array_merge(request()->query(), ['format' => 'pdf'])) }}"
                 class="btn btn-outline-danger" style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600;">
-                <i data-lucide="file-text" style="width: 17px;"></i> {{ __('PDF Denetim Çıktısı') }}
+                <i data-lucide="file-text" style="width: 17px;"></i> {{ __('PDF') }}
             </a>
             <a href="{{ route('documents.master-list.export', array_merge(request()->query(), ['format' => 'csv'])) }}"
                 class="btn btn-outline-success" style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600;">
-                <i data-lucide="file-spreadsheet" style="width: 17px;"></i> {{ __('Excel / CSV Aktar') }}
+                <i data-lucide="file-spreadsheet" style="width: 17px;"></i> {{ __('Excel / CSV') }}
             </a>
-            <button type="button" onclick="openIso10013GuideModal()" class="btn btn-primary"
+            <button type="button" onclick="openIso10013GuideModal()" class="btn btn-outline-primary"
                 style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600;">
-                <i data-lucide="book-open-check" style="width: 17px;"></i> {{ __('ISO 10013 Rehberi') }}
+                <i data-lucide="book-open-check" style="width: 17px;"></i> {{ __('ISO Rehberi') }}
             </button>
         </div>
     </div>
@@ -63,10 +69,35 @@
         </a>
     </div>
 
+    {{-- KALİTE KOKPİTİ: TEK BAKIŞTA ISO EKSİKLERİ --}}
+    <div style="background: linear-gradient(135deg, #f8fafc, #eff6ff); border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <i data-lucide="radar" style="width: 18px; color: #1d4ed8;"></i>
+            <strong style="font-size: 0.86rem; color: #1e3a8a;">{{ __('Kalite Kokpiti (Aktif Belgelerde Hızlı Eksik Tespiti):') }}</strong>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <a href="{{ route('documents.master-list', ['scope' => 'active', 'missing_filter' => 'no_review']) }}"
+                style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; background: {{ request('missing_filter') === 'no_review' ? '#d97706' : '#fffbeb' }}; color: {{ request('missing_filter') === 'no_review' ? '#fff' : '#92400e' }}; border: 1px solid #fcd34d;">
+                ⚠️ {{ __('Gözden Geçirme Eksik:') }} <span>{{ $summary->missing_review }}</span>
+            </a>
+            <a href="{{ route('documents.master-list', ['scope' => 'active', 'missing_filter' => 'no_retention']) }}"
+                style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; background: {{ request('missing_filter') === 'no_retention' ? '#ea580c' : '#fff7ed' }}; color: {{ request('missing_filter') === 'no_retention' ? '#fff' : '#9a3412' }}; border: 1px solid #fdba74;">
+                🗄️ {{ __('Saklama Süresi 0 Yıl:') }} <span>{{ $summary->missing_retention }}</span>
+            </a>
+            <a href="{{ route('documents.master-list', ['scope' => 'active', 'missing_filter' => 'expired']) }}"
+                style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; background: {{ request('missing_filter') === 'expired' ? '#dc2626' : '#fef2f2' }}; color: {{ request('missing_filter') === 'expired' ? '#fff' : '#991b1b' }}; border: 1px solid #fca5a5;">
+                ⏰ {{ __('Geçerliliği Dolmuş:') }} <span>{{ $summary->expired_active }}</span>
+            </a>
+            <span style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font-size: 0.76rem; font-weight: 800; background: #dcfce7; color: #166534; border: 1px solid #86efac;">
+                📊 {{ __('Liste Ort. Uyum:') }} %{{ $summary->avg_score ?? 0 }}
+            </span>
+        </div>
+    </div>
+
     {{-- FİLTRE PANELİ --}}
     <div class="card glass-card mb-20" style="padding: 18px; border-radius: 12px; border: 1px solid var(--border-color); background: #fff;">
         <form method="GET" action="{{ route('documents.master-list') }}"
-            style="display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr 1fr auto; gap: 10px; align-items: end;">
+            style="display: grid; grid-template-columns: 1.5fr 1fr 1.15fr 1fr 1fr 0.9fr 1fr auto; gap: 10px; align-items: end;">
             <div>
                 <label style="font-size: 0.76rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">{{ __('Arama') }}</label>
                 <input type="text" name="q" value="{{ request('q') }}" class="form-control"
@@ -79,6 +110,17 @@
                     <option value="obsolete" {{ $scope === 'obsolete' ? 'selected' : '' }}>{{ __('Yürürlükten Kaldırılan') }}</option>
                     <option value="draft" {{ $scope === 'draft' ? 'selected' : '' }}>{{ __('Taslak / Onay Bekleyen') }}</option>
                     <option value="all" {{ $scope === 'all' ? 'selected' : '' }}>{{ __('Tümü') }}</option>
+                </select>
+            </div>
+            <div>
+                <label style="font-size: 0.76rem; font-weight: 700; color: #1d4ed8; display: block; margin-bottom: 4px;">{{ __('ISO Standardı') }}</label>
+                <select name="iso_standard" class="form-control" style="height: 38px; font-size: 0.84rem; border-color: {{ !empty($selectedIsoStandard) ? '#2563eb' : 'var(--border-color)' }};">
+                    <option value="">{{ __('Tüm ISO Standartları') }}</option>
+                    @foreach (($isoStandards ?? []) as $isoStd)
+                        <option value="{{ $isoStd['id'] }}" {{ ($selectedIsoStandard ?? '') === $isoStd['id'] ? 'selected' : '' }}>
+                            {{ $isoStd['code'] }}
+                        </option>
+                    @endforeach
                 </select>
             </div>
             <div>
@@ -155,6 +197,17 @@
                                     {{ $doc->document_number }}
                                 </a>
                                 <div style="font-weight: 500; color: var(--text-color); margin-top: 2px;">{{ $doc->title }}</div>
+                                @if (!empty($eval['applicable_standards']))
+                                    <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px;">
+                                        @foreach ($eval['applicable_standards'] as $appStd)
+                                            @php $bClr = $appStd['badge_color'] ?? '#1d4ed8'; @endphp
+                                            <span style="font-size: 0.66rem; font-weight: 700; color: {{ !empty($appStd['is_core']) ? '#1d4ed8' : $bClr }}; background: {{ !empty($appStd['is_core']) ? '#eff6ff' : '#fff' }}; border: 1px solid {{ $bClr }}; padding: 1px 6px; border-radius: 999px;"
+                                                title="{{ $appStd['name'] }}">
+                                                {{ $appStd['code'] }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                @endif
                             </td>
                             <td style="padding: 12px 10px;">
                                 <div>{{ $doc->documentType?->name ?? '-' }}</div>

@@ -235,6 +235,7 @@ class DocumentMatchingService
             'related_department_id' => $doc->related_department_id,
             'privacy_level' => $doc->privacy_level,
             'current_version' => $currentVersionStr,
+            'current_extension' => strtolower(pathinfo((string) ($doc->currentVersion?->original_file_name ?: $doc->currentVersion?->file_path ?? ''), PATHINFO_EXTENSION)),
             'next_minor_version' => $nextMinor,
             'next_major_version' => $nextMajor,
             'is_locked' => (bool) $doc->is_locked,

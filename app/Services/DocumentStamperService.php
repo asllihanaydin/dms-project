@@ -58,6 +58,13 @@ class DocumentStamperService
 
         $logoPath = public_path('assets/images/koksan-logo.jpg');
         $estimatedPageCount = $this->estimateDocumentPageCount($version);
+        $verifyUrl = ($version && $document->id)
+            ? route('documents.verify-copy', [
+                'document' => $document->id,
+                'version'  => $version->id,
+                'sig'      => \App\Http\Controllers\Iso10013Controller::generateCopySignature((int) $document->id, (int) $version->id),
+            ])
+            : null;
 
         return [
             'document_number'   => trim((string) $document->document_number),
@@ -80,6 +87,7 @@ class DocumentStamperService
             'logo_path'         => $logoPath,
             'logo_exists'       => file_exists($logoPath),
             'page_count'        => $estimatedPageCount,
+            'verify_url'        => $verifyUrl,
         ];
     }
 
@@ -328,10 +336,12 @@ class DocumentStamperService
         $h = 22.0;
         $usableW = max(160, $pageW - 20);
 
-        $w1 = 34; // Logo
-        $w3 = 25; // Etiketler
-        $w4 = 52; // Değerler
-        $w2 = max(48, $usableW - $w1 - $w3 - $w4); // Başlık + Tip/Departman
+        $w1 = 30; // Logo
+        $w3 = 23; // Etiketler
+        $w4 = 47; // Değerler
+        $hasQr = !empty($meta['verify_url']);
+        $wQr = $hasQr ? 22 : 0; // Güncel Sürüm Doğrulama QR Kodu
+        $w2 = max(44, $usableW - $w1 - $w3 - $w4 - $wQr); // Başlık + Tip/Departman
 
         // Logo Hücresi
         $pdf->SetXY($x, $y);
@@ -402,6 +412,28 @@ class DocumentStamperService
             $pdf->SetFillColor(255, 255, 255);
             $pdf->SetFont('dejavusans', 'B', 7);
             $pdf->Cell($w4, $rowH, $pageNo . ' / ' . $pageCount, 1, 0, 'L', true, '', 1);
+        }
+
+        // 5. Sağ Uç: Güncel Sürüm Doğrulama QR Kodu (ISO 10013 Md. 4.4.2 / 4.4.5)
+        if ($hasQr) {
+            $qrX = $x + $w1 + $w2 + $w3 + $w4;
+            $pdf->SetXY($qrX, $y);
+            $pdf->SetFillColor(255, 255, 255);
+            $pdf->Cell($wQr, $h, '', 1, 0, 'C', true);
+            $pdf->write2DBarcode(
+                (string) $meta['verify_url'],
+                'QRCODE,M',
+                $qrX + 2.8,
+                $y + 1.0,
+                16.4,
+                16.4,
+                ['border' => false, 'padding' => 0, 'fgcolor' => [15, 23, 42], 'bgcolor' => false],
+                'N'
+            );
+            $pdf->SetXY($qrX, $y + 17.8);
+            $pdf->SetFont('dejavusans', 'B', 4.8);
+            $pdf->SetTextColor(30, 58, 138);
+            $pdf->Cell($wQr, 3.6, 'Sürüm Doğrula', 0, 0, 'C', false, '', 1);
         }
         $pdf->SetTextColor(0, 0, 0);
     }
@@ -478,16 +510,25 @@ class DocumentStamperService
             ? '<img src="' . e((string) $meta['logo_path']) . '" style="max-height: 17mm; max-width: 30mm;" />'
             : '<strong style="color:#1e3a8a; font-size:13pt;">KÖKSAN</strong>';
 
+        $qrDataUri = !empty($meta['verify_url']) ? $this->generateQrImageDataUri((string) $meta['verify_url']) : null;
+        $qrCellHtml = $qrDataUri
+            ? '<td rowspan="4" width="11%" align="center" valign="middle" style="border: 0.6pt solid #1e293b; padding: 1mm; background: #ffffff;">'
+                . '<img src="' . $qrDataUri . '" style="width: 15.5mm; height: 15.5mm;" />'
+                . '<div style="font-size: 5pt; font-weight: bold; color: #1e3a8a; margin-top: 1px;">Sürüm Doğrula</div>'
+                . '</td>'
+            : '';
+
         $headerHtml = '
             <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse; font-family: dejavusans; font-size: 7.5pt; color: #0f172a;">
                 <tr>
-                    <td rowspan="4" width="18%" align="center" valign="middle" style="border: 0.6pt solid #1e293b; padding: 2mm; background: #ffffff;">' . $logoCellHtml . '</td>
-                    <td rowspan="4" width="44%" align="center" valign="middle" style="border: 0.6pt solid #1e293b; padding: 2mm; background: #ffffff;">
+                    <td rowspan="4" width="16%" align="center" valign="middle" style="border: 0.6pt solid #1e293b; padding: 2mm; background: #ffffff;">' . $logoCellHtml . '</td>
+                    <td rowspan="4" width="' . ($qrDataUri ? '37%' : '46%') . '" align="center" valign="middle" style="border: 0.6pt solid #1e293b; padding: 2mm; background: #ffffff;">
                         <div style="font-size: 9pt; font-weight: bold; color: #0f172a;">' . e(mb_strtoupper((string) $meta['title'], 'UTF-8')) . '</div>
                         <div style="font-size: 6.8pt; color: #475569; margin-top: 2px;">' . e($meta['document_type']) . ' · ' . e($meta['department']) . '</div>
                     </td>
                     <td width="14%" style="border: 0.6pt solid #1e293b; padding: 1mm 1.5mm; background: #f8fafc;">Doküman No</td>
-                    <td width="24%" style="border: 0.6pt solid #1e293b; padding: 1mm 1.5mm; font-weight: bold;">' . e($meta['document_number']) . '</td>
+                    <td width="22%" style="border: 0.6pt solid #1e293b; padding: 1mm 1.5mm; font-weight: bold;">' . e($meta['document_number']) . '</td>
+                    ' . $qrCellHtml . '
                 </tr>
                 <tr>
                     <td style="border: 0.6pt solid #1e293b; padding: 1mm 1.5mm; background: #f8fafc;">Yayın Tarihi</td>
@@ -538,6 +579,36 @@ class DocumentStamperService
         $mpdf->WriteHTML($styledBody);
 
         return (string) $mpdf->Output('', 'S');
+    }
+
+    /**
+     * TCPDF yerleşik 2D QR üreticisini kullanarak harici paket gerektirmeden Data URI PNG/SVG QR üretir.
+     */
+    private function generateQrImageDataUri(string $url): ?string
+    {
+        try {
+            if (!class_exists(\TCPDF2DBarcode::class)) {
+                $barcodeFile = base_path('vendor/tecnickcom/tcpdf/tcpdf_barcodes_2d.php');
+                if (file_exists($barcodeFile)) {
+                    require_once $barcodeFile;
+                }
+            }
+            if (!class_exists(\TCPDF2DBarcode::class)) {
+                return null;
+            }
+            $qr = new \TCPDF2DBarcode($url, 'QRCODE,M');
+            $pngData = $qr->getBarcodePngData(4, 4, [15, 23, 42]);
+            if (is_string($pngData) && $pngData !== '') {
+                return 'data:image/png;base64,' . base64_encode($pngData);
+            }
+            $svgData = $qr->getBarcodeSVGcode(3, 3, '#0f172a');
+            if (is_string($svgData) && $svgData !== '') {
+                return 'data:image/svg+xml;base64,' . base64_encode($svgData);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('QR Kod oluşturulamadı: ' . $e->getMessage());
+        }
+        return null;
     }
 
     /**

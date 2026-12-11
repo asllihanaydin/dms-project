@@ -5,23 +5,31 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\Document;
+use App\Models\DocumentReadLog;
 use App\Models\DocumentType;
+use App\Models\DocumentVersion;
+use App\Models\User;
+use App\Notifications\DocumentAcknowledgeReminderNotification;
 use App\Services\FolderService;
 use App\Services\Iso10013ComplianceService;
+use App\Services\IsoStandardCatalogService;
 use Carbon\Carbon;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
+use ZipArchive;
 
 class Iso10013Controller extends Controller
 {
     public function __construct(
         protected Iso10013ComplianceService $complianceService,
-        protected FolderService $folderService
+        protected FolderService $folderService,
+        protected IsoStandardCatalogService $catalogService
     ) {}
 
     /**
@@ -36,16 +44,31 @@ class Iso10013Controller extends Controller
         $baseAuthQuery = Document::authorizedForUser($user);
 
         $summary = (object) [
-            'active_count'   => (clone $baseAuthQuery)->whereIn('status', ['published', 'approved'])->count(),
-            'obsolete_count' => (clone $baseAuthQuery)->whereIn('status', ['archived', 'rejected'])->count(),
-            'draft_count'    => (clone $baseAuthQuery)->whereIn('status', ['draft', 'pending', 'pending_approval'])->count(),
-            'review_overdue' => (clone $baseAuthQuery)
+            'active_count'      => (clone $baseAuthQuery)->whereIn('status', ['published', 'approved'])->count(),
+            'obsolete_count'    => (clone $baseAuthQuery)->whereIn('status', ['archived', 'rejected'])->count(),
+            'draft_count'       => (clone $baseAuthQuery)->whereIn('status', ['draft', 'pending', 'pending_approval'])->count(),
+            'review_overdue'    => (clone $baseAuthQuery)
                 ->whereIn('status', ['published', 'approved'])
                 ->whereNotNull('review_at')
                 ->whereDate('review_at', '<', today())
                 ->count(),
-            'external_count' => (clone $baseAuthQuery)
+            'external_count'    => (clone $baseAuthQuery)
                 ->where('metadata->iso_origin', 'external')
+                ->count(),
+            // Kalite Kokpiti Eksik Özetleri (aktif belgeler üzerinde)
+            'missing_review'    => (clone $baseAuthQuery)
+                ->whereIn('status', ['published', 'approved'])
+                ->whereNull('review_at')
+                ->count(),
+            'missing_retention' => (clone $baseAuthQuery)
+                ->whereIn('status', ['published', 'approved'])
+                ->where('department_retention_years', '<=', 0)
+                ->where('archive_retention_years', '<=', 0)
+                ->count(),
+            'expired_active'    => (clone $baseAuthQuery)
+                ->whereIn('status', ['published', 'approved'])
+                ->whereNotNull('expire_at')
+                ->whereDate('expire_at', '<', today())
                 ->count(),
         ];
 
@@ -54,15 +77,21 @@ class Iso10013Controller extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        // Her satır için hızlı bellek içi ISO 10013 uyum değerlendirmesi (disk I/O olmadan)
+        // Her satır için hızlı bellek içi ISO 10013 + Çoklu ISO değerlendirmesi (disk I/O olmadan)
         $evaluations = [];
+        $pageScoreSum = 0;
         foreach ($documents as $doc) {
-            $evaluations[$doc->id] = $this->complianceService->evaluateDocument($doc, false);
+            $eval = $this->complianceService->evaluateDocument($doc, false);
+            $evaluations[$doc->id] = $eval;
+            $pageScoreSum += $eval['score'];
         }
+        $summary->avg_score = $documents->count() > 0 ? (int) round($pageScoreSum / $documents->count()) : 100;
 
         $departments = Department::orderBy('name')->get(['id', 'name']);
         $documentTypes = DocumentType::where('is_active', true)->orderBy('name')->get(['id', 'name']);
         $flatFolders = $this->folderService->getFlatFolderList();
+        $isoStandards = $this->catalogService->active();
+        $selectedIsoStandard = trim((string) $request->query('iso_standard', ''));
 
         return view('documents.master-list', compact(
             'documents',
@@ -71,7 +100,9 @@ class Iso10013Controller extends Controller
             'scope',
             'departments',
             'documentTypes',
-            'flatFolders'
+            'flatFolders',
+            'isoStandards',
+            'selectedIsoStandard'
         ));
     }
 
@@ -108,8 +139,12 @@ class Iso10013Controller extends Controller
             'user_agent'     => $request->userAgent(),
         ]);
 
+        $isoStdId = trim((string) $request->query('iso_standard', ''));
+        $isoStd = $isoStdId !== '' ? $this->catalogService->find($isoStdId) : null;
+        $isoStdLabel = $isoStd ? ($isoStd['code'] . ' (' . $isoStd['name'] . ')') : null;
+
         if ($format === 'pdf') {
-            return $this->streamMasterListPdf($query, $statusLabels, (string) $request->query('scope', 'active'));
+            return $this->streamMasterListPdf($query, $statusLabels, (string) $request->query('scope', 'active'), $isoStdLabel);
         }
 
         $fileName = 'koksan_iso10013_dokuman_ana_listesi_' . now()->format('Ymd_His') . '.csv';
@@ -171,10 +206,21 @@ class Iso10013Controller extends Controller
         ]);
     }
 
-    private function streamMasterListPdf($query, array $statusLabels, string $scope)
+    private function streamMasterListPdf($query, array $statusLabels, string $scope, ?string $isoStandardLabel = null)
+    {
+        $pdfBinary = $this->buildMasterListPdfBinary($query, $statusLabels, $scope, $isoStandardLabel);
+        $fileName = 'koksan_iso_dokuman_ana_listesi_' . now()->format('Ymd_His') . '.pdf';
+
+        return response($pdfBinary, 200, [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
+        ]);
+    }
+
+    private function buildMasterListPdfBinary($query, array $statusLabels, string $scope, ?string $isoStandardLabel = null): string
     {
         $maxRows = 1000;
-        $docs = $query->limit($maxRows + 1)->get();
+        $docs = (clone $query)->limit($maxRows + 1)->get();
         $truncated = $docs->count() > $maxRows;
         if ($truncated) {
             $docs = $docs->take($maxRows);
@@ -186,6 +232,9 @@ class Iso10013Controller extends Controller
             'all'      => 'Tüm Dokümanlar',
             default    => 'Yürürlükteki (Aktif) Dokümanlar',
         };
+        if ($isoStandardLabel) {
+            $scopeLabel .= ' · Standart: ' . $isoStandardLabel;
+        }
 
         $rowsHtml = '';
         foreach ($docs as $idx => $doc) {
@@ -196,11 +245,12 @@ class Iso10013Controller extends Controller
             $reviewDate = $doc->review_at ? Carbon::parse($doc->review_at)->format('d.m.Y') : '-';
             $statusText = $statusLabels[$doc->status] ?? strtoupper((string) $doc->status);
             $retention = (int) ($doc->department_retention_years ?? 0) . '/' . (int) ($doc->archive_retention_years ?? 0) . ' yıl';
+            $isoCodes = implode(', ', array_map(static fn ($s) => $s['code'], (array) ($eval['applicable_standards'] ?? []))) ?: 'ISO 10013';
 
             $rowsHtml .= '<tr>'
                 . '<td style="text-align:center;">' . ($idx + 1) . '</td>'
                 . '<td><strong>' . e((string) $doc->document_number) . '</strong></td>'
-                . '<td>' . e((string) $doc->title) . '</td>'
+                . '<td>' . e((string) $doc->title) . '<div style="font-size:7px; color:#1d4ed8;">' . e($isoCodes) . '</div></td>'
                 . '<td>' . e((string) ($doc->documentType?->name ?? '-')) . '</td>'
                 . '<td style="text-align:center;">' . $originText . '</td>'
                 . '<td>' . e((string) ($doc->relatedDepartment?->name ?? $doc->folder?->name ?? '-')) . '</td>'
@@ -234,12 +284,12 @@ class Iso10013Controller extends Controller
     th { background: #1e3a8a; color: #fff; padding: 6px 4px; border: 1px solid #1e3a8a; font-size: 8px; text-align: left; }
     td { padding: 5px 4px; border: 1px solid #cbd5e1; vertical-align: top; }
     tr:nth-child(even) td { background: #f8fafc; }
-    .ftr { margin-top: 12px; font-size: 7.5px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px; display: flex; justify-content: space-between; }
+    .ftr { margin-top: 12px; font-size: 7.5px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px; }
 </style>
 </head>
 <body>
     <div class="hdr">
-        <h1>KÖKSAN DMS — ISO 10013:2021 DOKÜMAN ANA LİSTESİ (MASTER LIST)</h1>
+        <h1>KÖKSAN DMS — ISO DOKÜMAN ANA LİSTESİ (MASTER DOCUMENT LIST)</h1>
         <div class="meta">
             Kapsam: <strong>' . e($scopeLabel) . '</strong> |
             Toplam Doküman: <strong>' . $docs->count() . '</strong> |
@@ -252,7 +302,7 @@ class Iso10013Controller extends Controller
             <tr>
                 <th style="width:24px; text-align:center;">#</th>
                 <th style="width:95px;">Doküman Kodu</th>
-                <th>Doküman Adı</th>
+                <th>Doküman Adı & ISO Kapsamı</th>
                 <th style="width:75px;">Tip</th>
                 <th style="width:32px; text-align:center;">Kaynak</th>
                 <th style="width:90px;">Departman / Klasör</th>
@@ -280,12 +330,438 @@ class Iso10013Controller extends Controller
         $dompdf->setPaper('A4', 'landscape');
         $dompdf->render();
 
-        $fileName = 'koksan_iso10013_dokuman_ana_listesi_' . now()->format('Ymd_His') . '.pdf';
+        return (string) $dompdf->output();
+    }
 
-        return response($dompdf->output(), 200, [
-            'Content-Type'        => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
+    /**
+     * Seçili Master Liste filtresi (ör. sadece ISO 27001) için tek tıkla Denetim Kanıt Paketi (ZIP) üretir:
+     * 01_Dokuman_Ana_Listesi.pdf + 02_Dokuman_Ana_Listesi.csv + 03_Denetime_Hazirlik_ve_Eksikler_Raporu.pdf
+     */
+    public function downloadAuditPack(Request $request)
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $scope = (string) $request->query('scope', 'active');
+        $isoStdId = trim((string) $request->query('iso_standard', ''));
+        $isoStd = $isoStdId !== '' ? $this->catalogService->find($isoStdId) : null;
+        $isoStdLabel = $isoStd ? ($isoStd['code'] . ' (' . $isoStd['name'] . ')') : null;
+
+        $query = $this->complianceService->buildMasterListQuery($request, $user);
+
+        $statusLabels = [
+            'draft'            => 'Taslak',
+            'pending'          => 'Onay Bekliyor',
+            'pending_approval' => 'Onay Bekliyor',
+            'approved'         => 'Onaylı',
+            'published'        => 'Yürürlükte',
+            'rejected'         => 'Reddedildi',
+            'archived'         => 'Yürürlükten Kaldırıldı',
+        ];
+
+        $docs = (clone $query)->limit(1000)->get();
+
+        // 1) Master List PDF
+        $masterPdf = $this->buildMasterListPdfBinary($query, $statusLabels, $scope, $isoStdLabel);
+
+        // 2) Master List CSV (bellekte)
+        $csvStream = fopen('php://temp', 'w+');
+        fwrite($csvStream, "\xEF\xBB\xBF");
+        fputcsv($csvStream, [
+            'Doküman Kodu', 'Doküman Adı', 'Uygulanan ISO Standartları', 'Doküman Tipi',
+            'Kaynak', 'Departman', 'Revizyon', 'Yayın Tarihi', 'Gözden Geçirme',
+            'Geçerlilik Bitiş', 'Saklama (Bölüm/Arşiv)', 'Durum', 'ISO 10013 Uyum (%)',
+        ], ';');
+
+        $scoreSum = 0;
+        $readyCount = 0;
+        $gapRowsHtml = '';
+
+        foreach ($docs as $doc) {
+            $eval = $this->complianceService->evaluateDocument($doc, false);
+            $isoCodes = implode(', ', array_map(static fn ($s) => $s['code'], (array) ($eval['applicable_standards'] ?? []))) ?: 'ISO 10013:2021';
+            $scoreSum += $eval['score'];
+            if ($eval['score'] >= 88) {
+                $readyCount++;
+            } else {
+                $missingLabels = [];
+                foreach ($eval['checks'] as $chk) {
+                    if (in_array($chk['status'], ['warn', 'fail'], true)) {
+                        $missingLabels[] = '[' . $chk['clause'] . '] ' . $chk['label'];
+                    }
+                }
+                $gapRowsHtml .= '<tr>'
+                    . '<td><strong>' . e((string) $doc->document_number) . '</strong></td>'
+                    . '<td>' . e((string) $doc->title) . '</td>'
+                    . '<td>' . e((string) ($doc->relatedDepartment?->name ?? '-')) . '</td>'
+                    . '<td style="text-align:center; font-weight:bold; color:' . ($eval['score'] < 63 ? '#991b1b' : '#92400e') . ';">%' . $eval['score'] . '</td>'
+                    . '<td>' . e(implode(' · ', $missingLabels)) . '</td>'
+                    . '</tr>';
+            }
+
+            fputcsv($csvStream, [
+                $doc->document_number,
+                $doc->title,
+                $isoCodes,
+                $doc->documentType?->name ?? '-',
+                $eval['origin'] === 'external' ? 'Dış Kaynaklı' : 'İç Kaynaklı',
+                $doc->relatedDepartment?->name ?? '-',
+                $doc->currentVersion ? ('v' . $doc->currentVersion->version_number) : '-',
+                $doc->created_at?->format('d.m.Y') ?? '-',
+                $doc->review_at ? Carbon::parse($doc->review_at)->format('d.m.Y') : '-',
+                $doc->expire_at ? Carbon::parse($doc->expire_at)->format('d.m.Y') : '-',
+                (int) ($doc->department_retention_years ?? 0) . ' / ' . (int) ($doc->archive_retention_years ?? 0),
+                $statusLabels[$doc->status] ?? strtoupper((string) $doc->status),
+                '%' . $eval['score'],
+            ], ';');
+        }
+        rewind($csvStream);
+        $csvContent = (string) stream_get_contents($csvStream);
+        fclose($csvStream);
+
+        // 3) Denetime Hazırlık & Eksikler Özeti PDF
+        $docCount = $docs->count();
+        $avgScore = $docCount > 0 ? (int) round($scoreSum / $docCount) : 100;
+        if ($gapRowsHtml === '') {
+            $gapRowsHtml = '<tr><td colspan="5" style="text-align:center; padding:16px; color:#166534; font-weight:bold;">Tebrikler! Seçili kapsamdaki tüm belgeler yüksek ISO uyumluluk seviyesindedir.</td></tr>';
+        }
+
+        $gapHtml = '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><style>
+            body { font-family: "DejaVu Sans", sans-serif; font-size: 9px; color: #1e293b; margin: 16px; }
+            .hdr { border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 12px; }
+            .hdr h1 { margin: 0 0 4px 0; font-size: 14px; color: #1e3a8a; }
+            .kpi { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; }
+            table { width: 100%; border-collapse: collapse; }
+            th { background: #1e3a8a; color: #fff; padding: 6px 5px; border: 1px solid #1e3a8a; font-size: 8.5px; text-align: left; }
+            td { padding: 5px; border: 1px solid #cbd5e1; vertical-align: top; }
+        </style></head><body>
+            <div class="hdr">
+                <h1>KÖKSAN DMS — DENETİME HAZIRLIK VE EKSİKLER ÖZET RAPORU</h1>
+                <div style="font-size:8.5px; color:#475569;">
+                    Standart Kapsamı: <strong>' . e($isoStdLabel ?: 'Tüm Aktif ISO Standartları') . '</strong> |
+                    Tarih: <strong>' . now()->format('d.m.Y H:i') . '</strong> |
+                    Hazırlayan: <strong>' . e($user->name) . '</strong>
+                </div>
+            </div>
+            <div class="kpi">
+                Toplam Doküman: <strong>' . $docCount . '</strong> &nbsp;|&nbsp;
+                Ortalama ISO 10013 Uyum Skoru: <strong>%' . $avgScore . '</strong> &nbsp;|&nbsp;
+                Denetime Hazır (≥%88): <strong style="color:#166534;">' . $readyCount . '</strong> &nbsp;|&nbsp;
+                İyileştirme Gereken: <strong style="color:#b45309;">' . max(0, $docCount - $readyCount) . '</strong>
+            </div>
+            <table>
+                <thead><tr>
+                    <th style="width:95px;">Doküman Kodu</th>
+                    <th style="width:170px;">Doküman Adı</th>
+                    <th style="width:110px;">Departman</th>
+                    <th style="width:45px; text-align:center;">Skor</th>
+                    <th>Tespit Edilen Eksikler</th>
+                </tr></thead>
+                <tbody>' . $gapRowsHtml . '</tbody>
+            </table>
+        </body></html>';
+
+        $options = new Options();
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('isRemoteEnabled', false);
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($gapHtml, 'UTF-8');
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+        $gapPdf = (string) $dompdf->output();
+
+        $tmpZip = tempnam(sys_get_temp_dir(), 'koksan_iso_pack_') . '.zip';
+        $zip = new ZipArchive();
+        if ($zip->open($tmpZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            abort(500, 'Denetim paketi (ZIP) oluşturulamadı.');
+        }
+
+        $zip->addFromString('01_Dokuman_Ana_Listesi.pdf', $masterPdf);
+        $zip->addFromString('02_Dokuman_Ana_Listesi.csv', $csvContent);
+        $zip->addFromString('03_Denetime_Hazirlik_ve_Eksikler_Raporu.pdf', $gapPdf);
+        $zip->close();
+
+        AuditLog::create([
+            'user_id'        => $user->id,
+            'event'          => 'iso_audit_pack_exported',
+            'auditable_type' => Document::class,
+            'auditable_id'   => 0,
+            'new_values'     => [
+                'scope'        => $scope,
+                'iso_standard' => $isoStd ? $isoStd['code'] : 'all',
+                'doc_count'    => $docCount,
+                'avg_score'    => $avgScore,
+            ],
+            'ip_address'     => $request->ip(),
+            'user_agent'     => $request->userAgent(),
         ]);
+
+        $slugPart = $isoStd ? preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $isoStd['id']) : 'tum_standartlar';
+        $zipName = "KOKSAN_ISO_Denetim_Paketi_{$slugPart}_" . now()->format('Ymd_His') . '.zip';
+
+        return response()->download($tmpZip, $zipName, [
+            'Content-Type' => 'application/zip',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * ISO 10013 Md. 4.3.4 — "Gözden Geçirildi — Değişiklik Yok (Onayla)" aksiyonu.
+     * Belgeye yeni revizyon yüklemeden denetim kanıtı oluşturur ve review_at tarihini ileri alır.
+     */
+    public function confirmReviewedNoChange(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('update', $document);
+
+        if ($document->status === 'archived') {
+            return back()->with('error', 'Yürürlükten kaldırılmış (arşivlenmiş) belgeler için gözden geçirme onayı verilemez.');
+        }
+
+        $validated = $request->validate([
+            'next_review_months' => 'nullable|integer|min:1|max:60',
+            'review_note'        => 'nullable|string|max:500',
+        ]);
+
+        $months = (int) ($validated['next_review_months'] ?? ($document->review_period_months ?: 12));
+        $previousReviewAt = $document->review_at ? Carbon::parse($document->review_at)->format('d.m.Y') : null;
+        $nextReviewDate = Carbon::today()->addMonths($months);
+
+        $meta = is_array($document->metadata) ? $document->metadata : [];
+        $meta['last_reviewed_at'] = now()->format('d.m.Y H:i');
+        $meta['last_reviewed_by'] = Auth::user()?->name ?? 'Sistem';
+        if (!empty($validated['review_note'])) {
+            $meta['last_review_note'] = trim((string) $validated['review_note']);
+        }
+
+        $document->update([
+            'review_at'            => $nextReviewDate->toDateString(),
+            'review_period_months' => $months,
+            'metadata'             => $meta,
+        ]);
+
+        AuditLog::create([
+            'user_id'        => Auth::id(),
+            'event'          => 'document_reviewed_no_change',
+            'auditable_type' => Document::class,
+            'auditable_id'   => $document->id,
+            'old_values'     => ['review_at' => $previousReviewAt],
+            'new_values'     => [
+                'review_at'          => $nextReviewDate->format('d.m.Y'),
+                'next_review_months' => $months,
+                'version'            => 'v' . ($document->currentVersion?->version_number ?? '1.0'),
+                'review_note'        => trim((string) ($validated['review_note'] ?? 'Değişiklik gerekmedi, güncelliği doğrulandı.')),
+            ],
+            'ip_address'     => $request->ip(),
+            'user_agent'     => $request->userAgent(),
+        ]);
+
+        return redirect()->route('documents.show', $document->id)
+            ->with('success', 'ISO gözden geçirme onayı kaydedildi. Bir sonraki gözden geçirme tarihi ' . $nextReviewDate->format('d.m.Y') . ' olarak güncellendi.');
+    }
+
+    /**
+     * Antetli PDF çıktısındaki QR Kod doğrulama sayfası (Kamu erişimli, HMAC imzalı, dosya içeriğini ifşa etmez).
+     */
+    public function verifyCopy(Request $request, Document $document, DocumentVersion $version, string $sig): View
+    {
+        $expectedSig = self::generateCopySignature($document->id, $version->id);
+        if (!hash_equals($expectedSig, $sig) || (int) $version->document_id !== (int) $document->id) {
+            abort(403, 'Geçersiz veya tahrif edilmiş QR doğrulama kodu.');
+        }
+
+        $document->loadMissing(['currentVersion', 'relatedDepartment', 'documentType']);
+        $currentVer = $document->currentVersion;
+        $isLatestVersion = $currentVer && (int) $currentVer->id === (int) $version->id;
+        $status = (string) ($document->status ?? 'published');
+
+        if ($status === 'archived') {
+            $verdict = 'archived';
+            $verdictTitle = 'YÜRÜRLÜKTEN KALDIRILMIŞ DOKÜMAN (GEÇERSİZ)';
+            $verdictMessage = 'Bu doküman sistemden yürürlükten kaldırılmıştır. Saha/operasyonel süreçlerde KULLANILMAMALIDIR.';
+        } elseif ($status === 'rejected') {
+            $verdict = 'rejected';
+            $verdictTitle = 'REDDEDİLMİŞ DOKÜMAN (GEÇERSİZ)';
+            $verdictMessage = 'Bu doküman onay sürecinde reddedilmiştir ve geçerli değildir.';
+        } elseif (!in_array($status, ['published', 'approved'], true)) {
+            $verdict = 'draft';
+            $verdictTitle = 'ONAYLANMAMIŞ TASLAK / ONAY BEKLEYEN SÜRÜM';
+            $verdictMessage = 'Bu doküman henüz yürürlüğe alınmamıştır. Resmi operasyonlarda kullanılamaz.';
+        } elseif (!$isLatestVersion) {
+            $verdict = 'obsolete_version';
+            $verdictTitle = 'ESKİ REVİZYON — GEÇERSİZ KOPYA!';
+            $verdictMessage = 'Okuttuğunuz kopya v' . $version->version_number . ' sürümüne aittir. Sistemdeki güncel yürürlükteki sürüm v' . ($currentVer?->version_number ?? '?') . '\'dir. Lütfen güncel sürümü kullanın!';
+        } else {
+            $verdict = 'valid';
+            $verdictTitle = 'GÜNCEL YÜRÜRLÜKTEKİ SÜRÜM';
+            $verdictMessage = 'Okuttuğunuz kopya sistemdeki en güncel ve yürürlükteki sürümdür.';
+        }
+
+        $hideSensitiveTitle = ($document->privacy_level === 'strictly_confidential');
+
+        return view('documents.verify-copy', compact(
+            'document',
+            'version',
+            'currentVer',
+            'verdict',
+            'verdictTitle',
+            'verdictMessage',
+            'hideSensitiveTitle'
+        ));
+    }
+
+    public static function generateCopySignature(int $documentId, int $versionId): string
+    {
+        return substr(hash_hmac('sha256', "{$documentId}:{$versionId}", (string) config('app.key')), 0, 16);
+    }
+
+    /**
+     * ISO Dağıtım Onayı — "Okudum, Anladım ve Kabul Ediyorum" kaydı.
+     */
+    public function acknowledgeDocument(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('view', $document);
+
+        /** @var User $user */
+        $user = Auth::user();
+        $currentVer = $document->currentVersion;
+        if (!$currentVer) {
+            return back()->with('error', 'Bu belge için aktif bir sürüm bulunamadı.');
+        }
+
+        $already = AuditLog::where('event', 'document_acknowledged')
+            ->where('auditable_type', Document::class)
+            ->where('auditable_id', $document->id)
+            ->where('user_id', $user->id)
+            ->get()
+            ->contains(static fn ($log) => (int) ($log->new_values['version_id'] ?? 0) === (int) $currentVer->id);
+
+        if (!$already) {
+            AuditLog::create([
+                'user_id'        => $user->id,
+                'event'          => 'document_acknowledged',
+                'auditable_type' => Document::class,
+                'auditable_id'   => $document->id,
+                'new_values'     => [
+                    'version_id'      => $currentVer->id,
+                    'version_number'  => $currentVer->version_number,
+                    'acknowledged_at' => now()->format('d.m.Y H:i:s'),
+                ],
+                'ip_address'     => $request->ip(),
+                'user_agent'     => $request->userAgent(),
+            ]);
+
+            DocumentReadLog::firstOrCreate(
+                ['document_id' => $document->id, 'user_id' => $user->id],
+                ['duration_seconds' => 1, 'ip_address' => $request->ip()]
+            );
+        }
+
+        return redirect()->route('documents.show', $document->id)
+            ->with('success', "v{$currentVer->version_number} sürümü için \"Okudum, Anladım\" onayınız denetim kaydına işlendi.");
+    }
+
+    /**
+     * Güncel sürümü henüz onaylamayan departman personeline toplu hatırlatma bildirimi gönderir.
+     */
+    public function remindUnacknowledged(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('view', $document);
+
+        /** @var User $sender */
+        $sender = Auth::user();
+        $isAllowed = $sender->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür'])
+            || $sender->can('update', $document)
+            || ($document->currentVersion && (int) $document->currentVersion->created_by === (int) $sender->id);
+
+        if (!$isAllowed) {
+            abort(403, 'Hatırlatma gönderme yetkiniz bulunmuyor.');
+        }
+
+        $summary = self::buildAcknowledgmentSummary($document, $sender);
+        $unreadUsers = $summary['unacknowledged_users'];
+
+        if ($unreadUsers->isEmpty()) {
+            return back()->with('success', 'Hedef departmandaki tüm aktif personel güncel sürümü zaten onaylamış.');
+        }
+
+        $verNo = (string) ($document->currentVersion?->version_number ?? '1.0');
+        foreach ($unreadUsers as $targetUser) {
+            $targetUser->notify(new DocumentAcknowledgeReminderNotification($document, $verNo, $sender->name));
+        }
+
+        AuditLog::create([
+            'user_id'        => $sender->id,
+            'event'          => 'acknowledgment_reminder_sent',
+            'auditable_type' => Document::class,
+            'auditable_id'   => $document->id,
+            'new_values'     => [
+                'version'         => 'v' . $verNo,
+                'recipient_count' => $unreadUsers->count(),
+            ],
+            'ip_address'     => $request->ip(),
+            'user_agent'     => $request->userAgent(),
+        ]);
+
+        return redirect()->route('documents.show', $document->id)
+            ->with('success', "Güncel v{$verNo} sürümünü henüz onaylamayan {$unreadUsers->count()} personele hatırlatma bildirimi gönderildi.");
+    }
+
+    /**
+     * Bir belgenin aktif sürümü için Okudum/Anladım dağılım özetini hesaplar (0 migration, AuditLog tabanlı).
+     *
+     * @return array<string, mixed>
+     */
+    public static function buildAcknowledgmentSummary(Document $document, User $currentUser): array
+    {
+        $currentVer = $document->currentVersion;
+        if (!$currentVer) {
+            return [
+                'version_number'        => '1.0',
+                'user_acknowledged'     => false,
+                'user_acknowledged_at'  => null,
+                'acknowledged_entries'  => collect(),
+                'unacknowledged_users'  => collect(),
+                'target_total'          => 0,
+                'acknowledged_count'    => 0,
+                'rate'                  => 0,
+            ];
+        }
+
+        $ackLogs = AuditLog::with('user:id,name,email,department_id')
+            ->where('event', 'document_acknowledged')
+            ->where('auditable_type', Document::class)
+            ->where('auditable_id', $document->id)
+            ->orderByDesc('created_at')
+            ->get()
+            ->filter(static fn ($log) => (int) ($log->new_values['version_id'] ?? 0) === (int) $currentVer->id)
+            ->unique('user_id')
+            ->values();
+
+        $ackUserIds = $ackLogs->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+        $myLog = $ackLogs->firstWhere('user_id', $currentUser->id);
+
+        $targetUsers = collect();
+        if ($document->related_department_id) {
+            $targetUsers = User::where('department_id', $document->related_department_id)
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'email']);
+        }
+
+        $unacknowledged = $targetUsers->filter(static fn ($u) => !in_array((int) $u->id, $ackUserIds, true))->values();
+        $targetTotal = $targetUsers->count();
+        $deptAckCount = $targetUsers->count() - $unacknowledged->count();
+        $rate = $targetTotal > 0 ? (int) round(($deptAckCount / $targetTotal) * 100) : ($ackLogs->count() > 0 ? 100 : 0);
+
+        return [
+            'version_number'        => (string) $currentVer->version_number,
+            'user_acknowledged'     => $myLog !== null,
+            'user_acknowledged_at'  => $myLog?->created_at?->format('d.m.Y H:i'),
+            'acknowledged_entries'  => $ackLogs,
+            'unacknowledged_users'  => $unacknowledged,
+            'target_total'          => $targetTotal,
+            'acknowledged_count'    => $ackLogs->count(),
+            'dept_acknowledged'     => $deptAckCount,
+            'rate'                  => $rate,
+        ];
     }
 
     /**

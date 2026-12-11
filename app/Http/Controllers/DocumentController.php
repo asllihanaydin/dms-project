@@ -431,6 +431,7 @@ class DocumentController extends Controller
                 (string) ($document->currentVersion->file_path ?? '')
             )
             : false;
+        $ackSummary = \App\Http\Controllers\Iso10013Controller::buildAcknowledgmentSummary($document, Auth::user());
 
         return view('documents.show', compact(
             'document',
@@ -446,7 +447,8 @@ class DocumentController extends Controller
             'udfInfo',
             'iso10013Compliance',
             'headerMeta',
-            'supportsControlledPdf'
+            'supportsControlledPdf',
+            'ackSummary'
         ));
     }
 
@@ -479,8 +481,12 @@ class DocumentController extends Controller
             ->orderBy('name')
             ->get();
         $notifiableSuperiors = $this->documentService->getNotifiableSuperiors($user);
+        $isoStandards = array_values(array_filter(
+            app(\App\Services\IsoStandardCatalogService::class)->active(),
+            static fn (array $s) => empty($s['is_core'])
+        ));
 
-        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'documentTypes', 'notifiableSuperiors'));
+        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'documentTypes', 'notifiableSuperiors', 'isoStandards'));
     }
 
     /**

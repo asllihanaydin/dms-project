@@ -3,6 +3,8 @@
 namespace App\Notifications;
 
 use App\Models\Document;
+use App\Models\SystemSetting;
+use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -12,47 +14,70 @@ class DocumentReviewDueNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
+    /**
+     * @param int $daysDiff Pozitif ise kalan gün, negatif ise geciken gün sayısı.
+     */
     public function __construct(
         public Document $document,
-        public int $daysLeft
+        public int $daysDiff
     ) {}
 
     public function via(object $notifiable): array
     {
-        return ['database'];
+        $prefs = $notifiable->notification_preferences ?? [];
+        $channels = ['database'];
+
+        $globalSettings = SystemSetting::getByKey('global_notifications', []);
+        $isGlobalMailEnabled = $globalSettings['mail_enabled'] ?? true;
+        $isUserMailEnabled = $prefs['workflow_action']['mail'] ?? true;
+
+        if ($isGlobalMailEnabled && $isUserMailEnabled) {
+            $channels[] = 'mail';
+        }
+
+        return $channels;
     }
 
     public function toMail(object $notifiable): MailMessage
     {
-        $url = route('documents.show', $this->document->id);
-        $statusLine = $this->daysLeft < 0
-            ? "Gözden geçirme tarihi " . abs($this->daysLeft) . " gün önce dolmuştur."
-            : ($this->daysLeft === 0
-                ? "Gözden geçirme tarihi BUGÜN dolmaktadır."
-                : "Gözden geçirme tarihine {$this->daysLeft} gün kalmıştır.");
+        $actionUrl = route('documents.show', $this->document->id);
+        $reviewDate = $this->document->review_at
+            ? Carbon::parse($this->document->review_at)->format('d.m.Y')
+            : '-';
 
-        return (new MailMessage)
-            ->subject("📅 Periyodik Gözden Geçirme Hatırlatması: {$this->document->document_number}")
-            ->greeting("Merhaba {$notifiable->name},")
-            ->line("ISO 9001 kalite yönetim sistemi kapsamında '{$this->document->title}' ({$this->document->document_number}) başlıklı belgenin periyodik gözden geçirme zamanı gelmiştir.")
-            ->line($statusLine)
-            ->action('Belgeyi İncele / Revize Et', $url);
+        $isOverdue = $this->daysDiff < 0;
+        $absDays = abs($this->daysDiff);
+
+        $subject = $isOverdue
+            ? "🚨 ISO GECİKME: {$this->document->document_number} Gözden Geçirme Tarihi {$absDays} Gün Geçti"
+            : "📋 ISO HATIRLATMA: {$this->document->document_number} Periyodik Gözden Geçirmeye {$absDays} Gün Kaldı";
+
+        $mail = (new MailMessage())
+            ->subject($subject)
+            ->greeting("Sayın {$notifiable->name},")
+            ->line($isOverdue
+                ? "ISO 10013:2021 Md. 4.3.4 gereği \"{$this->document->document_number} — {$this->document->title}\" dokümanının periyodik gözden geçirme tarihi ({$reviewDate}) {$absDays} gün geçmiştir."
+                : "ISO 10013:2021 Md. 4.3.4 gereği \"{$this->document->document_number} — {$this->document->title}\" dokümanının periyodik gözden geçirme tarihine ({$reviewDate}) {$absDays} gün kalmıştır."
+            )
+            ->line('Belgede değişiklik gerekiyorsa yeni revizyon yükleyebilir; içerik güncelliğini koruyorsa belge detay sayfasındaki "Gözden Geçirildi — Değişiklik Yok" butonuyla denetim kanıtı oluşturup bir sonraki gözden geçirme tarihini uzatabilirsiniz.')
+            ->action('Belgeyi İncele / Onayla', $actionUrl);
+
+        return $mail;
     }
 
     public function toArray(object $notifiable): array
     {
-        $msg = $this->daysLeft < 0
-            ? "{$this->document->document_number} kodlu belgenin periyodik gözden geçirme tarihi " . abs($this->daysLeft) . " gün gecikti."
-            : ($this->daysLeft === 0
-                ? "{$this->document->document_number} kodlu belgenin periyodik gözden geçirme tarihi BUGÜN!"
-                : "{$this->document->document_number} kodlu belgenin periyodik gözden geçirme tarihine {$this->daysLeft} gün kaldı.");
+        $isOverdue = $this->daysDiff < 0;
+        $absDays = abs($this->daysDiff);
 
         return [
             'document_id' => $this->document->id,
-            'title' => 'Periyodik Gözden Geçirme Hatırlatması',
-            'message' => $msg,
-            'icon' => 'calendar-clock',
-            'url' => route('documents.show', $this->document->id),
+            'title'       => $isOverdue ? 'ISO Gözden Geçirme Gecikti' : 'ISO Gözden Geçirme Yaklaşıyor',
+            'message'     => $isOverdue
+                ? "{$this->document->document_number} ({$this->document->title}) gözden geçirme tarihi {$absDays} gün geçti."
+                : "{$this->document->document_number} ({$this->document->title}) gözden geçirmesine {$absDays} gün kaldı.",
+            'icon'        => $isOverdue ? '🚨' : '📋',
+            'url'         => route('documents.show', $this->document->id),
         ];
     }
 }

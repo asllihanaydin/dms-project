@@ -252,12 +252,15 @@ Route::middleware(['auth'])->group(function () {
             ->name('export-csv')
             ->middleware('can:menu.documents');
 
-        // --- ISO 10013:2021 DOKÜMAN ANA LİSTESİ (MASTER DOCUMENT LIST) ---
+        // --- ISO 10013:2021 DOKÜMAN ANA LİSTESİ (MASTER DOCUMENT LIST) & DENETİM PAKETİ ---
         Route::get('/master-list', [\App\Http\Controllers\Iso10013Controller::class, 'masterList'])
             ->name('master-list')
             ->middleware('can:menu.documents');
         Route::get('/master-list/export', [\App\Http\Controllers\Iso10013Controller::class, 'exportMasterList'])
             ->name('master-list.export')
+            ->middleware('can:menu.documents');
+        Route::get('/master-list/audit-pack', [\App\Http\Controllers\Iso10013Controller::class, 'downloadAuditPack'])
+            ->name('master-list.audit-pack')
             ->middleware('can:menu.documents');
 
         Route::get('/{document}/edit', [DocumentController::class, 'edit'])->name('edit');
@@ -267,6 +270,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/{document}/compare/{version}', [DocumentController::class, 'compareVersions'])->name('compare')->middleware('sensitive');
         Route::post('/{document}/iso10013-check', [\App\Http\Controllers\Iso10013Controller::class, 'checkDocument'])->name('iso10013.check')->middleware('sensitive');
         Route::get('/{document}/iso10013-report', [\App\Http\Controllers\Iso10013Controller::class, 'downloadDocumentReport'])->name('iso10013.report')->middleware('sensitive');
+        Route::post('/{document}/iso10013-review-confirm', [\App\Http\Controllers\Iso10013Controller::class, 'confirmReviewedNoChange'])->name('iso10013.review-confirm')->middleware('sensitive');
+        Route::post('/{document}/acknowledge', [\App\Http\Controllers\Iso10013Controller::class, 'acknowledgeDocument'])->name('acknowledge')->middleware('sensitive');
+        Route::post('/{document}/acknowledge-remind', [\App\Http\Controllers\Iso10013Controller::class, 'remindUnacknowledged'])->name('acknowledge.remind')->middleware('sensitive');
 
         // Versiyon Yönetimi (Update / Delete / ISO 9001 Rollback)
         Route::put('/{document}/versions/{version}', [DocumentController::class, 'updateVersion'])->name('versions.update');
@@ -458,6 +464,13 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'can:menu.executive_cockpit'])->group(function () {
     Route::get('/executive-cockpit', [\App\Http\Controllers\ExecutiveCockpitController::class, 'index'])->name('executive.cockpit');
 });
+// ==========================================================================
+// ISO 10013 BASILI KOPYA QR SÜRÜM DOĞRULAMA (KAMU ERİŞİMLİ, HMAC İMZALI)
+// ==========================================================================
+Route::get('/verify-document/{document}/{version}/{sig}', [\App\Http\Controllers\Iso10013Controller::class, 'verifyCopy'])
+    ->name('documents.verify-copy')
+    ->middleware('throttle:30,1');
+
 // ==========================================================================
 // KÖKSAN SECURE GUEST TOKEN - DIŞ PAYLAŞIM ROTALARI
 // ==========================================================================

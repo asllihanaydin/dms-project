@@ -326,6 +326,9 @@
                     el.addEventListener('change', () => this.applyBulkSettingsToCards(false));
                 }
             });
+            document.querySelectorAll('.bulk-iso-std-cb').forEach(cb => {
+                cb.addEventListener('change', () => this.applyBulkSettingsToCards(false));
+            });
 
             // Sağ Panel: Doküman Tipi değiştiğinde dinamik özel alanları göster ve kartlara uygula
             if (this.bulkDocumentTypeId) {
@@ -417,6 +420,7 @@
                 archRetention: this.bulkArchRetention?.value ?? '',
                 isoOrigin: this.bulkIsoOrigin?.value || 'internal',
                 isoExternalSource: this.bulkIsoExternalSource?.value?.trim() || '',
+                isoStandards: Array.from(document.querySelectorAll('.bulk-iso-std-cb:checked')).map(cb => cb.value),
                 metadata: bulkMeta
             };
         }
@@ -515,6 +519,7 @@
                     archRetention: defaults.archRetention,
                     isoOrigin: defaults.isoOrigin,
                     isoExternalSource: defaults.isoExternalSource,
+                    isoStandards: Array.isArray(defaults.isoStandards) ? [...defaults.isoStandards] : [],
                     metadata: {},
                     thumbDataUrl: null,
                     status: validationError ? 'error' : 'pending',
@@ -776,6 +781,17 @@
             } else if (item.mode === 'revision' && item.targetDocument) {
                 const td = item.targetDocument;
                 const nextVer = item.revisionType === 'major' ? td.next_major_version : td.next_minor_version;
+                const prevExtRaw = String(td.current_extension || '').trim().toLowerCase();
+                const newExtRaw = (item.file && item.file.name && item.file.name.includes('.'))
+                    ? item.file.name.split('.').pop().trim().toLowerCase()
+                    : '';
+                const normPrev = prevExtRaw === 'jpeg' ? 'jpg' : prevExtRaw;
+                const normNew = newExtRaw === 'jpeg' ? 'jpg' : newExtRaw;
+                const formatDiffHtml = (normPrev && normNew && normPrev !== normNew)
+                    ? `<div style="margin-top:4px; padding:4px 7px; border-radius:5px; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:0.71rem; line-height:1.35;">
+                           ⚠️ <strong>Format değişiyor:</strong> Mevcut <strong>.${this.escapeHtml(prevExtRaw.toUpperCase())}</strong> → Yeni <strong>.${this.escapeHtml(newExtRaw.toUpperCase())}</strong> (yanlış belge olmadığından emin olun)
+                       </div>`
+                    : '';
                 modeBannerHtml = `<div class="dms-mode-banner banner-revision">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
                         <strong>🔄 Mevcut Belgeye Yeni Revizyon</strong>
@@ -784,6 +800,7 @@
                     <div style="font-size:0.75rem; color:#047857; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="[${this.escapeHtml(td.document_number)}] ${this.escapeHtml(td.title)}">
                         <strong>[${this.escapeHtml(td.document_number)}]</strong> ${this.escapeHtml(td.title)}
                     </div>
+                    ${formatDiffHtml}
                     ${buildDocTypeSelectHtml(item)}
                     <div style="display:flex; gap:6px; margin-top:5px;">
                         <button type="button" class="btn-card-action" data-action="customize" data-id="${item.clientId}" style="font-size:0.72rem; background:#fff; border:1px solid #6ee7b7; color:#065f46; border-radius:5px; padding:2px 7px; cursor:pointer; font-weight:600;">
@@ -1085,6 +1102,7 @@
                 if (defaults.archRetention !== '') item.archRetention = defaults.archRetention;
                 if (defaults.isoOrigin) item.isoOrigin = defaults.isoOrigin;
                 if (defaults.isoExternalSource !== '') item.isoExternalSource = defaults.isoExternalSource;
+                if (Array.isArray(defaults.isoStandards)) item.isoStandards = [...defaults.isoStandards];
                 if (defaults.metadata && Object.keys(defaults.metadata).length > 0) {
                     item.metadata = Object.assign({}, defaults.metadata, item.metadata || {});
                 }
@@ -1168,6 +1186,10 @@
             if (this.drawerIsoExternalSource) {
                 this.drawerIsoExternalSource.value = item.isoExternalSource || this.bulkIsoExternalSource?.value || '';
             }
+            const itemIsoSet = new Set(Array.isArray(item.isoStandards) ? item.isoStandards : []);
+            document.querySelectorAll('.drawer-iso-std-cb').forEach(cb => {
+                cb.checked = itemIsoSet.has(cb.value);
+            });
             this.drawerRevisionReason.value = item.revisionReason || '';
 
             const revRadios = document.querySelectorAll('input[name="drawer_revision_type"]');
@@ -1315,6 +1337,7 @@
             if (this.drawerArchRetention) item.archRetention = this.drawerArchRetention.value;
             if (this.drawerIsoOrigin) item.isoOrigin = this.drawerIsoOrigin.value || 'internal';
             if (this.drawerIsoExternalSource) item.isoExternalSource = this.drawerIsoExternalSource.value.trim();
+            item.isoStandards = Array.from(document.querySelectorAll('.drawer-iso-std-cb:checked')).map(cb => cb.value);
 
             const selectedRevType = document.querySelector('input[name="drawer_revision_type"]:checked')?.value || 'minor';
             item.revisionType = selectedRevType;
@@ -1632,6 +1655,11 @@
                     finalMetadata.iso_external_source = item.isoExternalSource;
                 } else {
                     delete finalMetadata.iso_external_source;
+                }
+                if (Array.isArray(item.isoStandards) && item.isoStandards.length > 0) {
+                    finalMetadata.iso_standards = item.isoStandards;
+                } else {
+                    delete finalMetadata.iso_standards;
                 }
             }
             if (Object.keys(finalMetadata).length > 0) {

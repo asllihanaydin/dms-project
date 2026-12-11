@@ -631,6 +631,8 @@ class Iso10013ComplianceService
         $folderId = $request->query('folder_id');
         $origin = (string) $request->query('origin', '');
         $reviewState = (string) $request->query('review_state', '');
+        $isoStandardId = trim((string) $request->query('iso_standard', ''));
+        $missingFilter = trim((string) $request->query('missing_filter', ''));
 
         $query = Document::with([
             'folder.parent',
@@ -638,6 +640,7 @@ class Iso10013ComplianceService
             'relatedDepartment',
             'currentVersion.createdBy',
             'versions',
+            'approvals',
         ])
             ->authorizedForUser($user)
             ->when($scope === 'active', fn(Builder $b) => $b->whereIn('status', ['published', 'approved']))
@@ -660,8 +663,42 @@ class Iso10013ComplianceService
             ->when($reviewState === 'overdue', fn(Builder $b) => $b->whereNotNull('review_at')->whereDate('review_at', '<', today()))
             ->when($reviewState === 'upcoming', fn(Builder $b) => $b->whereNotNull('review_at')->whereDate('review_at', '>=', today())->whereDate('review_at', '<=', today()->addDays(30)))
             ->when($reviewState === 'missing', fn(Builder $b) => $b->whereNull('review_at'))
-            ->orderBy('document_number', 'asc');
+            ->when($missingFilter === 'no_review', fn(Builder $b) => $b->whereNull('review_at'))
+            ->when($missingFilter === 'no_retention', fn(Builder $b) => $b->where('department_retention_years', '<=', 0)->where('archive_retention_years', '<=', 0))
+            ->when($missingFilter === 'overdue_review', fn(Builder $b) => $b->whereNotNull('review_at')->whereDate('review_at', '<', today()))
+            ->when($missingFilter === 'expired', fn(Builder $b) => $b->whereNotNull('expire_at')->whereDate('expire_at', '<', today()));
 
-        return $query;
+        // Dinamik Çoklu ISO Standardı Filtresi (ID/Kapsam bazlı SQL eşleştirmesi)
+        if ($isoStandardId !== '') {
+            $std = $this->catalogService->find($isoStandardId);
+            if ($std && empty($std['applies_globally']) && empty($std['is_core'])) {
+                $deptIds = array_map('intval', (array) ($std['department_ids'] ?? []));
+                $typeIds = array_map('intval', (array) ($std['document_type_ids'] ?? []));
+                $privs = array_map('strval', (array) ($std['privacy_levels'] ?? []));
+                $allFolderIds = [];
+                foreach ((array) ($std['folder_ids'] ?? []) as $fId) {
+                    $allFolderIds = array_merge($allFolderIds, $this->folderService->getDescendantFolderIds((int) $fId));
+                }
+                $allFolderIds = array_values(array_unique($allFolderIds));
+
+                $query->where(function (Builder $sub) use ($deptIds, $typeIds, $privs, $allFolderIds, $isoStandardId) {
+                    $sub->whereJsonContains('metadata->iso_standards', $isoStandardId);
+                    if (!empty($deptIds)) {
+                        $sub->orWhereIn('related_department_id', $deptIds);
+                    }
+                    if (!empty($allFolderIds)) {
+                        $sub->orWhereIn('folder_id', $allFolderIds);
+                    }
+                    if (!empty($typeIds)) {
+                        $sub->orWhereIn('document_type_id', $typeIds);
+                    }
+                    if (!empty($privs)) {
+                        $sub->orWhereIn('privacy_level', $privs);
+                    }
+                });
+            }
+        }
+
+        return $query->orderBy('document_number', 'asc');
     }
 }
