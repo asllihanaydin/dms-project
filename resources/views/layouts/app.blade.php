@@ -304,6 +304,28 @@
                         <i data-lucide="x" style="width: 20px; height: 20px;"></i>
                     </button>
                 </div>
+                <div class="dms-mobile-tools-strip" aria-label="{{ __('Hızlı Araçlar') }}">
+                    <button type="button" id="dmsMobileThemeBtn" class="dms-mobile-tool-btn">
+                        <i data-lucide="moon" style="width: 15px; height: 15px;"></i>
+                        <span id="dmsMobileThemeLabel">{{ __('Tema') }}</span>
+                    </button>
+                    <button type="button" id="dmsMobileFavBtn" class="dms-mobile-tool-btn">
+                        <i data-lucide="star" style="width: 15px; height: 15px; color: #f59e0b;"></i>
+                        <span>{{ __('Favoriler') }}</span>
+                    </button>
+                    <button type="button" id="dmsMobileIsoBtn" class="dms-mobile-tool-btn">
+                        <i data-lucide="award" style="width: 15px; height: 15px; color: #60a5fa;"></i>
+                        <span>ISO 10013</span>
+                    </button>
+                    <button type="button" id="dmsMobileWhatsNewBtn" class="dms-mobile-tool-btn">
+                        <i data-lucide="sparkles" style="width: 15px; height: 15px; color: #a78bfa;"></i>
+                        <span>{{ __('Yenilikler') }}</span>
+                    </button>
+                    <a href="{{ route('language.switch', app()->getLocale() === 'tr' ? 'en' : 'tr') }}" class="dms-mobile-tool-btn" style="grid-column: span 2;">
+                        <i data-lucide="globe" style="width: 15px; height: 15px; color: #38bdf8;"></i>
+                        <span>{{ app()->getLocale() === 'tr' ? 'Dil: Türkçe → English' : 'Language: English → Türkçe' }}</span>
+                    </a>
+                </div>
                 <ul class="sidebar-nav">
                     @can('menu.dashboard')
                         <li class="nav-item">
@@ -530,7 +552,7 @@
         <main class="main-content">
             @auth
                 <header class="topbar">
-                    <div style="display: flex; align-items: center; gap: 15px;">
+                    <div class="dms-topbar-left" style="display: flex; align-items: center; gap: 15px;">
                         <button type="button" id="sidebarToggleBtn" class="hamburger-btn" title="{{ __('Gösterge Panelini Aç/Kapat') }}">
                             <i data-lucide="menu" style="width: 24px; height: 24px;"></i>
                         </button>
@@ -551,15 +573,15 @@
 
                     <div class="header-actions flex-between" style="gap: 12px;">
                         {{-- Tema ve Neler Yeni? Kontrolleri --}}
-                        <button type="button" id="dmsWhatsNewBtn" class="dms-topbar-icon-btn dms-wn-trigger-btn" title="{{ __('Neler Yeni? — Sistem Yenilikleri') }}" style="display: none;">
+                        <button type="button" id="dmsWhatsNewBtn" class="dms-topbar-icon-btn dms-wn-trigger-btn dms-mobile-hide" title="{{ __('Neler Yeni? — Sistem Yenilikleri') }}" style="display: none;">
                             <i data-lucide="sparkles" style="width: 17px; height: 17px;"></i>
                             <span id="dmsWhatsNewDot" class="dms-wn-unread-dot" aria-hidden="true"></span>
                         </button>
-                        <button type="button" id="dmsDarkModeBtn" class="dms-topbar-icon-btn" title="{{ __('Koyu Temaya Geç') }}">
+                        <button type="button" id="dmsDarkModeBtn" class="dms-topbar-icon-btn dms-mobile-hide" title="{{ __('Koyu Temaya Geç') }}">
                             <i data-lucide="moon" style="width: 18px; height: 18px;"></i>
                         </button>
                         {{-- ISO 10013:2021 İpuçları & Hızlı Rehber Menüsü --}}
-                        <div class="iso10013-topbar-wrapper" style="position: relative;">
+                        <div class="iso10013-topbar-wrapper dms-mobile-hide" style="position: relative;">
                             <button type="button" id="iso10013TopbarBtn" title="{{ __('ISO 10013:2021 Rehberi ve İpuçları') }}"
                                 style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
                                 <i data-lucide="award" style="width: 15px; height: 15px;"></i>
@@ -589,7 +611,7 @@
                         </div>
 
                         {{-- SON BAKTIKLARIM HIZLI MENÜSÜ --}}
-                        <div class="dms-recent-wrapper" style="position: relative;">
+                        <div class="dms-recent-wrapper dms-mobile-hide" style="position: relative;">
                             <button type="button" id="dmsRecentBtn" class="dms-topbar-icon-btn" title="{{ __('Son Baktıklarım') }}">
                                 <i data-lucide="history" style="width: 18px; height: 18px;"></i>
                             </button>
@@ -635,7 +657,7 @@
                             </div>
                         </div>
 
-                        <button type="button" id="openFavoritesBtn" class="notification-btn" title="{{ __('Favorilerim') }}" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; transition: background 0.2s;">
+                        <button type="button" id="openFavoritesBtn" class="notification-btn dms-mobile-hide" title="{{ __('Favorilerim') }}" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; transition: background 0.2s;">
                             <i data-lucide="star" style="color: var(--warning-color); fill: rgba(245, 158, 11, 0.2);"></i>
                         </button>
 
@@ -699,7 +721,7 @@
                             </div>
                         </div>
 
-                        <div class="lang-dropdown-container" style="position: relative; display: inline-block;">
+                        <div class="lang-dropdown-container dms-mobile-hide" style="position: relative; display: inline-block;">
                             <button type="button" id="langDropdownBtn" style="background: transparent; border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-color); transition: all 0.2s;">
                                 <i data-lucide="globe" style="width: 18px; color: var(--primary-color);"></i>
                                 <span style="font-weight: 500; font-size: 0.85rem; text-transform: uppercase;">{{ app()->getLocale() }}</span>
@@ -719,7 +741,7 @@
                             <button id="userDropdownBtn" class="btn btn-outline-primary" style="border-radius: 30px; padding: 6px 16px; border-color: var(--border-color); background: var(--bg-color); display: inline-flex; align-items: center; gap: 4px;">
                                 <i data-lucide="user-circle" style="width: 18px; height: 18px; color: var(--text-muted);"></i>
                                 <span class="dms-user-name-label" style="font-weight: 600; margin: 0 4px;">{{ auth()->user()->name }}</span>
-                                <i data-lucide="chevron-down" style="width: 16px; height: 16px; color: var(--text-muted);"></i>
+                                <i data-lucide="chevron-down" class="dms-user-chevron" style="width: 16px; height: 16px; color: var(--text-muted);"></i>
                             </button>
                             <div id="userDropdownMenu" class="dropdown-menu glass-card" style="display: none; position: absolute; top: 110%; right: 0; min-width: 220px; z-index: 1000; padding: 8px; border: 1px solid var(--border-color); border-radius: 12px;">
                                 <a href="https://kys.koksan.com/merkezi_yonetim_sistemi/profile" target="_blank" style="display: flex; align-items: center; gap: 10px; padding: 12px; color: var(--text-color); text-decoration: none; border-bottom: 1px solid var(--border-color); border-radius: 6px; transition: background 0.2s;">

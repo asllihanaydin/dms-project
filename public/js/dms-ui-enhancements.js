@@ -572,6 +572,61 @@
                 touchStartY = null;
             }, { passive: true });
         }
+        // Mobil Yan Menü içindeki Hızlı Araçlar butonlarını mevcut araçlara bağla
+        const syncMobileThemeBtn = function () {
+            const label = document.getElementById('dmsMobileThemeLabel');
+            const btn = document.getElementById('dmsMobileThemeBtn');
+            if (!btn) return;
+            const isDark = document.documentElement.classList.contains('dark-mode');
+            if (label) label.textContent = isDark ? 'Açık Tema' : 'Koyu Tema';
+            const icon = btn.querySelector('i, svg');
+            if (icon && window.lucide) {
+                const i = document.createElement('i');
+                i.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+                i.style.width = '15px';
+                i.style.height = '15px';
+                if (isDark) i.style.color = '#fbbf24';
+                icon.replaceWith(i);
+                window.lucide.createIcons({ nodes: [btn] });
+            }
+        };
+        syncMobileThemeBtn();
+
+        const mobileThemeBtn = document.getElementById('dmsMobileThemeBtn');
+        if (mobileThemeBtn) {
+            mobileThemeBtn.addEventListener('click', function () {
+                const darkToggle = document.getElementById('dmsDarkModeBtn');
+                if (darkToggle) darkToggle.click();
+                syncMobileThemeBtn();
+            });
+        }
+        const mobileFavBtn = document.getElementById('dmsMobileFavBtn');
+        if (mobileFavBtn) {
+            mobileFavBtn.addEventListener('click', function () {
+                closeMobileSidebar();
+                const favBtn = document.getElementById('openFavoritesBtn');
+                if (favBtn) favBtn.click();
+            });
+        }
+        const mobileIsoBtn = document.getElementById('dmsMobileIsoBtn');
+        if (mobileIsoBtn) {
+            mobileIsoBtn.addEventListener('click', function () {
+                closeMobileSidebar();
+                if (typeof window.openIso10013GuideModal === 'function') {
+                    window.openIso10013GuideModal();
+                }
+            });
+        }
+        const mobileWhatsNewBtn = document.getElementById('dmsMobileWhatsNewBtn');
+        if (mobileWhatsNewBtn) {
+            mobileWhatsNewBtn.addEventListener('click', function () {
+                closeMobileSidebar();
+                if (typeof window.openWhatsNewModal === 'function') {
+                    window.openWhatsNewModal();
+                }
+            });
+        }
+
         window.addEventListener('resize', function () {
             if (window.innerWidth > 1024) {
                 closeMobileSidebar();
