@@ -38,6 +38,31 @@ class DashboardService
     }
 
     /**
+     * Yan menü rozeti için hafifletilmiş bekleyen onay (vekaletler dahil) sayacı.
+     */
+    public function getActionablePendingApprovalCount(User $user): int
+    {
+        $userIds = array_values(array_unique(array_merge([$user->id], $user->getActiveDelegatorIds() ?? [])));
+
+        $pending = DocumentApproval::select(['id', 'document_id', 'step_order'])
+            ->with(['document' => fn ($q) => $q->select(['id', 'status'])->with('approvals:id,document_id,step_order,status')])
+            ->whereIn('user_id', $userIds)
+            ->where('status', 'pending')
+            ->whereHas('document', fn ($q) => $q->whereNotIn('status', ['archived', 'rejected']))
+            ->get();
+
+        return $pending->filter(function (DocumentApproval $approval) {
+            if (!$approval->document) {
+                return false;
+            }
+            return $approval->document->approvals
+                ->where('step_order', '<', $approval->step_order)
+                ->where('status', '!=', 'approved')
+                ->isEmpty();
+        })->count();
+    }
+
+    /**
      * Kullanıcıya teslim edilecek ıslak imzalı belgeleri getirir
      */
     public function getPendingPhysicalReceipts(int $userId): Collection

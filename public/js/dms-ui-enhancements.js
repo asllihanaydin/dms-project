@@ -1,7 +1,6 @@
 /**
  * KÖKSAN DMS — Global UI/UX Motoru
- * - Koyu Tema & Kompakt Tablo Modu
- * - Mobil Çekmece Yan Menü
+ * - Koyu Tema & Mobil Çekmece Yan Menü
  * - Global Hızlı Arama & Komut Paleti (Ctrl+K)
  * - Toast Bildirim Yığını & Kurumsal Onay Modalı
  * - Belge Listesi Hızlı Yan Önizleme Çekmecesi
@@ -17,6 +16,179 @@
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
     }
+
+    // ------------------------------------------------------------------
+    // 0. GLOBAL SÜRÜKLE-BIRAK INDEXEDDB KÖPRÜSÜ (ArrayBuffer + SessionStorage Yedekli)
+    // ------------------------------------------------------------------
+    window.DmsDropBridge = (function () {
+        const DB_NAME = 'dms_global_drop_db';
+        const DB_VERSION = 2;
+        const STORE_NAME = 'pending_drops';
+        const KEY = 'latest';
+        const FALLBACK_KEY = 'dms_global_drop_fallback_v1';
+        const MAX_AGE_MS = 180000; // 3 dakika
+
+        function openDb() {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) {
+                    reject(new Error('IndexedDB desteklenmiyor'));
+                    return;
+                }
+                const req = indexedDB.open(DB_NAME, DB_VERSION);
+                req.onupgradeneeded = function () {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        db.createObjectStore(STORE_NAME);
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error || new Error('IndexedDB açılamadı'));
+            });
+        }
+
+        function arrayBufferToBase64(buffer) {
+            const bytes = new Uint8Array(buffer);
+            const chunk = 0x8000;
+            let binary = '';
+            for (let i = 0; i < bytes.length; i += chunk) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+            }
+            return btoa(binary);
+        }
+
+        function base64ToUint8Array(b64) {
+            const binary = atob(b64);
+            const len = binary.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        async function serializeFiles(files) {
+            const serialized = [];
+            for (const f of files) {
+                const buffer = await f.arrayBuffer();
+                serialized.push({
+                    name: f.name || 'belge',
+                    type: f.type || '',
+                    lastModified: f.lastModified || Date.now(),
+                    buffer: buffer
+                });
+            }
+            return serialized;
+        }
+
+        function reconstructFiles(entries) {
+            return (entries || []).map(item => {
+                if (item instanceof File) return item;
+                const dataPart = item.base64 ? base64ToUint8Array(item.base64) : item.buffer;
+                return new File([dataPart], item.name || 'belge', {
+                    type: item.type || '',
+                    lastModified: item.lastModified || Date.now()
+                });
+            });
+        }
+
+        async function save(files, meta) {
+            // KRİTİK: Chromium/Edge'de DataTransfer File nesneleri sayfa geçişinde klonlanamayabiliyor;
+            // bu yüzden önce raw ArrayBuffer olarak okuyoruz, ardından IndexedDB transaction açıyoruz.
+            const serialized = await serializeFiles(files);
+            const payload = {
+                files: serialized,
+                folderId: meta && meta.folderId ? Number(meta.folderId) : null,
+                folderName: meta && meta.folderName ? String(meta.folderName) : null,
+                createdAt: Date.now()
+            };
+
+            try {
+                const db = await openDb();
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(STORE_NAME);
+                    store.put(payload, KEY);
+                    tx.oncomplete = () => { db.close(); resolve(true); };
+                    tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB yazma hatası')); };
+                    tx.onabort = () => { db.close(); reject(tx.error || new Error('IndexedDB iptal edildi')); };
+                });
+                return true;
+            } catch (idbErr) {
+                // Yedek kanal: Toplam <= 3.5 MB ise sessionStorage (base64) kullan
+                const totalBytes = serialized.reduce((sum, it) => sum + (it.buffer?.byteLength || 0), 0);
+                if (totalBytes <= 3.5 * 1024 * 1024) {
+                    const fallbackPayload = {
+                        files: serialized.map(it => ({
+                            name: it.name,
+                            type: it.type,
+                            lastModified: it.lastModified,
+                            base64: arrayBufferToBase64(it.buffer)
+                        })),
+                        folderId: payload.folderId,
+                        folderName: payload.folderName,
+                        createdAt: payload.createdAt
+                    };
+                    sessionStorage.setItem(FALLBACK_KEY, JSON.stringify(fallbackPayload));
+                    return true;
+                }
+                throw idbErr;
+            }
+        }
+
+        async function consume() {
+            // 1. Önce IndexedDB'den oku
+            try {
+                const db = await openDb();
+                const idbData = await new Promise((resolve) => {
+                    let resultData = null;
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(STORE_NAME);
+                    const getReq = store.get(KEY);
+                    getReq.onsuccess = function () {
+                        resultData = getReq.result || null;
+                        if (resultData) {
+                            try { store.delete(KEY); } catch (_) {}
+                        }
+                    };
+                    tx.oncomplete = () => { db.close(); resolve(resultData); };
+                    tx.onerror = () => { db.close(); resolve(null); };
+                    tx.onabort = () => { db.close(); resolve(null); };
+                });
+
+                if (idbData && Array.isArray(idbData.files) && idbData.files.length > 0) {
+                    if (!idbData.createdAt || (Date.now() - idbData.createdAt <= MAX_AGE_MS)) {
+                        return {
+                            files: reconstructFiles(idbData.files),
+                            folderId: idbData.folderId || null,
+                            folderName: idbData.folderName || null
+                        };
+                    }
+                }
+            } catch (_) {}
+
+            // 2. Yedek kanal: sessionStorage
+            try {
+                const raw = sessionStorage.getItem(FALLBACK_KEY);
+                if (raw) {
+                    sessionStorage.removeItem(FALLBACK_KEY);
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.files) && parsed.files.length > 0) {
+                        if (!parsed.createdAt || (Date.now() - parsed.createdAt <= MAX_AGE_MS)) {
+                            return {
+                                files: reconstructFiles(parsed.files),
+                                folderId: parsed.folderId || null,
+                                folderName: parsed.folderName || null
+                            };
+                        }
+                    }
+                }
+            } catch (_) {}
+
+            return null;
+        }
+
+        return { save, consume };
+    })();
 
     // ------------------------------------------------------------------
     // 1. TOAST BİLDİRİM SİSTEMİ
@@ -97,23 +269,17 @@
     };
 
     // ------------------------------------------------------------------
-    // 3. KOYU TEMA & KOMPAKT MOD & MOBİL YAN MENÜ
+    // 3. KOYU TEMA & MOBİL YAN MENÜ
     // ------------------------------------------------------------------
     function syncThemeIcons() {
         const isDark = document.documentElement.classList.contains('dark-mode');
-        const isCompact = document.documentElement.classList.contains('compact-mode');
         const darkBtn = document.getElementById('dmsDarkModeBtn');
-        const compactBtn = document.getElementById('dmsCompactModeBtn');
         if (darkBtn) {
             darkBtn.classList.toggle('is-active', isDark);
             darkBtn.innerHTML = isDark
                 ? '<i data-lucide="sun" style="width:18px; height:18px;"></i>'
                 : '<i data-lucide="moon" style="width:18px; height:18px;"></i>';
             darkBtn.title = isDark ? 'Açık Temaya Geç' : 'Koyu Temaya Geç';
-        }
-        if (compactBtn) {
-            compactBtn.classList.toggle('is-active', isCompact);
-            compactBtn.title = isCompact ? 'Rahat Tablo Görünümü' : 'Kompakt Tablo Görünümü';
         }
         if (window.lucide) lucide.createIcons();
     }
@@ -164,12 +330,16 @@
         if (docs.length > 0) {
             html += `<div class="dms-cmd-group-title">${data.query ? 'Belgeler' : 'Son Güncellenen Belgeler'}</div>`;
             docs.forEach(d => {
+                const snippetBlock = d.snippet_html
+                    ? `<div class="dms-cmd-snippet">📄 ${d.snippet_html}</div>`
+                    : '';
                 html += `<a href="${escapeHtml(d.url)}" class="dms-cmd-item">
-                    <div style="min-width:0;">
+                    <div style="min-width:0; flex:1;">
                         <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                             <span style="color:#4f46e5;">[${escapeHtml(d.document_number)}]</span> ${escapeHtml(d.title)}
                         </div>
                         <div class="dms-cmd-item-sub">📁 ${escapeHtml(d.folder)} ${d.version ? '· ' + escapeHtml(d.version) : ''}</div>
+                        ${snippetBlock}
                     </div>
                     <span style="font-size:0.74rem; color:#94a3b8; flex-shrink:0;">Aç ↵</span>
                 </a>`;
@@ -357,27 +527,54 @@
             });
         }
 
-        // Kompakt Tablo butonu
-        const compactBtn = document.getElementById('dmsCompactModeBtn');
-        if (compactBtn) {
-            compactBtn.addEventListener('click', function () {
-                const nowCompact = document.documentElement.classList.toggle('compact-mode');
-                localStorage.setItem('dmsCompact', nowCompact ? 'true' : 'false');
-                syncThemeIcons();
-                window.DmsToast(nowCompact ? 'Kompakt tablo görünümü açıldı.' : 'Rahat tablo görünümüne geçildi.', 'info', 2200);
-            });
-        }
-
-        // Mobil Yan Menü Çekmecesi arka plan ve yeniden boyutlandırma temizliği
+        // Mobil Yan Menü Çekmecesi: kapatma butonu, arka plan tıklaması, link seçimi ve sola kaydırma (swipe)
+        const closeMobileSidebar = function () {
+            document.documentElement.classList.remove('mobile-sidebar-open');
+        };
         const mobileBackdrop = document.getElementById('dmsMobileBackdrop');
         if (mobileBackdrop) {
-            mobileBackdrop.addEventListener('click', function () {
-                document.documentElement.classList.remove('mobile-sidebar-open');
+            mobileBackdrop.addEventListener('click', closeMobileSidebar);
+        }
+        const mobileCloseBtn = document.getElementById('dmsMobileSidebarCloseBtn');
+        if (mobileCloseBtn) {
+            mobileCloseBtn.addEventListener('click', closeMobileSidebar);
+        }
+        const modernSidebar = document.getElementById('dmsModernSidebar');
+        if (modernSidebar) {
+            // Menü içindeki gerçek bir sayfa linkine tıklanınca çekmeceyi otomatik kapat
+            modernSidebar.addEventListener('click', function (e) {
+                if (window.innerWidth > 1024) return;
+                const link = e.target.closest('a[href]');
+                if (!link) return;
+                const href = link.getAttribute('href') || '';
+                if (href && href !== '#' && !link.classList.contains('nav-group-toggle')) {
+                    closeMobileSidebar();
+                }
             });
+
+            // Sola kaydırarak (swipe-left) menüyü kapatma desteği
+            let touchStartX = null;
+            let touchStartY = null;
+            modernSidebar.addEventListener('touchstart', function (e) {
+                if (e.touches && e.touches.length === 1) {
+                    touchStartX = e.touches[0].clientX;
+                    touchStartY = e.touches[0].clientY;
+                }
+            }, { passive: true });
+            modernSidebar.addEventListener('touchend', function (e) {
+                if (touchStartX === null || !e.changedTouches || !e.changedTouches.length) return;
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
+                if (dx < -55 && dy < 70) {
+                    closeMobileSidebar();
+                }
+                touchStartX = null;
+                touchStartY = null;
+            }, { passive: true });
         }
         window.addEventListener('resize', function () {
             if (window.innerWidth > 1024) {
-                document.documentElement.classList.remove('mobile-sidebar-open');
+                closeMobileSidebar();
             }
         });
 
@@ -661,6 +858,293 @@
                     window.openWhatsNewModal(payload.latest_popup_id);
                 }, 550);
             }
+        })();
+
+        // =========================================================================
+        // 7. GOOGLE DRIVE TARZI GLOBAL SÜRÜKLE-BIRAK YÜKLEME DİNLEYİCİSİ
+        // =========================================================================
+        (function initGlobalDropToUpload() {
+            if (!window.DMS_CAN_GLOBAL_DROP || !window.DMS_CREATE_DOC_URL) return;
+            const overlay = document.getElementById('dmsGlobalDropOverlay');
+            const titleEl = document.getElementById('dmsGlobalDropTitle');
+            const badgeEl = document.getElementById('dmsGlobalDropBadge');
+            const subEl = document.getElementById('dmsGlobalDropSub');
+            if (!overlay) return;
+
+            let dragDepth = 0;
+            let isSavingDrop = false;
+
+            function isExternalFileDrag(e) {
+                if (!e || !e.dataTransfer) return false;
+                const types = Array.from(e.dataTransfer.types || []);
+                return types.includes('Files');
+            }
+
+            function syncContextLabels() {
+                const ctx = window.DMS_DROP_CONTEXT || null;
+                if (ctx && ctx.folderId && ctx.folderName) {
+                    if (titleEl) titleEl.textContent = 'Bu Klasöre Yüklemek İçin Dosyaları Bırakın';
+                    if (badgeEl) {
+                        badgeEl.style.display = 'inline-flex';
+                        badgeEl.textContent = '📁 ' + (ctx.breadcrumb || ctx.folderName);
+                    }
+                    if (subEl) {
+                        subEl.textContent = 'Bıraktığınız dosyalar doğrudan "' + ctx.folderName + '" klasörü seçili olarak yükleme merkezinde açılacaktır.';
+                    }
+                } else {
+                    if (titleEl) titleEl.textContent = 'Yeni Belge Yüklemek İçin Dosyaları Bırakın';
+                    if (badgeEl) badgeEl.style.display = 'none';
+                    if (subEl) {
+                        subEl.textContent = 'Tek veya çoklu dosya bırakabilirsiniz; dosyalar toplu yükleme ekranında anında hazır olacaktır.';
+                    }
+                }
+            }
+
+            function showOverlay() {
+                syncContextLabels();
+                overlay.classList.add('is-visible');
+                overlay.setAttribute('aria-hidden', 'false');
+                if (window.lucide) window.lucide.createIcons();
+            }
+
+            function hideOverlay() {
+                dragDepth = 0;
+                overlay.classList.remove('is-visible');
+                overlay.setAttribute('aria-hidden', 'true');
+            }
+
+            function extractDroppedFiles(dataTransfer) {
+                const rawFiles = Array.from(dataTransfer?.files || []);
+                if (!dataTransfer || !dataTransfer.items || dataTransfer.items.length === 0) {
+                    return rawFiles;
+                }
+
+                // Klasör bırakılmasını güvenle ayıkla; tarayıcı item.getAsFile() null dönerse rawFiles yedeğini kullan
+                const result = [];
+                for (let i = 0; i < dataTransfer.items.length; i++) {
+                    const item = dataTransfer.items[i];
+                    if (item.kind !== 'file') continue;
+                    let isDir = false;
+                    try {
+                        if (typeof item.webkitGetAsEntry === 'function') {
+                            const entry = item.webkitGetAsEntry();
+                            if (entry && entry.isDirectory) isDir = true;
+                        }
+                    } catch (_) {}
+                    if (isDir) continue;
+                    const f = item.getAsFile() || rawFiles[i] || null;
+                    if (f) result.push(f);
+                }
+
+                return result.length > 0 ? result : rawFiles;
+            }
+
+            window.addEventListener('dragenter', function (e) {
+                if (isSavingDrop || !isExternalFileDrag(e)) return;
+                // Sayfa içinde özel bir yerel dropzone aktifse müdahale etme
+                if (e.target && e.target.closest && e.target.closest('.dms-dropzone, [data-local-dropzone="1"]')) return;
+                e.preventDefault();
+                dragDepth++;
+                if (dragDepth === 1) showOverlay();
+            });
+
+            window.addEventListener('dragover', function (e) {
+                if (!overlay.classList.contains('is-visible') && !isExternalFileDrag(e)) return;
+                if (e.target && e.target.closest && e.target.closest('.dms-dropzone, [data-local-dropzone="1"]')) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+            });
+
+            window.addEventListener('dragleave', function (e) {
+                if (!overlay.classList.contains('is-visible')) return;
+                dragDepth--;
+                if (dragDepth <= 0 || e.relatedTarget === null) {
+                    hideOverlay();
+                }
+            });
+
+            window.addEventListener('blur', hideOverlay);
+            window.addEventListener('dragend', hideOverlay);
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && overlay.classList.contains('is-visible')) {
+                    hideOverlay();
+                }
+            });
+
+            window.addEventListener('drop', async function (e) {
+                if (!overlay.classList.contains('is-visible')) return;
+                if (e.target && e.target.closest && e.target.closest('.dms-dropzone, [data-local-dropzone="1"]')) return;
+                e.preventDefault();
+                e.stopPropagation();
+
+                const files = extractDroppedFiles(e.dataTransfer);
+                if (files.length === 0) {
+                    hideOverlay();
+                    if (window.DmsToast) {
+                        window.DmsToast('Yalnızca dosya bırakabilirsiniz (boş klasör aktarılamaz).', 'warning');
+                    }
+                    return;
+                }
+
+                isSavingDrop = true;
+                if (titleEl) titleEl.textContent = files.length + ' dosya hazırlanıyor...';
+                if (subEl) subEl.textContent = 'Yükleme ekranına yönlendiriliyorsunuz...';
+
+                const ctx = window.DMS_DROP_CONTEXT || null;
+                const targetUrl = new URL(window.DMS_CREATE_DOC_URL, window.location.origin);
+                if (ctx && ctx.folderId) {
+                    targetUrl.searchParams.set('folder_id', String(ctx.folderId));
+                }
+                targetUrl.searchParams.set('from_drop', '1');
+
+                try {
+                    await window.DmsDropBridge.save(files, {
+                        folderId: ctx && ctx.folderId ? ctx.folderId : null,
+                        folderName: ctx && ctx.folderName ? ctx.folderName : null
+                    });
+                    window.location.href = targetUrl.toString();
+                } catch (err) {
+                    console.error('[DMS Global Drop] Aktarım hatası:', err);
+                    isSavingDrop = false;
+                    hideOverlay();
+                    if (window.DmsToast) {
+                        window.DmsToast('Dosyalar tarayıcı hafızasına aktarılamadı, lütfen yükleme ekranından seçin.', 'warning');
+                    }
+                    window.location.href = targetUrl.toString();
+                }
+            });
+        })();
+
+        // =========================================================================
+        // 8. KİŞİSEL ÇALIŞMA MASASI — KLASÖR SABİTLEME & SON BAKTIKLARIM
+        // =========================================================================
+        (function initWorkspaceTools() {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+            // A. Üst Bar "Son Baktıklarım" Açılır Menü
+            const recentBtn = document.getElementById('dmsRecentBtn');
+            const recentDrop = document.getElementById('dmsRecentDropdown');
+            const clearRecentBtn = document.getElementById('dmsClearRecentBtn');
+            const recentListBody = document.getElementById('dmsRecentListBody');
+
+            if (recentBtn && recentDrop) {
+                recentBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    recentDrop.classList.toggle('open');
+                });
+                document.addEventListener('click', function (e) {
+                    if (!recentDrop.contains(e.target) && !recentBtn.contains(e.target)) {
+                        recentDrop.classList.remove('open');
+                    }
+                });
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') recentDrop.classList.remove('open');
+                });
+            }
+
+            if (clearRecentBtn && window.DMS_CLEAR_RECENT_URL) {
+                clearRecentBtn.addEventListener('click', async function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    try {
+                        const res = await fetch(window.DMS_CLEAR_RECENT_URL, {
+                            method: 'DELETE',
+                            headers: {
+                                'X-CSRF-TOKEN': csrfToken,
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest'
+                            }
+                        });
+                        if (res.ok) {
+                            if (recentListBody) {
+                                recentListBody.innerHTML = '<div class="dms-recent-empty">Henüz gezdiğiniz bir belge veya klasör yok.</div>';
+                            }
+                            clearRecentBtn.remove();
+                            const dashRecentRow = document.getElementById('dmsDashboardRecentRow');
+                            if (dashRecentRow) dashRecentRow.remove();
+                            window.DmsToast('Son baktıklarınız temizlendi.', 'info', 2500);
+                        }
+                    } catch (_) {}
+                });
+            }
+
+            // B. Klasör Sabitle / Kaldır (AJAX + Sol Menü Canlı Senkronizasyon)
+            function syncSidebarPin(folder, isPinned) {
+                const wrap = document.getElementById('dmsSidebarPinnedWrap');
+                const list = document.getElementById('dmsSidebarPinnedList');
+                if (!wrap || !list || !folder || !folder.id) return;
+
+                const existing = list.querySelector(`.dms-sidebar-pin-item[data-pin-folder-id="${folder.id}"]`);
+                if (isPinned) {
+                    if (!existing) {
+                        const li = document.createElement('li');
+                        li.className = 'dms-sidebar-pin-item';
+                        li.setAttribute('data-pin-folder-id', String(folder.id));
+                        li.innerHTML = `
+                            <a href="${escapeHtml(folder.url)}" class="nav-link" style="padding-right: 28px; position: relative;" title="${escapeHtml(folder.name)}">
+                                <i data-lucide="pin" class="nav-icon" style="width: 15px; height: 15px; color: #f59e0b;"></i>
+                                <span class="nav-text" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(folder.name)}</span>
+                            </a>
+                            <button type="button" class="dms-sidebar-unpin-btn dms-pin-folder-btn"
+                                data-folder-id="${escapeHtml(folder.id)}"
+                                data-folder-name="${escapeHtml(folder.name)}"
+                                title="Sabitlemeyi Kaldır">&times;</button>
+                        `;
+                        list.appendChild(li);
+                        if (window.lucide) window.lucide.createIcons();
+                    }
+                    wrap.style.display = '';
+                } else {
+                    if (existing) existing.remove();
+                    if (list.querySelectorAll('.dms-sidebar-pin-item').length === 0) {
+                        wrap.style.display = 'none';
+                    }
+                }
+            }
+
+            document.addEventListener('click', async function (e) {
+                const btn = e.target.closest('.dms-pin-folder-btn');
+                if (!btn || !window.DMS_PIN_FOLDER_BASE_URL) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                const folderId = btn.getAttribute('data-folder-id');
+                if (!folderId || btn.dataset.pinBusy === '1') return;
+                btn.dataset.pinBusy = '1';
+
+                try {
+                    const res = await fetch(`${window.DMS_PIN_FOLDER_BASE_URL}/${encodeURIComponent(folderId)}/pin`, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': csrfToken,
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        }
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        window.DmsToast(data.message || 'Sabitleme işlemi yapılamadı.', 'warning', 3800);
+                        return;
+                    }
+
+                    const isPinned = Boolean(data.pinned);
+                    document.querySelectorAll(`.dms-pin-folder-btn[data-folder-id="${folderId}"]`).forEach(el => {
+                        if (el.classList.contains('dms-sidebar-unpin-btn')) return;
+                        el.classList.toggle('is-pinned', isPinned);
+                        el.title = isPinned ? 'Sabitlemeyi Kaldır' : 'Sol Menüye ve Çalışma Masasına Sabitle';
+                        const lbl = el.querySelector('.dms-pin-label');
+                        if (lbl) lbl.textContent = isPinned ? 'Sabitlendi' : 'Sabitle';
+                    });
+
+                    syncSidebarPin(data.folder, isPinned);
+                    window.DmsToast(data.message, isPinned ? 'success' : 'info', 3000);
+                } catch (_) {
+                    window.DmsToast('Bağlantı hatası nedeniyle sabitleme güncellenemedi.', 'error');
+                } finally {
+                    btn.dataset.pinBusy = '0';
+                }
+            });
         })();
     });
 })();

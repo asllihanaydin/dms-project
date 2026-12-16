@@ -29,6 +29,9 @@
     </div>
 
     <div class="file-explorer-container">
+        @php
+            $dmsPinnedIds = app(\App\Services\UserWorkspaceService::class)->getWorkspaceData(auth()->user())['pinned_folder_ids'] ?? [];
+        @endphp
         @if (isset($folders) && $folders->count() > 0)
             <div class="explorer-grid"
                 style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px;">
@@ -79,12 +82,24 @@
 
                         <div
                             style="background: #f8fafc; border-top: 1px solid var(--border-color); padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-sm btn-outline-primary"
-                                onclick="window.openFolderShareModal(@js($folder->name), @js(route('folders.share', $folder->id)))"
-                                title="{{ __('Bu Klasörü ve Alt Klasörlerini Dış Paydaş ile Paylaş') }}"
-                                style="padding: 6px 12px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; background: #fff; font-weight: 600;">
-                                <i data-lucide="share-2" style="width: 15px;"></i> {{ __('Bilgilendirmede Bulun') }}
-                            </button>
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                @php $isRootPinned = in_array($folder->id, $dmsPinnedIds, true); @endphp
+                                <button type="button"
+                                    class="btn btn-sm dms-pin-folder-btn {{ $isRootPinned ? 'is-pinned' : '' }}"
+                                    data-folder-id="{{ $folder->id }}"
+                                    data-folder-name="{{ $folder->name }}"
+                                    title="{{ $isRootPinned ? __('Sabitlemeyi Kaldır') : __('Sol Menüye ve Çalışma Masasına Sabitle') }}">
+                                    <i data-lucide="pin" style="width: 14px; height: 14px;"></i>
+                                    <span class="dms-pin-label">{{ $isRootPinned ? __('Sabitlendi') : __('Sabitle') }}</span>
+                                </button>
+
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                    onclick="window.openFolderShareModal(@js($folder->name), @js(route('folders.share', $folder->id)))"
+                                    title="{{ __('Bu Klasörü ve Alt Klasörlerini Dış Paydaş ile Paylaş') }}"
+                                    style="padding: 6px 12px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; background: #fff; font-weight: 600;">
+                                    <i data-lucide="share-2" style="width: 15px;"></i> {{ __('Bilgilendirmede Bulun') }}
+                                </button>
+                            </div>
 
                             @can('delete', $folder)
                                 <form action="{{ route('folders.destroy', $folder->id) }}" method="POST" style="margin: 0;"

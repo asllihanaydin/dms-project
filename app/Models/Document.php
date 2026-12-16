@@ -157,13 +157,42 @@ class Document extends Model
             ->pluck('category')
             ->toArray();
 
-        // Çok Gizli Belge Yetkisi
-        $hasStrictlyConfidential = $user->hasPermissionTo('document.view_strictly_confidential') ||
-            $delegators->contains(function (User $d) {
-                return $d->hasPermissionTo('document.view_strictly_confidential');
-            });
+        // Özel gizlilik seviyeleri için (strictly_confidential, board_only vb.) dinamik yetki listesi
+        $configuredPrivacyLevels = array_keys((array) SystemSetting::getByKey('privacy_levels', [
+            'public' => 'Herkese Açık',
+            'confidential' => 'Departmana Özel',
+            'strictly_confidential' => 'Çok Gizli',
+        ]));
+        $customPrivacyLevels = array_values(array_diff($configuredPrivacyLevels, ['public', 'confidential']));
+        if (!in_array('strictly_confidential', $customPrivacyLevels, true)) {
+            $customPrivacyLevels[] = 'strictly_confidential';
+        }
 
-        return $query->where(function ($q) use ($allUserIds, $allDeptIds, $allowedDocumentTypeNames, $hasStrictlyConfidential) {
+        $allowedCustomPrivacyLevels = [];
+        foreach ($customPrivacyLevels as $levelKey) {
+            $permName = 'document.view_' . strtolower((string) $levelKey);
+            $hasClearance = false;
+            try {
+                $hasClearance = $user->hasPermissionTo($permName);
+            } catch (\Throwable $e) {
+            }
+            if (!$hasClearance && $delegators->isNotEmpty()) {
+                $hasClearance = $delegators->contains(function (User $d) use ($permName) {
+                    try {
+                        return $d->hasPermissionTo($permName);
+                    } catch (\Throwable $e) {
+                        return false;
+                    }
+                });
+            }
+            if ($hasClearance) {
+                $allowedCustomPrivacyLevels[] = (string) $levelKey;
+            }
+        }
+
+        $allDeptIds = array_values(array_unique(array_filter(array_map('intval', $allDeptIds))));
+
+        return $query->where(function ($q) use ($allUserIds, $allDeptIds, $allowedDocumentTypeNames, $allowedCustomPrivacyLevels) {
 
             // KURAL A: DİREKT ERİŞİM HAKLARI (Taslak dahil her şeyi görür)
             $q->whereHas('versions', function ($versionQuery) use ($allUserIds) {
@@ -176,67 +205,90 @@ class Document extends Model
                     $s->whereIn('users.id', $allUserIds); // Granular (VIP)
                 })
 
-                // KURAL B: YAYINLANMIŞ BELGELER İÇİN "DEPARTMAN İZOLASYONU" VE "MATRİS" KESİŞİMİ (AND)
-                ->orWhere(function ($subQ) use ($allDeptIds, $allowedDocumentTypeNames, $hasStrictlyConfidential) {
+                // KURAL B: YAYINLANMIŞ BELGELER İÇİN "DEPARTMAN İZOLASYONU" VE "GİZLİLİK/MATRİS" KESİŞİMİ (AND)
+                ->orWhere(function ($subQ) use ($allUserIds, $allDeptIds, $allowedDocumentTypeNames, $allowedCustomPrivacyLevels) {
 
                     // Sadece onaylanmış/yayınlanmış/arşivlenmiş belgeler bu genel kurala girer
                     $subQ->whereIn('status', ['published', 'approved', 'archived'])
 
-                        // 1. ŞART: KESİN DEPARTMAN İZOLASYONU
-                        ->where(function ($deptQ) use ($allDeptIds) {
+                        // 1. ŞART: KESİN KLASÖR / DEPARTMAN İZOLASYONU
+                        ->where(function ($deptQ) use ($allUserIds, $allDeptIds) {
                             // Klasörü varsa Klasörün Departmanına Bak
-                            $deptQ->whereHas('folder', function ($folderQ) use ($allDeptIds) {
-                                $folderQ->where(function ($fq) use ($allDeptIds) {
+                            $deptQ->whereHas('folder', function ($folderQ) use ($allUserIds, $allDeptIds) {
+                                $folderQ->where(function ($fq) use ($allUserIds, $allDeptIds) {
                                     $fq->doesntHave('departments') // Global Klasör
-                                        ->orWhereHas('departments', function ($dq) use ($allDeptIds) {
+                                        ->orWhereHas('specificUsers', function ($sq) use ($allUserIds) {
+                                            $sq->whereIn('users.id', $allUserIds); // Klasör düzeyinde VIP erişim
+                                        });
+                                    if (!empty($allDeptIds)) {
+                                        $fq->orWhereHas('departments', function ($dq) use ($allDeptIds) {
                                             $dq->whereIn('departments.id', $allDeptIds); // Kullanıcının Departmanı
                                         });
+                                    }
                                 });
                             })
                                 // Klasörü yoksa Belgenin Kendi Departmanına Bak
                                 ->orWhere(function ($noFolderQ) use ($allDeptIds) {
                                     $noFolderQ->whereNull('folder_id')
                                         ->where(function ($rq) use ($allDeptIds) {
-                                            $rq->whereNull('related_department_id') // Global Belge
-                                                ->orWhereIn('related_department_id', $allDeptIds); // Kullanıcının Departmanı
+                                            $rq->whereNull('related_department_id'); // Global Belge
+                                            if (!empty($allDeptIds)) {
+                                                $rq->orWhereIn('related_department_id', $allDeptIds); // Kullanıcının Departmanı
+                                            }
                                         });
                                 });
                         })
 
-                        // 2. ŞART: GİZLİLİK VE MATRİS (Departmandan geçtikten sonra bu da eşleşmeli)
-                        ->where(function ($privacyQ) use ($allowedDocumentTypeNames, $hasStrictlyConfidential, $allDeptIds) {
+                        // 2. ŞART: GİZLİLİK VE MATRİS (DocumentPolicy::view ile %100 Senkronize — Dallar Birbirinden İzole!)
+                        ->where(function ($privacyQ) use ($allowedDocumentTypeNames, $allowedCustomPrivacyLevels, $allDeptIds) {
 
-                            // Çok Gizli Kontrolü
-                            if (!$hasStrictlyConfidential) {
-                                $privacyQ->where('privacy_level', '!=', 'strictly_confidential');
-                            }
+                            // DAL 1: HERKESE AÇIK (public) -> Klasör duvarını geçen herkes görür
+                            $privacyQ->where('privacy_level', 'public')
 
-                            $privacyQ->where(function ($matrixQ) use ($allowedDocumentTypeNames, $allDeptIds) {
-
-                                // YENİ EKLENEN KISIM: 
-                                // "public" ve "confidential" belgeler için mantığı ayırdık.
-                                $matrixQ->where('privacy_level', 'public') // Herkese açıklar doğrudan geçer
-
-                                    ->orWhere(function ($confQ) use ($allDeptIds) {
-                                        // confidential olanlar için, belgenin veya bulunduğu klasörün 
-                                        // departmanının, KULLANICININ DEPARTMANIYLA EŞLEŞMESİNİ GÜVENCE ALTINA AL
-                                        $confQ->where('privacy_level', 'confidential')
-                                            ->where(function ($deptCheck) use ($allDeptIds) {
-                                                // Klasörlü ise
-                                                $deptCheck->whereHas('folder.departments', function ($q) use ($allDeptIds) {
-                                                    $q->whereIn('departments.id', $allDeptIds);
-                                                })
-                                                    // Klasörsüz ise
-                                                    ->orWhereIn('related_department_id', $allDeptIds);
+                                // DAL 2: DEPARTMANA ÖZEL (confidential) -> YALNIZCA belgenin kendi departmanı (Fail-Closed)
+                                ->orWhere(function ($confQ) use ($allDeptIds) {
+                                    $confQ->where('privacy_level', 'confidential');
+                                    if (empty($allDeptIds)) {
+                                        $confQ->whereRaw('1 = 0');
+                                        return;
+                                    }
+                                    $confQ->where(function ($deptCheck) use ($allDeptIds) {
+                                        // Belgenin departmanı tanımlıysa KESİNLİKLE kullanıcının departmanı eşleşmeli
+                                        $deptCheck->whereIn('related_department_id', $allDeptIds)
+                                            // Geriye dönük uyumluluk: related_department_id NULL kalmış eski kayıtlar
+                                            ->orWhere(function ($legacyNullDept) use ($allDeptIds) {
+                                                $legacyNullDept->whereNull('related_department_id')
+                                                    ->where(function ($legacyCheck) use ($allDeptIds) {
+                                                        $legacyCheck->whereHas('folder.departments', function ($q) use ($allDeptIds) {
+                                                            $q->whereIn('departments.id', $allDeptIds);
+                                                        })->orWhere(function ($globalLegacy) use ($allDeptIds) {
+                                                            $globalLegacy->whereDoesntHave('folder.departments')
+                                                                ->whereHas('versions.createdBy', function ($uq) use ($allDeptIds) {
+                                                                    $uq->whereIn('department_id', $allDeptIds);
+                                                                });
+                                                        });
+                                                    });
                                             });
-                                    })
+                                    });
+                                })
 
-                                    // Matris yetkisi aranan durumlar (Diğer gizlilik seviyeleri)
-                                    ->orWhereHas('documentType', function ($typeQ) use ($allowedDocumentTypeNames) {
-                                        $typeQ->whereIn('name', $allowedDocumentTypeNames);
-                                    })
-                                    ->orWhereNull('document_type_id');
-                            });
+                                // DAL 3: ÖZEL GİZLİLİK SEVİYELERİ (strictly_confidential, board_only vb.) -> Dinamik Yetki + 3D Matris
+                                ->orWhere(function ($customPrivQ) use ($allowedDocumentTypeNames, $allowedCustomPrivacyLevels) {
+                                    $customPrivQ->whereNotIn('privacy_level', ['public', 'confidential']);
+                                    if (empty($allowedCustomPrivacyLevels)) {
+                                        $customPrivQ->whereRaw('1 = 0');
+                                        return;
+                                    }
+                                    $customPrivQ->whereIn('privacy_level', $allowedCustomPrivacyLevels)
+                                        ->where(function ($typeMatrixQ) use ($allowedDocumentTypeNames) {
+                                            $typeMatrixQ->whereNull('document_type_id');
+                                            if (!empty($allowedDocumentTypeNames)) {
+                                                $typeMatrixQ->orWhereHas('documentType', function ($typeQ) use ($allowedDocumentTypeNames) {
+                                                    $typeQ->whereIn('name', $allowedDocumentTypeNames);
+                                                });
+                                            }
+                                        });
+                                });
                         });
                 });
         });
@@ -322,18 +374,23 @@ class Document extends Model
 
         return $query->where(function ($q) use ($likeTerm, $fullTextBooleanQuery) {
             $q->where('title', 'LIKE', $likeTerm)
-                ->orWhere('document_number', 'LIKE', $likeTerm);
+                ->orWhere('document_number', 'LIKE', $likeTerm)
+                ->orWhere('metadata', 'LIKE', $likeTerm)
+                ->orWhere('validity_description', 'LIKE', $likeTerm)
+                ->orWhere('ocr_text', 'LIKE', $likeTerm);
 
             if ($fullTextBooleanQuery !== null) {
                 $q->orWhereRaw('MATCH(ocr_text) AGAINST(? IN BOOLEAN MODE)', [$fullTextBooleanQuery]);
-            } else {
-                $q->orWhere('ocr_text', 'LIKE', $likeTerm);
             }
 
             // Doküman Tipi adında arama
             $q->orWhereHas('documentType', function ($typeQuery) use ($likeTerm) {
                 $typeQuery->where('name', 'LIKE', $likeTerm);
             })
+                // Etiket adında arama
+                ->orWhereHas('tags', function ($tagQuery) use ($likeTerm) {
+                    $tagQuery->where('name', 'LIKE', $likeTerm);
+                })
                 // Klasör adında arama
                 ->orWhereHas('folder', function ($folderQuery) use ($likeTerm) {
                     $folderQuery->where('name', 'LIKE', $likeTerm);

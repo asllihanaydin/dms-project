@@ -1,6 +1,21 @@
 @extends('layouts.app')
 
 @section('content')
+    @if (request()->filled('folder_id') && isset($flatFolders[request('folder_id')]))
+        @php
+            $activeFilterFolderId = (int) request('folder_id');
+            $activeFilterFolderPath = (string) $flatFolders[$activeFilterFolderId];
+            $activeFilterFolderParts = explode(' > ', $activeFilterFolderPath);
+            $activeFilterFolderName = end($activeFilterFolderParts);
+        @endphp
+        <script>
+            window.DMS_DROP_CONTEXT = {
+                folderId: @json($activeFilterFolderId),
+                folderName: @json($activeFilterFolderName),
+                breadcrumb: @json(str_replace(' > ', ' › ', $activeFilterFolderPath))
+            };
+        </script>
+    @endif
     <div class="page-header flex-between mb-20" style="flex-wrap: wrap; gap: 20px;">
         <div>
             <h1 class="page-title" style="font-size: 1.8rem; color: var(--primary-color);">📂

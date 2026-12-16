@@ -17,43 +17,9 @@ class DocumentAttachmentService
 {
     private function validateMimeType(UploadedFile $file): void
     {
-        $allowedExtensions = (array) config('dms.uploads.allowed_extensions', [
-            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'udf', 'html'
-        ]);
-        foreach (['html', 'udf'] as $extra) {
-            if (!in_array($extra, $allowedExtensions, true)) {
-                $allowedExtensions[] = $extra;
-            }
-        }
-
-        $ext = strtolower($file->getClientOriginalExtension());
-        if ($ext === 'udf') {
-            if (!app(UdfParserService::class)->validateUdfUpload($file)) {
-                throw new Exception("Geçersiz UYAP (.udf) dosyası.");
-            }
-            return;
-        }
-
-        $allowedMimes = [
-            'application/pdf',
-            'image/jpeg',
-            'image/png',
-            'application/msword',
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'application/vnd.ms-excel',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'application/zip',
-            'application/x-zip-compressed',
-            'application/x-rar-compressed',
-            'application/vnd.rar',
-            'text/html',
-            'text/plain',
-        ];
-
-        $detectedMime = $file->getMimeType();
-
-        if (!in_array($ext, $allowedExtensions) || ($detectedMime && !in_array($detectedMime, $allowedMimes))) {
-            throw new Exception("Bu dosya formatının ({$ext}) ek olarak yüklenmesine izin verilmiyor.");
+        $error = app(UploadFileSecurityService::class)->validateUploadedFile($file);
+        if ($error !== null) {
+            throw new Exception($error);
         }
     }
 

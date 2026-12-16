@@ -67,6 +67,13 @@ class WorkflowActionRequired extends Notification implements ShouldQueue
                 ->greeting('Merhaba,')
                 ->line(new HtmlString(nl2br(e($body))))
                 ->action('Belgeyi İncele ve Onayla', $actionUrl);
+        } elseif ($this->actionType === 'reminder') {
+            return (new MailMessage)
+                ->subject("Onay Hatırlatması: {$this->document->document_number} — {$this->document->title}")
+                ->greeting("Merhaba {$notifiable->name},")
+                ->line($this->comment ?: "'{$this->document->title}' başlıklı belge iş akışı kapsamında onayınızı beklemektedir.")
+                ->line("**Belge Kodu:** {$this->document->document_number}")
+                ->action('Belgeyi İncele ve Onayla', $actionUrl);
         } elseif ($this->actionType === 'approved') {
             return (new MailMessage)
                 ->subject("DMS İş Akışı: {$this->document->document_number}")
@@ -96,6 +103,7 @@ class WorkflowActionRequired extends Notification implements ShouldQueue
     {
         $title = match ($this->actionType) {
             'pending_your_approval' => "İşlem Bekleyen Belge",
+            'reminder' => "Onay Hatırlatması",
             'approved' => "Belge Onaylandı",
             'rejected' => "Belge Reddedildi",
             default => "İş Akışı Bildirimi",
@@ -105,6 +113,7 @@ class WorkflowActionRequired extends Notification implements ShouldQueue
         // Blade üzerinde anlık çevrilecek şablonları (key) gönderiyoruz.
         $messageKey = match ($this->actionType) {
             'pending_your_approval' => ":doc_title onayınızı bekliyor.",
+            'reminder' => "Hatırlatma: :doc_title onayınızı bekliyor.",
             'approved' => ":doc_title tüm onaylardan geçti.",
             'rejected' => ":doc_title reddedildi. Sebep: :comment",
             default => "İşlem yapıldı: :doc_title",
@@ -112,6 +121,7 @@ class WorkflowActionRequired extends Notification implements ShouldQueue
 
         $icon = match ($this->actionType) {
             'pending_your_approval' => "⚡",
+            'reminder' => "🔔",
             'approved' => "✅",
             'rejected' => "❌",
             default => "🔄",
@@ -128,6 +138,7 @@ class WorkflowActionRequired extends Notification implements ShouldQueue
             // Eski bildirimler hata vermesin diye statik metni yedek olarak tutmaya devam ediyoruz (Geriye Dönük Uyumluluk)
             'message' => match ($this->actionType) {
                 'pending_your_approval' => "{$this->document->title} onayınızı bekliyor.",
+                'reminder' => "Hatırlatma: {$this->document->title} onayınızı bekliyor." . ($this->comment ? " ({$this->comment})" : ''),
                 'approved' => "{$this->document->title} tüm onaylardan geçti.",
                 'rejected' => "{$this->document->title} reddedildi. Sebep: {$this->comment}",
                 default => "İşlem yapıldı: {$this->document->title}",

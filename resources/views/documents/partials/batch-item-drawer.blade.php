@@ -53,14 +53,29 @@
 
                     <div>
                         <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
-                            {{ __('İlgili Departman (Opsiyonel)') }}
+                            {{ __('İlgili Departman') }}
                         </label>
-                        <select id="drawerDepartmentId" class="form-control" style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
-                            <option value="">{{ __('-- Klasörden Miras --') }}</option>
-                            @foreach ($departments as $dept)
-                                <option value="{{ $dept->id }}">{{ $dept->name }}</option>
-                            @endforeach
-                        </select>
+                        @if (!empty($canSelectAnyDepartment))
+                            <select id="drawerDepartmentId" class="form-control" style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
+                                <option value="">{{ __('-- Otomatik (Klasör / Yükleyen Departman) --') }}</option>
+                                @foreach ($departments as $dept)
+                                    <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                                @endforeach
+                            </select>
+                        @elseif ($departments->count() > 1)
+                            <select id="drawerDepartmentId" class="form-control" style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
+                                <option value="">{{ __('Otomatik') }} ({{ auth()->user()->department?->name ?? __('Kendi Departmanınız') }})</option>
+                                @foreach ($departments as $dept)
+                                    <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                                @endforeach
+                            </select>
+                        @else
+                            <input type="hidden" id="drawerDepartmentId" value="{{ auth()->user()->department_id ?? '' }}">
+                            <div style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.84rem; background: #f8fafc; color: #334155; display: flex; align-items: center; gap: 6px;">
+                                <i data-lucide="building-2" style="width: 14px; color: #2563eb; flex-shrink: 0;"></i>
+                                <span>{{ auth()->user()->department?->name ?? __('Klasörden Otomatik') }}</span>
+                            </div>
+                        @endif
                     </div>
                 </div>
 

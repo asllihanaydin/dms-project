@@ -27,23 +27,15 @@ class DocumentObserver
 
     /**
      * Belge veritabanına KAYDEDİLMEDEN HEMEN ÖNCE çalışır.
-     * Klasörden Departman Kalıtımını (Inheritance) Pivot tablodan çekerek zorunlu kılar.
+     * İlgili departmanı akıllı ve güvenli kurallarla (DocumentDepartmentResolver) çözer:
+     * - Tek departmanlı izole klasörlerde o departmanı korur.
+     * - Çoklu departmanlı klasörlerde asla rastgele ilk departmanı atamaz; yükleyenin/seçilenin departmanını kullanır.
+     * - Global klasörlerde standart kullanıcılar için kullanıcının kendi departmanını otomatik atar.
      */
     public function saving(Document $document): void
     {
-        if ($document->folder_id) {
-            // Klasörü, pivot tablosundaki departmanlarıyla birlikte çek
-            $folder = Folder::with('departments')->find($document->folder_id);
-
-            // Klasöre atanmış en az 1 departman varsa, ilkini alıp belgenin meta verisine kalıtımla aktar
-            if ($folder && $folder->departments->isNotEmpty()) {
-                $firstDepartment = $folder->departments->first();
-                $document->related_department_id = $firstDepartment->id;
-            } else {
-                // Eğer "Departmansız Ana Klasör" ise belge de departmansız (Tüm şirkete açık) kalsın
-                $document->related_department_id = null;
-            }
-        }
+        $resolver = app(\App\Services\DocumentDepartmentResolver::class);
+        $document->related_department_id = $resolver->resolveForDocument($document);
     }
 
     /**

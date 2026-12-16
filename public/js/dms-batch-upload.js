@@ -49,6 +49,52 @@
             this.initTomSelects();
             this.bindEvents();
             this.updateStatsAndToolbar();
+            this.consumeGlobalDroppedFiles();
+        }
+
+        async consumeGlobalDroppedFiles() {
+            if (!window.DmsDropBridge || typeof window.DmsDropBridge.consume !== 'function') {
+                return;
+            }
+            try {
+                const payload = await window.DmsDropBridge.consume();
+                if (!payload || !Array.isArray(payload.files) || payload.files.length === 0) {
+                    return;
+                }
+
+                // Hedef klasör bilgisi geldiyse yan panelde seçili olduğundan emin ol
+                if (payload.folderId && this.bulkFolderId) {
+                    const targetVal = String(payload.folderId);
+                    if (this.bulkFolderId.value !== targetVal) {
+                        this.bulkFolderId.value = targetVal;
+                        this.bulkFolderId.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                }
+
+                // URL'deki ?from_drop=1 parametresini temizle (sayfa yenilenirse temiz kalsın)
+                try {
+                    const cleanUrl = new URL(window.location.href);
+                    if (cleanUrl.searchParams.has('from_drop')) {
+                        cleanUrl.searchParams.delete('from_drop');
+                        window.history.replaceState({}, '', cleanUrl.toString());
+                    }
+                } catch (_) {}
+
+                // Bırakılan dosyaları doğrudan toplu yükleme motoruna aktar
+                this.handleFilesAdded(payload.files);
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+
+                if (window.DmsToast) {
+                    const msg = payload.folderName
+                        ? `${payload.files.length} dosya "${payload.folderName}" klasörü için hazırlandı!`
+                        : `${payload.files.length} dosya yüklenecek şekilde hazırlandı. Sağ panelden hedef klasörü seçebilirsiniz.`;
+                    window.DmsToast(msg, 'success', 4800);
+                }
+            } catch (err) {
+                console.error('[DMS Drop Bridge] Bırakılan dosyalar yüklenemedi:', err);
+            }
         }
 
         preloadDocTypeCustomFields() {
@@ -250,6 +296,21 @@
                 this.dropzone.addEventListener('drop', e => {
                     if (this.isUploading) return;
                     if (e.dataTransfer?.files?.length) {
+                        this.handleFilesAdded(Array.from(e.dataTransfer.files));
+                    }
+                });
+
+                // /documents/create sayfasında dropzone dışına bırakılan dosyaları da güvenle yakala
+                window.addEventListener('dragover', e => {
+                    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+                        e.preventDefault();
+                    }
+                });
+                window.addEventListener('drop', e => {
+                    if (this.isUploading) return;
+                    if (e.target && e.target.closest && e.target.closest('#batchDropzone')) return;
+                    if (e.dataTransfer?.files?.length) {
+                        e.preventDefault();
                         this.handleFilesAdded(Array.from(e.dataTransfer.files));
                     }
                 });
@@ -1205,7 +1266,9 @@
             this.drawerTitleInput.value = item.title;
             this.drawerFolderId.value = item.folderId || this.bulkFolderId?.value || '';
             this.drawerDocumentTypeId.value = item.documentTypeId || this.bulkDocumentTypeId?.value || '';
-            this.drawerDepartmentId.value = item.departmentId || this.bulkDepartmentId?.value || '';
+            if (this.drawerDepartmentId && this.drawerDepartmentId.tagName === 'SELECT') {
+                this.drawerDepartmentId.value = item.departmentId || this.bulkDepartmentId?.value || '';
+            }
             this.drawerPrivacyLevel.value = item.privacyLevel || this.bulkPrivacyLevel?.value || 'confidential';
             this.drawerIsIndefinite.checked = Boolean(item.isIndefinite);
             this.drawerExpireAt.disabled = Boolean(item.isIndefinite);

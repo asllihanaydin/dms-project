@@ -27,6 +27,7 @@ class QuickSearchController extends Controller
         // 1. Yetkiye göre filtrelenmiş Hızlı Sayfa / Komut Kısayolları
         $allCommands = [
             ['label' => 'Ana Ekran (Gösterge Paneli)', 'sub' => 'Genel özet ve bekleyen işler', 'url' => route('dashboard'), 'icon' => 'home', 'perm' => 'menu.dashboard'],
+            ['label' => 'Onay Merkezim', 'sub' => 'Bekleyen onaylar, başlattığım akışlar ve karar geçmişi', 'url' => route('approvals.index'), 'icon' => 'check-square', 'perm' => null],
             ['label' => 'Yeni Belge Yükle', 'sub' => 'Toplu belge veya revizyon yükle', 'url' => route('documents.create'), 'icon' => 'upload-cloud', 'perm' => 'menu.documents'],
             ['label' => 'Tüm Belgeler', 'sub' => 'Belge listesi ve gelişmiş arama', 'url' => route('documents.index'), 'icon' => 'file-text', 'perm' => 'menu.documents'],
             ['label' => 'Doküman Ana Listesi (ISO 10013)', 'sub' => 'Denetim paketi ve ISO ana kayıt listesi', 'url' => route('documents.master-list'), 'icon' => 'clipboard-check', 'perm' => 'menu.documents'],
@@ -71,30 +72,35 @@ class QuickSearchController extends Controller
         }
         $commands = array_slice($commands, 0, $q === '' ? 8 : 5);
 
-        // 2. Belgeler (Yetki kalkanıyla)
+        // 2. Belgeler (Yetki kalkanıyla — Başlık, Kod ve OCR İçeriği + Google tarzı eşleşen özet)
         $documents = [];
         if ($user->can('menu.documents')) {
+            $snippetSvc = $q !== '' ? app(\App\Services\SearchSnippetService::class) : null;
+
             $docQuery = Document::authorizedForUser($user)
-                ->with(['folder:id,name', 'currentVersion:id,document_id,version_number'])
+                ->with(['folder:id,name', 'currentVersion:id,document_id,version_number', 'tags:id,name', 'documentType:id,name,custom_fields'])
                 ->latest('updated_at');
 
             if ($q !== '') {
-                $docQuery->where(function ($sub) use ($q) {
-                    $sub->where('title', 'like', "%{$q}%")
-                        ->orWhere('document_number', 'like', "%{$q}%");
-                });
+                $docQuery->advancedSearch($q);
             }
 
-            $documents = $docQuery->limit($q === '' ? 5 : 8)->get(['id', 'document_number', 'title', 'status', 'folder_id'])
-                ->map(fn (Document $d) => [
-                    'id'              => $d->id,
-                    'document_number' => $d->document_number,
-                    'title'           => $d->title,
-                    'version'         => $d->currentVersion?->version_number ? 'v' . $d->currentVersion->version_number : '',
-                    'folder'          => $d->folder?->name ?? 'Ana Dizin',
-                    'status'          => $d->status,
-                    'url'             => route('documents.show', $d->id),
-                ])->values()->all();
+            $documents = $docQuery->limit($q === '' ? 5 : 8)
+                ->get(['id', 'document_number', 'title', 'status', 'folder_id', 'document_type_id', 'ocr_text', 'metadata', 'validity_description'])
+                ->map(function (Document $d) use ($snippetSvc, $q) {
+                    $snip = $snippetSvc ? $snippetSvc->buildDocumentSnippet($d, $q) : null;
+                    return [
+                        'id'              => $d->id,
+                        'document_number' => $d->document_number,
+                        'title'           => $d->title,
+                        'version'         => $d->currentVersion?->version_number ? 'v' . $d->currentVersion->version_number : '',
+                        'folder'          => $d->folder?->name ?? 'Ana Dizin',
+                        'status'          => $d->status,
+                        'snippet_html'    => $snip ? $snip['html'] : null,
+                        'snippet_source'  => $snip ? $snip['source_label'] : null,
+                        'url'             => route('documents.show', $d->id),
+                    ];
+                })->values()->all();
         }
 
         // 3. Klasörler (FolderPolicy ile yetki kontrollü)

@@ -181,6 +181,10 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/folders/{folder}/permissions', [FolderPermissionController::class, 'store'])->name('folders.permissions.store');
     Route::delete('/folders/{folder}/permissions/{user}', [FolderPermissionController::class, 'destroy'])->name('folders.permissions.destroy');
 
+    // --- KİŞİSEL ÇALIŞMA MASASI (SABİTLENEN KLASÖRLER & SON BAKTIKLARIM) ---
+    Route::post('/workspace/folders/{folder}/pin', [\App\Http\Controllers\UserWorkspaceController::class, 'togglePinFolder'])->name('workspace.folders.pin');
+    Route::delete('/workspace/recent', [\App\Http\Controllers\UserWorkspaceController::class, 'clearRecent'])->name('workspace.recent.clear');
+
     // --- FAVORİLER ---
     Route::get('/favorites/sidebar', [FavoriteController::class, 'sidebar'])->name('favorites.sidebar');
 
@@ -220,6 +224,13 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/{share}/reveal-pin', [\App\Http\Controllers\ExternalShareController::class, 'revealPin'])->name('reveal-pin');
         Route::post('/{share}/regenerate-pin', [\App\Http\Controllers\ExternalShareController::class, 'regeneratePin'])->name('regenerate-pin');
         Route::patch('/{share}', [\App\Http\Controllers\ExternalShareController::class, 'update'])->name('update');
+    });
+
+    // --- MERKEZİ ONAY KUTUSU (APPROVAL CENTER) ---
+    Route::prefix('approvals')->name('approvals.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\ApprovalCenterController::class, 'index'])->name('index');
+        Route::post('/bulk-approve', [\App\Http\Controllers\ApprovalCenterController::class, 'bulkApprove'])->name('bulk-approve');
+        Route::post('/{document}/remind', [\App\Http\Controllers\ApprovalCenterController::class, 'remind'])->name('remind');
     });
 
     // --- DOKÜMAN YÖNETİMİ ---

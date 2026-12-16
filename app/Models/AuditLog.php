@@ -140,6 +140,7 @@ class AuditLog extends Model
             'locked_for_revision' => 'Revizyon İçin Kilitlendi',
             'force_unlocked_by_admin' => 'Kilit Yönetici Tarafından Zorla Açıldı',
             'workflow_started' => 'İş Akışı / Onay Süreci Başlatıldı',
+            'approval_reminder_sent' => 'Onay Hatırlatması Gönderildi',
             'workflow_approved' => 'Onay Verildi',
             'document_approved' => 'Onay / Kontrol Tamamlandı',
             'workflow_rejected' => 'Onay Reddedildi',

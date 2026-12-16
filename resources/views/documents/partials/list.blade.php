@@ -18,7 +18,14 @@
                 </tr>
             </thead>
             <tbody>
+                @php
+                    $activeSearchTerm = trim((string) ($keyword ?? request('q', '')));
+                    $snippetService = $activeSearchTerm !== '' ? app(\App\Services\SearchSnippetService::class) : null;
+                @endphp
                 @forelse($documents as $doc)
+                    @php
+                        $searchSnippet = $snippetService ? $snippetService->buildDocumentSnippet($doc, $activeSearchTerm) : null;
+                    @endphp
                     <tr style="border-bottom: 1px solid var(--border-color); transition: background 0.2s ease;">
 
                         <td style="padding: 13px 4px 12px 12px; vertical-align: top; text-align: center;">
@@ -27,11 +34,11 @@
                                 style="width: 15px; height: 15px; cursor: pointer; accent-color: var(--primary-color); margin-top: 2px;">
                         </td>
 
-                        {{-- 1. DOKÜMAN BİLGİSİ (Numara, Başlık, Yükleyen) --}}
-                        <td style="padding: 12px 10px; vertical-align: top; min-width: 200px; max-width: 340px; overflow-wrap: anywhere;">
+                        {{-- 1. DOKÜMAN BİLGİSİ (Numara, Başlık, Arama İçerik Önizlemesi, Yükleyen) --}}
+                        <td style="padding: 12px 10px; vertical-align: top; min-width: 200px; max-width: 380px; overflow-wrap: anywhere;">
                             <div
                                 style="font-weight: 700; color: var(--primary-color); display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 0.88rem;">
-                                <span>{{ $doc->document_number }}</span>
+                                <span>{!! $snippetService ? $snippetService->highlightText((string) $doc->document_number, $activeSearchTerm) : e($doc->document_number) !!}</span>
                                 @if ($doc->requires_vault)
                                     <i data-lucide="shield-check" style="width: 15px; height: 15px; color: var(--warning-color);"
                                         title="{{ __('Kasa Korumalı') }}"></i>
@@ -50,9 +57,25 @@
                                     style="color: inherit; text-decoration: none; transition: color 0.2s;"
                                     onmouseover="this.style.color='var(--accent-color)'"
                                     onmouseout="this.style.color='inherit'">
-                                    {{ $doc->title }}
+                                    {!! $snippetService ? $snippetService->highlightText((string) $doc->title, $activeSearchTerm) : e($doc->title) !!}
                                 </a>
                             </div>
+
+                            {{-- GOOGLE TARZI İÇERİK ARAMA ÖNİZLEMESİ --}}
+                            @if ($searchSnippet)
+                                <div class="dms-search-snippet">
+                                    <div class="dms-search-snippet-meta">
+                                        <span class="dms-search-snippet-source">
+                                            {{ $searchSnippet['source_type'] === 'content' ? '📄' : ($searchSnippet['source_type'] === 'tag' ? '🏷️' : '📋') }}
+                                            {{ $searchSnippet['source_label'] }}
+                                        </span>
+                                        @if (($searchSnippet['match_count'] ?? 0) > 1)
+                                            <span class="dms-search-snippet-count">{{ $searchSnippet['match_count'] }} {{ __('eşleşme') }}</span>
+                                        @endif
+                                    </div>
+                                    <div class="dms-search-snippet-text">{!! $searchSnippet['html'] !!}</div>
+                                </div>
+                            @endif
                             <div
                                 style="font-size: 0.74rem; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
                                 <i data-lucide="user" style="width: 13px; height: 13px;"></i>

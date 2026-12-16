@@ -25,19 +25,9 @@ class DocumentAttachmentController extends Controller
             if (!$value instanceof UploadedFile) {
                 return;
             }
-            $ext = strtolower($value->getClientOriginalExtension());
-            if ($ext === 'udf') {
-                if (!app(UdfParserService::class)->validateUdfUpload($value)) {
-                    $fail('Geçersiz UYAP (.udf) dosyası.');
-                }
-                return;
-            }
-            $v = Validator::make(
-                ['file' => $value],
-                ['file' => 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html']
-            );
-            if ($v->fails()) {
-                $fail('Ek belge olarak sadece PDF, Word, Excel, Görsel (JPG/PNG), ZIP/RAR, HTML ve UYAP (.udf) yüklenebilir.');
+            $error = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+            if ($error !== null) {
+                $fail($error);
             }
         };
     }

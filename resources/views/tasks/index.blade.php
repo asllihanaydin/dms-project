@@ -420,7 +420,7 @@
                                 <span id="docRequiredStar" class="text-danger" style="display: none;">* (Zorunlu)</span>
                             </label>
                             <input type="file" name="closure_document" id="closureDocumentInput" class="form-control"
-                                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.html"
+                                accept="{{ app(\App\Services\UploadFileSecurityService::class)->acceptAttribute() }}"
                                 style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); background: #f8fafc;">
                         </div>
                     </div>
@@ -583,8 +583,8 @@
                                         <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block; color:var(--text-color);">Geçiş Notu (Opsiyonel)</label>
                                         <textarea id="swal-transition-note" class="form-control" placeholder="Örn: Evraklar kontrol edildi, uygundur..." style="width: 100%; border-radius: 8px; padding: 12px; min-height: 80px; border: 1px solid #cbd5e1; outline: none; margin-bottom: 15px;"></textarea>
                                         
-                                        <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block; color:var(--text-color);">Ek Belge Yükle (PDF, Excel, JPG, UDF - Max 20MB)</label>
-                                        <input type="file" id="swal-attachment-file" class="form-control" accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.udf" style="width: 100%; border-radius: 8px; padding: 8px; border: 1px dashed #94a3b8; background: #f8fafc; font-size: 0.85rem;">
+                                        <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block; color:var(--text-color);">Ek Belge Yükle (PDF, Word, Excel, Görsel, UDF - Max 20MB)</label>
+                                        <input type="file" id="swal-attachment-file" class="form-control" accept="{{ app(\App\Services\UploadFileSecurityService::class)->acceptAttribute() }}" style="width: 100%; border-radius: 8px; padding: 8px; border: 1px dashed #94a3b8; background: #f8fafc; font-size: 0.85rem;">
                                     </div>
                                 `,
                                 icon: 'question',

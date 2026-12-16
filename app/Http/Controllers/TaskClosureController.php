@@ -20,11 +20,24 @@ class TaskClosureController extends Controller
 
         $rules = ['closure_note' => 'nullable|string|max:1000'];
 
+        $closureFileRule = [
+            'file',
+            'max:10240',
+            function ($attribute, $value, $fail) {
+                if ($value instanceof \Illuminate\Http\UploadedFile) {
+                    $err = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+                    if ($err !== null) {
+                        $fail($err);
+                    }
+                }
+            },
+        ];
+
         // Şablonda "Belge Zorunlu" işaretlendiyse Validasyon kurallarını dinamik olarak sıkılaştır!
         if ($task->template->requires_document_on_closure) {
-            $rules['closure_document'] = 'required|file|mimes:pdf,doc,docx,jpg,jpeg,png,html|max:10240'; // Max 10 MB
+            $rules['closure_document'] = array_merge(['required'], $closureFileRule);
         } else {
-            $rules['closure_document'] = 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png,html|max:10240';
+            $rules['closure_document'] = array_merge(['nullable'], $closureFileRule);
         }
 
         $validated = $request->validate($rules);

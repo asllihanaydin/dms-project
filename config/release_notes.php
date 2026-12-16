@@ -70,8 +70,8 @@ return [
             ],
             [
                 'badge'        => 'improved',
-                'title'        => 'Koyu Tema, Kompakt Tablo ve Tam Mobil Uyum',
-                'description'  => 'Üst menüdeki ay/güneş ikonuyla Koyu Tema’ya, satır ikonuyla Kompakt Tablo moduna geçebilirsiniz; tüm ekranlar telefon ve tabletle uyumlu hale getirildi.',
+                'title'        => 'Koyu Tema ve Tam Mobil Uyum',
+                'description'  => 'Üst menüdeki ay/güneş ikonuyla Koyu Tema’ya geçebilirsiniz; tüm ekranlar telefon ve tabletle uyumlu hale getirildi.',
                 'action_label' => '',
                 'action_url'   => '',
             ],

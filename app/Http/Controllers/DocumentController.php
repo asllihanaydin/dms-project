@@ -438,6 +438,9 @@ class DocumentController extends Controller
             $document->document_type_id ? (int) $document->document_type_id : null
         );
 
+        // Kişisel "Son Baktıklarım" geçmişine kaydet
+        app(\App\Services\UserWorkspaceService::class)->recordVisit(Auth::user(), 'document', $document->id);
+
         return view('documents.show', compact(
             'document',
             'breadcrumb',
@@ -478,10 +481,19 @@ class DocumentController extends Controller
             ->orderBy('name')
             ->get();
 
-        $departments = Department::orderBy('name')->get();
-
         /** @var User $user */
         $user = Auth::user();
+        $deptResolver = app(\App\Services\DocumentDepartmentResolver::class);
+        $canSelectAnyDepartment = $deptResolver->isDepartmentAdmin($user);
+        if ($canSelectAnyDepartment) {
+            $departments = Department::orderBy('name')->get();
+        } else {
+            $allowedDeptIds = $deptResolver->getAllowedDepartmentIdsForUser($user);
+            $departments = !empty($allowedDeptIds)
+                ? Department::whereIn('id', $allowedDeptIds)->orderBy('name')->get()
+                : collect();
+        }
+
         $documentTypes = DocumentType::where('is_active', true)
             ->visibleToUser($user)
             ->orderBy('name')
@@ -496,7 +508,7 @@ class DocumentController extends Controller
             $user->department_id ? (int) $user->department_id : null
         );
 
-        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'documentTypes', 'notifiableSuperiors', 'isoStandards', 'approvalTemplates'));
+        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'canSelectAnyDepartment', 'documentTypes', 'notifiableSuperiors', 'isoStandards', 'approvalTemplates'));
     }
 
     /**
@@ -764,7 +776,12 @@ class DocumentController extends Controller
             'strictly_confidential' => 'Çok Gizli'
         ]);
         $tags = Tag::orderBy('name')->get();
-        $departments = Department::orderBy('name')->get();
+        /** @var User $user */
+        $user = Auth::user();
+        $canSelectAnyDepartment = app(\App\Services\DocumentDepartmentResolver::class)->isDepartmentAdmin($user);
+        $departments = $canSelectAnyDepartment
+            ? Department::orderBy('name')->get()
+            : collect();
         $documentTypes = DocumentType::where('is_active', true)
             ->orderBy('name')->get();
 
@@ -784,6 +801,7 @@ class DocumentController extends Controller
             'privacyLevels',
             'tags',
             'departments',
+            'canSelectAnyDepartment',
             'documentTypes',
             'isoStandards',
             'autoMatchedIsoIds'
@@ -803,6 +821,7 @@ class DocumentController extends Controller
             'title' => 'required|string|max:255',
             'folder_id' => 'required|exists:folders,id',
             'document_type_id' => 'required|exists:document_types,id',
+            'related_department_id' => 'nullable|integer|exists:departments,id',
             'privacy_level' => 'required|string',
             'department_retention_years' => 'nullable|integer|min:0',
             'archive_retention_years' => 'nullable|integer|min:0',
@@ -812,6 +831,19 @@ class DocumentController extends Controller
             'validity_description' => 'nullable|string|max:1000',
             'metadata' => 'nullable|array',
         ]);
+
+        /** @var User $actor */
+        $actor = Auth::user();
+        $deptResolver = app(\App\Services\DocumentDepartmentResolver::class);
+        $isDeptAdmin = $deptResolver->isDepartmentAdmin($actor);
+
+        // GÜVENLİK ZIRHI: Klasör değiştiriliyorsa, kullanıcının hedef klasöre yükleme/yönetim yetkisi olmalı
+        if ((int) $document->folder_id !== (int) $validated['folder_id'] && !$isDeptAdmin) {
+            $targetFolder = \App\Models\Folder::findOrFail($validated['folder_id']);
+            if (!$actor->can('uploadDocument', $targetFolder) && !$actor->can('update', $targetFolder)) {
+                return back()->withInput()->with('error', 'Belgeyi seçilen hedef klasöre taşıma yetkiniz bulunmamaktadır.');
+            }
+        }
 
         try {
             DB::transaction(function () use ($validated, $document, $request) {
@@ -855,8 +887,8 @@ class DocumentController extends Controller
                     }
                 }
 
-                // 5. Belgeyi Güncelle (related_department_id OBSERVER TARAFINDAN SENKRONİZE EDİLİR)
-                $document->update([
+                // 5. Belgeyi Güncelle (related_department_id DocumentDepartmentResolver ile güvenli biçimde çözümlenir)
+                $updatePayload = [
                     'title' => $validated['title'],
                     'folder_id' => $validated['folder_id'],
                     'document_number' => $newDocumentNumber,
@@ -868,7 +900,15 @@ class DocumentController extends Controller
                     'review_at' => $validated['review_at'] ?? null,
                     'validity_description' => $validated['validity_description'] ?? null,
                     'metadata' => $mergedMetadata,
-                ]);
+                ];
+
+                if ($isDeptAdmin && $request->has('related_department_id')) {
+                    $updatePayload['related_department_id'] = !empty($validated['related_department_id'])
+                        ? (int) $validated['related_department_id']
+                        : null;
+                }
+
+                $document->update($updatePayload);
 
                 // 6. Etiketleri Güncelle (Sync: Eskileri siler, yenileri ekler)
                 // Not: Değişen tüm alanlar (klasör ve doküman numarası dahil) Auditable trait tarafından tek kayıt olarak loglanır.
@@ -1247,19 +1287,9 @@ class DocumentController extends Controller
                     if (!$value instanceof \Illuminate\Http\UploadedFile) {
                         return;
                     }
-                    $ext = strtolower($value->getClientOriginalExtension());
-                    if ($ext === 'udf') {
-                        if (!app(\App\Services\UdfParserService::class)->validateUdfUpload($value)) {
-                            $fail('Geçersiz UYAP (.udf) dosyası.');
-                        }
-                        return;
-                    }
-                    $validator = \Illuminate\Support\Facades\Validator::make(
-                        ['file' => $value],
-                        ['file' => 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,zip,rar,html']
-                    );
-                    if ($validator->fails()) {
-                        $fail('Sisteme sadece PDF, Word, Excel, JPG, PNG, ZIP/RAR, HTML ve UYAP (.udf) eklenebilir.');
+                    $error = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+                    if ($error !== null) {
+                        $fail($error);
                     }
                 },
             ],

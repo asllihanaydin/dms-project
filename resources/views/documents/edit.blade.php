@@ -107,8 +107,7 @@
                     </div>
                 </div>
 
-                {{-- İlgili Departman siliğinde grid'in bozulmaması için tek sütun yapıldı --}}
-                <div class="form-grid" style="display: grid; grid-template-columns: 1fr; gap: 20px; margin-bottom: 30px;">
+                <div class="form-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px;">
                     <div class="form-group iso-focus-wrap" id="iso-target-document_type_id">
                         <label class="form-label" style="font-weight: 600;">{{ __('Doküman Tipi') }} <span
                                 class="text-danger">*</span></label>
@@ -121,6 +120,33 @@
                                     📄 {{ __($type->name) }}</option>
                             @endforeach
                         </select>
+                    </div>
+
+                    <div class="form-group iso-focus-wrap" id="iso-target-related_department_id">
+                        <label class="form-label" style="font-weight: 600;">{{ __('İlgili Departman') }}</label>
+                        @if (!empty($canSelectAnyDepartment))
+                            <select name="related_department_id" class="form-control"
+                                style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px;">
+                                <option value="">{{ __('-- Otomatik (Klasör / Genel) --') }}</option>
+                                @foreach ($departments as $dept)
+                                    <option value="{{ $dept->id }}"
+                                        {{ old('related_department_id', $document->related_department_id) == $dept->id ? 'selected' : '' }}>
+                                        {{ $dept->name }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <small style="display: block; margin-top: 5px; color: #64748b; font-size: 0.75rem;">
+                                {{ __('Yönetici yetkisiyle belgenin bağlı olduğu departmanı belirleyebilirsiniz (tek departmanlı izole klasörlerde klasör departmanı korunur).') }}
+                            </small>
+                        @else
+                            <div style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; background: #f8fafc; color: var(--text-color); font-weight: 500; display: flex; align-items: center; gap: 8px;">
+                                <i data-lucide="building-2" style="width: 16px; color: #2563eb; flex-shrink: 0;"></i>
+                                <span>{{ $document->relatedDepartment?->name ?? __('Genel (Tüm Şirket)') }}</span>
+                            </div>
+                            <small style="display: block; margin-top: 5px; color: #64748b; font-size: 0.75rem;">
+                                {{ __('Departman bilgisi bilgi güvenliği gereği klasör ve kullanıcı biriminize göre otomatik korunur.') }}
+                            </small>
+                        @endif
                     </div>
                 </div>
 

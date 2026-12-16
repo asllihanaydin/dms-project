@@ -421,7 +421,7 @@ if ($task->template->mandatoryGroup) {
                                 <span id="docRequiredStar" class="text-danger" style="display: none;">* (Zorunlu)</span>
                             </label>
                             <input type="file" name="closure_document" id="closureDocumentInput" class="form-control"
-                                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.html"
+                                accept="{{ app(\App\Services\UploadFileSecurityService::class)->acceptAttribute() }}"
                                 style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); background: #f8fafc;">
                         </div>
                     </div>

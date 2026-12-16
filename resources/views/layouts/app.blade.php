@@ -7,7 +7,6 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>KÖKSAN DMS</title>
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/dms-ui-enhancements.css') }}?v={{ file_exists(public_path('css/dms-ui-enhancements.css')) ? filemtime(public_path('css/dms-ui-enhancements.css')) : '1' }}">
     <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
     <link href="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
     
@@ -21,14 +20,12 @@
         if (localStorage.getItem('dmsTheme') === 'dark') {
             document.documentElement.classList.add('dark-mode');
         }
-        if (localStorage.getItem('dmsCompact') === 'true') {
-            document.documentElement.classList.add('compact-mode');
-        }
     </script>
 
     <script src="https://unpkg.com/lucide@latest"></script>
 
     @stack('styles')
+    <link rel="stylesheet" href="{{ asset('css/dms-ui-enhancements.css') }}?v={{ file_exists(public_path('css/dms-ui-enhancements.css')) ? filemtime(public_path('css/dms-ui-enhancements.css')) : '1' }}">
 
     <style>
         /* Tom Select'in senin modern temana uyması için ufak dokunuşlar */
@@ -136,7 +133,7 @@
         body.guest-mode .app-container {
             display: flex; justify-content: center; align-items: center; min-height: 100vh; background: var(--bg-color);
         }
-        body.guest-mode .sidebar, body.guest-mode .topbar { display: none !important; }
+        body.guest-mode .sidebar, body.guest-mode .modern-sidebar, body.guest-mode .topbar { display: none !important; }
         body.guest-mode .main-content { margin-left: 0 !important; width: 100%; display: flex; justify-content: center; align-items: center; padding: 0; }
         body.guest-mode .content-area { width: 100%; max-width: 1200px; }
 
@@ -296,7 +293,17 @@
 
     <div class="app-container">
         @auth
-            <aside class="modern-sidebar">
+            <aside class="modern-sidebar" id="dmsModernSidebar">
+                <div class="dms-mobile-sidebar-header">
+                    <span class="dms-mobile-sidebar-brand">
+                        <i data-lucide="layers" style="width: 18px; height: 18px; color: #60a5fa;"></i>
+                        <span>KÖKSAN DMS</span>
+                    </span>
+                    <button type="button" id="dmsMobileSidebarCloseBtn" class="dms-mobile-sidebar-close"
+                        aria-label="{{ __('Menüyü Kapat') }}" title="{{ __('Menüyü Kapat') }}">
+                        <i data-lucide="x" style="width: 20px; height: 20px;"></i>
+                    </button>
+                </div>
                 <ul class="sidebar-nav">
                     @can('menu.dashboard')
                         <li class="nav-item">
@@ -306,6 +313,46 @@
                             </a>
                         </li>
                     @endcan
+
+                    @php
+                        $dmsSidebarPendingApprovals = app(\App\Services\DashboardService::class)->getActionablePendingApprovalCount(auth()->user());
+                        $dmsWorkspace = app(\App\Services\UserWorkspaceService::class)->getWorkspaceData(auth()->user());
+                        $dmsPinnedFolders = $dmsWorkspace['pinned_folders'] ?? [];
+                        $dmsRecentItems = $dmsWorkspace['recent_items'] ?? [];
+                    @endphp
+                    <li class="nav-item">
+                        <a href="{{ route('approvals.index') }}" class="nav-link {{ request()->routeIs('approvals.*') ? 'active' : '' }}">
+                            <i data-lucide="check-square" class="nav-icon"></i>
+                            <span class="nav-text">{{ __('Onay Merkezim') }}</span>
+                            @if ($dmsSidebarPendingApprovals > 0)
+                                <span class="dms-sidebar-badge">{{ $dmsSidebarPendingApprovals }}</span>
+                            @endif
+                        </a>
+                    </li>
+
+                    {{-- SABİTLENEN KLASÖRLERİM (Kişisel Çalışma Masası) --}}
+                    <li id="dmsSidebarPinnedWrap" class="nav-item" style="{{ empty($dmsPinnedFolders) ? 'display: none;' : '' }}">
+                        <div class="nav-section" style="margin-top: 1.1rem; display: flex; align-items: center; justify-content: space-between; padding-right: 0.5rem;">
+                            <span>{{ __('SABİTLENEN KLASÖRLER') }}</span>
+                        </div>
+                        <ul id="dmsSidebarPinnedList" style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.2rem;">
+                            @foreach ($dmsPinnedFolders as $pf)
+                                <li class="dms-sidebar-pin-item" data-pin-folder-id="{{ $pf['id'] }}">
+                                    <a href="{{ $pf['url'] }}"
+                                        class="nav-link {{ request()->is('folders/' . $pf['id']) ? 'active' : '' }}"
+                                        style="padding-right: 28px; position: relative;"
+                                        title="{{ $pf['parent_name'] ? ($pf['parent_name'] . ' › ' . $pf['name']) : $pf['name'] }}">
+                                        <i data-lucide="pin" class="nav-icon" style="width: 15px; height: 15px; color: #f59e0b;"></i>
+                                        <span class="nav-text" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $pf['name'] }}</span>
+                                    </a>
+                                    <button type="button" class="dms-sidebar-unpin-btn dms-pin-folder-btn"
+                                        data-folder-id="{{ $pf['id'] }}"
+                                        data-folder-name="{{ $pf['name'] }}"
+                                        title="{{ __('Sabitlemeyi Kaldır') }}">&times;</button>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </li>
 
                     @canany(['menu.documents', 'menu.folders', 'menu.tasks', 'menu.tasks_archive'])
                         <li class="nav-section">{{ __('DOKÜMANLAR & SÜREÇLER') }}</li>
@@ -503,13 +550,10 @@
                     </div>
 
                     <div class="header-actions flex-between" style="gap: 12px;">
-                        {{-- Tema, Tablo Yoğunluğu ve Neler Yeni? Kontrolleri --}}
+                        {{-- Tema ve Neler Yeni? Kontrolleri --}}
                         <button type="button" id="dmsWhatsNewBtn" class="dms-topbar-icon-btn dms-wn-trigger-btn" title="{{ __('Neler Yeni? — Sistem Yenilikleri') }}" style="display: none;">
                             <i data-lucide="sparkles" style="width: 17px; height: 17px;"></i>
                             <span id="dmsWhatsNewDot" class="dms-wn-unread-dot" aria-hidden="true"></span>
-                        </button>
-                        <button type="button" id="dmsCompactModeBtn" class="dms-topbar-icon-btn" title="{{ __('Kompakt Tablo Görünümü') }}">
-                            <i data-lucide="rows-3" style="width: 17px; height: 17px;"></i>
                         </button>
                         <button type="button" id="dmsDarkModeBtn" class="dms-topbar-icon-btn" title="{{ __('Koyu Temaya Geç') }}">
                             <i data-lucide="moon" style="width: 18px; height: 18px;"></i>
@@ -541,6 +585,53 @@
                                         {{ __('Doküman Ana Listesi') }}
                                     </a>
                                 @endcan
+                            </div>
+                        </div>
+
+                        {{-- SON BAKTIKLARIM HIZLI MENÜSÜ --}}
+                        <div class="dms-recent-wrapper" style="position: relative;">
+                            <button type="button" id="dmsRecentBtn" class="dms-topbar-icon-btn" title="{{ __('Son Baktıklarım') }}">
+                                <i data-lucide="history" style="width: 18px; height: 18px;"></i>
+                            </button>
+                            <div id="dmsRecentDropdown" class="dms-recent-dropdown">
+                                <div class="dms-recent-head">
+                                    <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 0.85rem;">
+                                        <i data-lucide="history" style="width: 15px; height: 15px; color: var(--primary-color);"></i>
+                                        {{ __('Son Baktıklarım') }}
+                                    </span>
+                                    @if (!empty($dmsRecentItems))
+                                        <button type="button" id="dmsClearRecentBtn" class="dms-recent-clear-btn">
+                                            {{ __('Temizle') }}
+                                        </button>
+                                    @endif
+                                </div>
+                                <div id="dmsRecentListBody" class="dms-recent-body">
+                                    @forelse ($dmsRecentItems as $rec)
+                                        <a href="{{ $rec['url'] }}" class="dms-recent-item">
+                                            <div class="dms-recent-icon {{ $rec['type'] === 'folder' ? 'icon-folder' : 'icon-doc' }}">
+                                                <i data-lucide="{{ $rec['type'] === 'folder' ? 'folder' : 'file-text' }}" style="width: 15px; height: 15px;"></i>
+                                            </div>
+                                            <div style="min-width: 0; flex: 1;">
+                                                <div class="dms-recent-title">
+                                                    @if (!empty($rec['code']))
+                                                        <span class="dms-recent-code">{{ $rec['code'] }}</span>
+                                                    @endif
+                                                    <span>{{ $rec['title'] }}</span>
+                                                </div>
+                                                <div class="dms-recent-sub">
+                                                    <span>{{ $rec['sub'] }}</span>
+                                                    @if (!empty($rec['visited_human']))
+                                                        <span>· {{ $rec['visited_human'] }}</span>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        </a>
+                                    @empty
+                                        <div class="dms-recent-empty">
+                                            {{ __('Henüz gezdiğiniz bir belge veya klasör yok.') }}
+                                        </div>
+                                    @endforelse
+                                </div>
                             </div>
                         </div>
 
@@ -687,6 +778,7 @@
                     @php
                         $curRoute = \Illuminate\Support\Facades\Route::currentRouteName() ?? '';
                         $crumbMap = [
+                            'approvals.index'              => [['Onay Merkezim', null]],
                             'documents.index'              => [['Doküman Yönetimi', null], ['Tüm Belgeler', null]],
                             'documents.create'             => [['Tüm Belgeler', route('documents.index')], ['Yeni Belge / Revizyon Yükle', null]],
                             'documents.show'               => [['Tüm Belgeler', route('documents.index')], ['Belge Detayı', null]],
@@ -1378,10 +1470,38 @@
             ]));
             $dmsReleasePayload = app(\App\Services\ReleaseNoteService::class)->getPayloadForUser(auth()->user());
             $dmsCurrentUserId = (int) auth()->id();
+            $dmsCanGlobalDrop = auth()->user()->can('menu.documents') && !request()->routeIs('documents.create', 'documents.batch.*');
+            $dmsCreateDocUrl = route('documents.create');
         @endphp
+
+        @if ($dmsCanGlobalDrop)
+            {{-- GOOGLE DRIVE TARZI GLOBAL SÜRÜKLE-BIRAK YÜKLEME KATMANI --}}
+            <div id="dmsGlobalDropOverlay" class="dms-global-drop-overlay" aria-hidden="true">
+                <div class="dms-global-drop-frame">
+                    <div class="dms-global-drop-icon">
+                        <i data-lucide="upload-cloud" style="width: 44px; height: 44px;"></i>
+                    </div>
+                    <h2 id="dmsGlobalDropTitle" class="dms-global-drop-title">
+                        {{ __('Yeni Belge Yüklemek İçin Dosyaları Bırakın') }}
+                    </h2>
+                    <div id="dmsGlobalDropBadge" class="dms-global-drop-badge" style="display: none;"></div>
+                    <p id="dmsGlobalDropSub" class="dms-global-drop-sub">
+                        {{ __('Tek veya çoklu dosya bırakabilirsiniz; dosyalar toplu yükleme ekranında anında hazır olacaktır.') }}
+                    </p>
+                    <div class="dms-global-drop-hint">
+                        {{ __('PDF, Word, Excel, UYAP (.udf), Görsel, ZIP/RAR · Maks. 20 MB/dosya · İptal için ESC') }}
+                    </div>
+                </div>
+            </div>
+        @endif
+
         <script>
             window.DMS_USER_ID = @json($dmsCurrentUserId);
             window.DMS_RELEASE_NOTES = @json($dmsReleasePayload);
+            window.DMS_CAN_GLOBAL_DROP = @json($dmsCanGlobalDrop);
+            window.DMS_CREATE_DOC_URL = @json($dmsCreateDocUrl);
+            window.DMS_PIN_FOLDER_BASE_URL = @json(url('/workspace/folders'));
+            window.DMS_CLEAR_RECENT_URL = @json(route('workspace.recent.clear'));
             window.DMS_QUICK_SEARCH_URL = @json(route('api.quick-search'));
             window.DMS_DOCUMENTS_BASE_URL = @json(url('/documents'));
             window.DMS_FLASH_TOASTS = @json($dmsFlashToasts);

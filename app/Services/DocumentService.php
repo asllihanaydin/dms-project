@@ -27,15 +27,7 @@ class DocumentService
      */
     private function resolveStoredExtensionAndMime(UploadedFile $file): array
     {
-        $clientExt = strtolower($file->getClientOriginalExtension());
-        if ($clientExt === 'udf') {
-            return ['udf', UdfParserService::MIME_TYPE];
-        }
-
-        $ext = $file->extension() ?: $clientExt;
-        $mime = $file->getMimeType() ?: ($file->getClientMimeType() ?: 'application/octet-stream');
-
-        return [$ext, $mime];
+        return app(UploadFileSecurityService::class)->resolveStoredExtensionAndMime($file);
     }
 
     /**
@@ -645,6 +637,17 @@ class DocumentService
      */
     public function batchStore(array $globalData, ?array $files, array $documentsMeta, array $approvers, array $notifiedUserIds, User $user, ?string $ip, ?string $userAgent): array
     {
+        // GÜVENLİK ZIRHI: Hedef klasöre belge yükleme yetkisini sunucu tarafında da doğrula
+        $targetFolder = \App\Models\Folder::with('departments')->findOrFail($globalData['folder_id']);
+        if (
+            $user->id !== 1 &&
+            !$user->hasAnyRole(['Super Admin', 'Admin']) &&
+            !$user->can('uploadDocument', $targetFolder) &&
+            !$user->can('update', $targetFolder)
+        ) {
+            throw new Exception('Seçilen klasöre yeni belge yükleme yetkiniz bulunmamaktadır.');
+        }
+
         $createdDocuments = [];
         $isFormBased = filter_var($globalData['is_form_based_submission'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
@@ -823,11 +826,20 @@ class DocumentService
             // 1. Zeki Numara Motoru: Yeni klasörün sıradaki numarasını al
             $newDocumentNumber = app(\App\Services\DocumentNumberService::class)->generateNextNumber($targetFolder->id);
 
-            // 2. Belgeyi Güncelle (Kalıtım Kuralı: Yeni klasörün pivot departmanını belgenin verisine senkronize et)
+            // 2. Belgeyi Güncelle (Akıllı Departman Çözümleme: Çoklu departmanlı klasörlerde asla rastgele ilk departmanı atama)
             $targetFolder->loadMissing('departments');
-            $targetDepartmentId = $targetFolder->departments->isNotEmpty()
-                ? $targetFolder->departments->first()->id
-                : null;
+            $actor = User::find($userId);
+            $originalCreator = $document->versions()->orderBy('id', 'asc')->with('createdBy')->first()?->createdBy;
+            $targetDepartmentId = app(DocumentDepartmentResolver::class)->resolve(
+                folder: $targetFolder,
+                requestedDepartmentId: null,
+                actor: $actor,
+                privacyLevel: $document->privacy_level,
+                existingDepartmentId: $document->related_department_id ? (int) $document->related_department_id : null,
+                isCreating: false,
+                folderChanged: true,
+                originalCreator: $originalCreator
+            );
 
             $document->updateQuietly([
                 'folder_id' => $targetFolder->id,

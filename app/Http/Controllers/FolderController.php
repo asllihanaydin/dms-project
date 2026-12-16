@@ -99,6 +99,9 @@ class FolderController extends Controller
             abort(403, 'Bu klasöre erişim yetkiniz bulunmuyor (Departman İzolasyonu veya Yetki Matrisi Kısıtlaması).');
         }
 
+        // Kişisel "Son Baktıklarım" geçmişine kaydet
+        app(\App\Services\UserWorkspaceService::class)->recordVisit($user, 'folder', $folder->id);
+
         // 2. Alt Klasörler (N+1 önlemek için withCount('children') eklendi)
         $subfolders = $folder->children()
             ->visibleTo($user)
@@ -367,11 +370,13 @@ class FolderController extends Controller
         ]);
 
 
-        // DEPARTMAN SENKRONİZASYONU
+        // DEPARTMAN SENKRONİZASYONU VE ALT KLASÖRLERE KASKAT AKTARIM (Güvenlik Mirası)
+        $syncedDeptIds = [];
         if (empty($request->parent_id)) {
             // Sadece kök klasörse departmanları güncelle
-            if ($request->has('department_ids')) {
-                $folder->departments()->sync($request->department_ids);
+            if ($request->has('department_ids') && is_array($request->department_ids)) {
+                $syncedDeptIds = array_values(array_unique(array_map('intval', $request->department_ids)));
+                $folder->departments()->sync($syncedDeptIds);
             } else {
                 $folder->departments()->detach(); // Hiçbir şey seçilmediyse global yap
             }
@@ -379,9 +384,23 @@ class FolderController extends Controller
             // Alt klasörse üst klasörün departmanlarını ZORLA miras al
             $parent = Folder::with('departments')->find($request->parent_id);
             if ($parent && $parent->departments->count() > 0) {
-                $folder->departments()->sync($parent->departments->pluck('id')->toArray());
+                $syncedDeptIds = $parent->departments->pluck('id')->map(fn($id) => (int) $id)->all();
+                $folder->departments()->sync($syncedDeptIds);
             } else {
                 $folder->departments()->detach();
+            }
+        }
+
+        // Alt klasörlerde eski/farklı departman kalıntısı (sızıntı) bırakmamak için tüm alt ağaca senkronize et
+        $descendantIds = $folder->getDescendantFolderIds(false);
+        if (!empty($descendantIds)) {
+            $descendants = Folder::whereIn('id', $descendantIds)->get();
+            foreach ($descendants as $descendant) {
+                if (!empty($syncedDeptIds)) {
+                    $descendant->departments()->sync($syncedDeptIds);
+                } else {
+                    $descendant->departments()->detach();
+                }
             }
         }
 

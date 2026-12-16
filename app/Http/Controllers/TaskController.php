@@ -121,7 +121,19 @@ class TaskController extends Controller
         $validated = $request->validate([
             'current_stage_id' => 'required|exists:process_stages,id',
             'transition_note'  => 'nullable|string|max:500',
-            'attachment'       => 'nullable|file|extensions:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,udf|max:20480'
+            'attachment'       => [
+                'nullable',
+                'file',
+                'max:20480',
+                function ($attribute, $value, $fail) {
+                    if ($value instanceof \Illuminate\Http\UploadedFile) {
+                        $err = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+                        if ($err !== null) {
+                            $fail($err);
+                        }
+                    }
+                },
+            ],
         ]);
 
         // YENİ: Kanban taşıma yetkisi Policy üzerinden kontrol ediliyor
@@ -150,7 +162,7 @@ class TaskController extends Controller
             if ($request->hasFile('attachment')) {
                 $file = $request->file('attachment');
                 $originalName = $file->getClientOriginalName();
-                $extension = $file->extension() ?: strtolower($file->getClientOriginalExtension());
+                [$extension] = app(\App\Services\UploadFileSecurityService::class)->resolveStoredExtensionAndMime($file);
                 $safeName = time() . '_' . \Illuminate\Support\Str::slug(pathinfo($originalName, PATHINFO_FILENAME)) . '.' . $extension;
 
                 $path = $file->storeAs("tasks/attachments/{$task->id}", $safeName, 'local');

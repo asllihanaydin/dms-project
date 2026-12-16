@@ -66,15 +66,58 @@ class ReleaseNoteService
                 continue;
             }
 
-            // Daha önce içeri alınmış (veya Admin Panelden silinmiş) Git kaydını asla tekrar ekleme
+            // Daha önce içeri alınmış Git kaydı:
+            // - Admin Panelden silindiyse (existingIds'te yoksa) asla geri getirme.
+            // - Admin Panelden manuel düzenlenmediyse (edited_in_admin !== true), dosyadaki metin güncellemelerini sessizce yansıt (ID aynı kaldığı için tekrar pop-up çıkmaz).
             if (in_array($gitId, $importedIds, true)) {
+                foreach ($notes as $idx => $exNote) {
+                    if (($exNote['id'] ?? '') !== $gitId) {
+                        continue;
+                    }
+                    if (!empty($exNote['edited_in_admin'])) {
+                        break;
+                    }
+                    $freshItems = $this->sanitizeItems((array) ($gitNote['items'] ?? []));
+                    if (empty($freshItems)) {
+                        break;
+                    }
+                    $freshTitle = trim((string) ($gitNote['title'] ?? $exNote['title'] ?? ''));
+                    $freshSummary = trim((string) ($gitNote['summary'] ?? ''));
+                    if (
+                        ($exNote['title'] ?? '') !== $freshTitle ||
+                        ($exNote['summary'] ?? '') !== $freshSummary ||
+                        ($exNote['items'] ?? []) !== $freshItems
+                    ) {
+                        $notes[$idx]['title'] = $freshTitle;
+                        $notes[$idx]['summary'] = $freshSummary;
+                        $notes[$idx]['items'] = $freshItems;
+                        $notes[$idx]['source'] = 'git';
+                        $notes[$idx]['updated_at'] = now()->format('d.m.Y H:i');
+                        $changed = true;
+                    }
+                    break;
+                }
                 continue;
             }
 
-            // Mevcut katalogda zaten aynı ID varsa sadece imported listesine işle
+            // Mevcut katalogda zaten aynı ID varsa (ilk geçişten kalan kayıt) imported listesine işle ve düzenlenmediyse içeriği eşitle
             if (in_array($gitId, $existingIds, true)) {
                 $importedIds[] = $gitId;
                 $importedChanged = true;
+                foreach ($notes as $idx => $exNote) {
+                    if (($exNote['id'] ?? '') === $gitId && empty($exNote['edited_in_admin'])) {
+                        $freshItems = $this->sanitizeItems((array) ($gitNote['items'] ?? []));
+                        if (!empty($freshItems)) {
+                            $notes[$idx]['title'] = trim((string) ($gitNote['title'] ?? $exNote['title'] ?? ''));
+                            $notes[$idx]['summary'] = trim((string) ($gitNote['summary'] ?? ''));
+                            $notes[$idx]['items'] = $freshItems;
+                            $notes[$idx]['source'] = 'git';
+                            $notes[$idx]['updated_at'] = now()->format('d.m.Y H:i');
+                            $changed = true;
+                        }
+                        break;
+                    }
+                }
                 continue;
             }
 
@@ -286,6 +329,7 @@ class ReleaseNoteService
             'target_role_ids' => array_values(array_unique(array_map('intval', array_filter((array) ($payload['target_role_ids'] ?? []), 'is_numeric')))),
             'items'           => $cleanItems,
             'source'          => $existingSource,
+            'edited_in_admin' => true,
             'updated_at'      => now()->format('d.m.Y H:i'),
         ];
 

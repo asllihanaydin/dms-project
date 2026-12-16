@@ -25,6 +25,20 @@
         </div>
 
         <div class="explorer-actions" style="display: flex; gap: 10px; flex-wrap: wrap;">
+            @php
+                $dmsPinnedIds = app(\App\Services\UserWorkspaceService::class)->getWorkspaceData(auth()->user())['pinned_folder_ids'] ?? [];
+                $isCurrentFolderPinned = in_array($folder->id, $dmsPinnedIds, true);
+            @endphp
+            <button type="button"
+                class="btn dms-pin-folder-btn {{ $isCurrentFolderPinned ? 'is-pinned' : '' }}"
+                data-folder-id="{{ $folder->id }}"
+                data-folder-name="{{ $folder->name }}"
+                title="{{ $isCurrentFolderPinned ? __('Sabitlemeyi Kaldır') : __('Sol Menüye ve Çalışma Masasına Sabitle') }}"
+                style="padding: 10px 15px;">
+                <i data-lucide="pin" style="width: 17px; height: 17px;"></i>
+                <span class="dms-pin-label">{{ $isCurrentFolderPinned ? __('Sabitlendi') : __('Sabitle') }}</span>
+            </button>
+
             @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) || auth()->id() === 1)
                 <a href="{{ route('folders.edit', $folder->id) }}" class="btn btn-outline-secondary"
                     style="display: flex; align-items: center; gap: 8px; padding: 10px 15px; background: #fff;">
@@ -71,6 +85,29 @@
         </div>
     @endif
 
+    @can('menu.documents')
+        @php
+            $dmsDropBreadcrumb = $breadcrumbs->pluck('name')->implode(' › ');
+        @endphp
+        <div class="dms-folder-drop-tip">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="upload-cloud" style="width: 17px; height: 17px; flex-shrink: 0;"></i>
+                <span>
+                    {{ __('Hızlı Yükleme: Bilgisayarınızdan bir veya birden fazla dosyayı bu ekranın herhangi bir yerine sürükleyip bırakarak doğrudan') }}
+                    <strong>{{ $folder->name }}</strong>
+                    {{ __('klasörüne yükleyebilirsiniz.') }}
+                </span>
+            </div>
+        </div>
+        <script>
+            window.DMS_DROP_CONTEXT = {
+                folderId: @json($folder->id),
+                folderName: @json($folder->name),
+                breadcrumb: @json($dmsDropBreadcrumb)
+            };
+        </script>
+    @endcan
+
     <div class="file-explorer-container mt-20 mb-30">
         @if ($subfolders->count() > 0)
             <div
@@ -97,6 +134,16 @@
                             <div class="item-meta" style="font-size: 0.8rem; color: var(--text-muted);">
                                 {{ $sub->children_count ?? $sub->children->count() }} {{ __('Alt Klasör') }}</div>
                         </div>
+                        @php $isSubPinned = in_array($sub->id, $dmsPinnedIds, true); @endphp
+                        <button type="button"
+                            class="btn btn-sm dms-pin-folder-btn dms-pin-icon-only {{ $isSubPinned ? 'is-pinned' : '' }}"
+                            data-folder-id="{{ $sub->id }}"
+                            data-folder-name="{{ $sub->name }}"
+                            title="{{ $isSubPinned ? __('Sabitlemeyi Kaldır') : __('Sabitle') }}"
+                            onclick="event.preventDefault(); event.stopPropagation();"
+                            style="padding: 5px 8px; border-radius: 7px; flex-shrink: 0;">
+                            <i data-lucide="pin" style="width: 14px; height: 14px;"></i>
+                        </button>
                         <button type="button" class="btn btn-sm btn-outline-primary"
                             title="{{ __('Bu Alt Klasörü Dış Paydaş ile Paylaş') }}"
                             onclick="event.preventDefault(); event.stopPropagation(); window.openFolderShareModal(@js($sub->name), @js(route('folders.share', $sub->id)));"

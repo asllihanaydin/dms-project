@@ -115,10 +115,14 @@ class DocumentPolicy
 
         $folder = $document->folder;
         // RAM dostu Departman dizisi oluşturma (SQL N+1 olmadan)
-        $userDeptIds = array_filter(array_merge([$user->department_id], User::whereIn('id', $delegatorIds)->pluck('department_id')->toArray()));
+        $userDeptIds = array_values(array_unique(array_filter(array_map(
+            'intval',
+            array_merge([$user->department_id], User::whereIn('id', $delegatorIds)->pluck('department_id')->toArray())
+        ))));
         $passesIsolation = false;
 
         if ($folder) {
+            $folder->loadMissing('departments');
             // Klasörün hiç departmanı yoksa (Global)
             if ($folder->departments->isEmpty()) {
                 $passesIsolation = true;
@@ -127,9 +131,13 @@ class DocumentPolicy
             elseif ($folder->departments->whereIn('id', $userDeptIds)->isNotEmpty()) {
                 $passesIsolation = true;
             }
+            // Klasör düzeyinde özel erişim izni (Granular Folder ACL) varsa klasör kapısını aç
+            elseif ($folder->specificUsers()->whereIn('user_id', $allUserIds)->exists()) {
+                $passesIsolation = true;
+            }
         } else {
             // Klasörsüz belgeler için (Global veya Kendi departmanı)
-            if (!$document->related_department_id || in_array($document->related_department_id, $userDeptIds)) {
+            if (!$document->related_department_id || in_array((int) $document->related_department_id, $userDeptIds, true)) {
                 $passesIsolation = true;
             }
         }
@@ -143,11 +151,34 @@ class DocumentPolicy
         // 4. KURUMSAL GİZLİLİK VE MATRİS MANTIĞI
         // =========================================================
 
-        // YENİ: Eğer belge "Herkese Açık" veya "Departmana Özel" ise ve kod buraya kadar 
-        // ulaştıysa (yani Adım 3'teki kesin departman duvarını aşabildiyse), 
-        // ekstra bir Spatie yetkisi veya Matris yetkisi aramadan DOĞRUDAN İZİN VER!
-        if (in_array($document->privacy_level, ['public', 'confidential'])) {
+        // 4.1 HERKESE AÇIK (public): Klasör departman duvarını geçen herkes görebilir.
+        if ($document->privacy_level === 'public') {
             return true;
+        }
+
+        // 4.2 DEPARTMANA ÖZEL (confidential):
+        // Global veya çoklu-departmanlı bir klasörde dahi olsa YALNIZCA belgenin kendi departmanındaki
+        // kullanıcılar (ve vekilleri) görebilir. Başka departmanlara kesinlikle kapalıdır (Fail-Closed).
+        if ($document->privacy_level === 'confidential') {
+            if (empty($userDeptIds)) {
+                return false;
+            }
+
+            if ($document->related_department_id) {
+                return in_array((int) $document->related_department_id, $userDeptIds, true);
+            }
+
+            // Geriye dönük uyumluluk: related_department_id boş kalmış eski kayıtlar
+            if ($folder && $folder->departments->isNotEmpty()) {
+                return $folder->departments->whereIn('id', $userDeptIds)->isNotEmpty();
+            }
+
+            $creatorDeptId = $document->versions()->orderBy('id', 'asc')->with('createdBy')->first()?->createdBy?->department_id;
+            if ($creatorDeptId) {
+                return in_array((int) $creatorDeptId, $userDeptIds, true);
+            }
+
+            return false;
         }
 
         // Sadece 'strictly_confidential' (Çok Gizli) vb. özel gizlilik seviyeleri için 
@@ -241,7 +272,13 @@ class DocumentPolicy
         }
 
         // 1. 3D MATRİS: Bu kategoride "Revize Etme (can_edit)" yetkisi var mı?
-        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_edit')) {
+        // GÜVENLİK ZIRHI: Departman ve gizlilik izolasyonunu (view) geçemeyen kullanıcı matris yetkisiyle başka departmanın belgesini düzenleyemez!
+        if (
+            $document->document_type_id
+            && $document->documentType
+            && $this->view($user, $document)
+            && $this->hasMatrixPermission($user, $document->documentType->name, 'can_edit')
+        ) {
             return true;
         }
 
@@ -293,7 +330,13 @@ class DocumentPolicy
         }
 
         // 3. 3D MATRİS: Doküman Şablonları matrisinde bu kategoride "Sil (can_delete)" yetkisi verilen roller silebilir.
-        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_delete')) {
+        // GÜVENLİK ZIRHI: Departman ve gizlilik izolasyonunu (view) geçemeyen kullanıcı başka departmanın belgesini silemez!
+        if (
+            $document->document_type_id
+            && $document->documentType
+            && $this->view($user, $document)
+            && $this->hasMatrixPermission($user, $document->documentType->name, 'can_delete')
+        ) {
             return true;
         }
 
@@ -371,8 +414,8 @@ class DocumentPolicy
             return true;
         }
 
-        // Matris Yetkisi (can_manage_versions veya can_edit)
-        if ($document->document_type_id && $document->documentType) {
+        // Matris Yetkisi (can_manage_versions veya can_edit) — departman/gizlilik izolasyonu şartıyla
+        if ($document->document_type_id && $document->documentType && $this->view($user, $document)) {
             if (
                 $this->hasMatrixPermission($user, $document->documentType->name, 'can_manage_versions') ||
                 $this->hasMatrixPermission($user, $document->documentType->name, 'can_edit')
@@ -406,8 +449,13 @@ class DocumentPolicy
             }
         }
 
-        // Matris Yetkisi (can_manage_versions)
-        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_manage_versions')) {
+        // Matris Yetkisi (can_manage_versions) — departman/gizlilik izolasyonu şartıyla
+        if (
+            $document->document_type_id
+            && $document->documentType
+            && $this->view($user, $document)
+            && $this->hasMatrixPermission($user, $document->documentType->name, 'can_manage_versions')
+        ) {
             return true;
         }
 
@@ -427,8 +475,13 @@ class DocumentPolicy
         } catch (PermissionDoesNotExist $e) {
         }
 
-        // 3. Matris Yetkisi: Ana belgeyi "düzenleyebilen" (can_edit) ek belgeyi de yönetebilir
-        if ($document->document_type_id && $document->documentType && $this->hasMatrixPermission($user, $document->documentType->name, 'can_edit')) {
+        // 3. Matris Yetkisi: Ana belgeyi görebilen ve "düzenleyebilen" (can_edit) ek belgeyi de yönetebilir
+        if (
+            $document->document_type_id
+            && $document->documentType
+            && $this->view($user, $document)
+            && $this->hasMatrixPermission($user, $document->documentType->name, 'can_edit')
+        ) {
             return true;
         }
 
@@ -469,59 +522,12 @@ class DocumentPolicy
             return true;
         }
 
-        // 4. KESİN DEPARTMAN İZOLASYONU (Check-out için de View kadar sıkı olmalı)
-        $delegatorIds = $user->getActiveDelegatorIds();
-        $userDeptIds = array_filter(array_merge([$user->department_id], User::whereIn('id', $delegatorIds)->pluck('department_id')->toArray()));
-        $passesIsolation = false;
-        $folder = $document->folder;
-
-        if ($folder) {
-            if ($folder->departments->isEmpty()) {
-                $passesIsolation = true;
-            } elseif ($folder->departments->whereIn('id', $userDeptIds)->isNotEmpty()) {
-                $passesIsolation = true;
-            }
-        } else {
-            if (!$document->related_department_id || in_array($document->related_department_id, $userDeptIds)) {
-                $passesIsolation = true;
-            }
-        }
-
-        if (!$passesIsolation) {
+        // 4. KESİN DEPARTMAN VE GİZLİLİK İZOLASYONU (view ile %100 senkronize)
+        if (!$this->view($user, $document)) {
             return false;
         }
 
-        // 5. GİZLİLİK (PRIVACY LEVEL) KONTROLÜ
-        if (!in_array($document->privacy_level, ['public', 'confidential'])) {
-            if (!empty($document->privacy_level)) {
-                $dynamicPermissionName = 'document.view_' . strtolower($document->privacy_level);
-                $hasPrivacyClearance = false;
-
-                try {
-                    $hasPrivacyClearance = $user->hasPermissionTo($dynamicPermissionName);
-                } catch (\Exception $e) {
-                }
-
-                if (!$hasPrivacyClearance && !empty($delegatorIds)) {
-                    $delegators = User::whereIn('id', $delegatorIds)->get();
-                    $hasPrivacyClearance = $delegators->contains(function (User $d) use ($dynamicPermissionName) {
-                        try {
-                            return $d->hasPermissionTo($dynamicPermissionName);
-                        } catch (\Exception $e) {
-                            return false;
-                        }
-                    });
-                }
-
-                if (!$hasPrivacyClearance) {
-                    return false;
-                }
-            }
-        }
-
-        // 6. MATRİS KONTROLÜ (GÖRÜNTÜLEYEBİLİYOR, AMA DÜZENLEYEBİLİR Mİ?)
-        // DİKKAT: Veritabanındaki tablonuzda sütun adının tam olarak 'can_edit' olduğundan emin olun. 
-        // Eğer 'can_edi' olarak bozuk kaydolduysa, aşağıdaki stringi ona göre değiştirin!
+        // 5. MATRİS KONTROLÜ (GÖRÜNTÜLEYEBİLİYOR, AMA DÜZENLEYEBİLİR Mİ?)
         $editColumnName = 'can_edit';
 
         if ($document->document_type_id && $document->documentType) {

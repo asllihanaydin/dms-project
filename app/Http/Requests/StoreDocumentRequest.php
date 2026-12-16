@@ -51,19 +51,9 @@ class StoreDocumentRequest extends FormRequest
                     if (!$value instanceof \Illuminate\Http\UploadedFile) {
                         return;
                     }
-                    $ext = strtolower($value->getClientOriginalExtension());
-                    if ($ext === 'udf') {
-                        if (!app(\App\Services\UdfParserService::class)->validateUdfUpload($value)) {
-                            $fail('Geçersiz UYAP (.udf) dosyası.');
-                        }
-                        return;
-                    }
-                    $validator = \Illuminate\Support\Facades\Validator::make(
-                        ['file' => $value],
-                        ['file' => 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,zip,rar,html']
-                    );
-                    if ($validator->fails()) {
-                        $fail('Bu dosya formatına izin verilmiyor.');
+                    $error = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+                    if ($error !== null) {
+                        $fail($error);
                     }
                 },
             ],

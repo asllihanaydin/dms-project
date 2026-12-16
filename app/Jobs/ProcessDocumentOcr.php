@@ -41,12 +41,17 @@ class ProcessDocumentOcr implements ShouldQueue
 
         if (!$version) return;
 
-        $mimeType = $version->mime_type;
+        $mimeType = (string) ($version->mime_type ?? '');
+        $ext = strtolower(pathinfo((string) ($version->original_file_name ?: $version->file_path), PATHINFO_EXTENSION));
         $udfParser = app(\App\Services\UdfParserService::class);
         $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $mimeType);
+        $isDocx = in_array($ext, ['docx', 'docm', 'dotx'], true) || str_contains($mimeType, 'wordprocessingml');
+        $isOdt = $ext === 'odt' || $mimeType === 'application/vnd.oasis.opendocument.text';
+        $isRtf = $ext === 'rtf' || in_array($mimeType, ['application/rtf', 'text/rtf'], true);
+        $isTxt = in_array($ext, ['txt', 'csv'], true) || $mimeType === 'text/plain';
         $supportedMimes = ['image/jpeg', 'image/png', 'application/pdf'];
 
-        if (!$isUdf && !in_array($mimeType, $supportedMimes)) {
+        if (!$isUdf && !$isDocx && !$isOdt && !$isRtf && !$isTxt && !in_array($mimeType, $supportedMimes, true)) {
             return;
         }
 
@@ -80,6 +85,14 @@ class ProcessDocumentOcr implements ShouldQueue
                     }
                     $this->document->updateQuietly(['metadata' => $mergedMeta]);
                 }
+            } elseif ($isDocx) {
+                $extractedText = $this->extractTextFromDocx($physicalPath);
+            } elseif ($isOdt) {
+                $extractedText = $this->extractTextFromOdt($physicalPath);
+            } elseif ($isRtf) {
+                $extractedText = $this->extractTextFromRtf($physicalPath);
+            } elseif ($isTxt) {
+                $extractedText = (string) @file_get_contents($physicalPath);
             } elseif ($mimeType === 'application/pdf') {
                 
                 // ADIM 1: Önce İşletim Sistemi Bağımsız "Pure PHP" ile metni çıkarmayı dene
@@ -159,5 +172,82 @@ class ProcessDocumentOcr implements ShouldQueue
         $imagick->clear();
         
         return $text;
+    }
+
+    /**
+     * Word (.docx) belgelerinin XML gövdesinden harici paket gerektirmeden temiz metin çıkarır.
+     */
+    private function extractTextFromDocx(string $docxPath): string
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            return '';
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($docxPath) !== true) {
+            return '';
+        }
+
+        $xml = $zip->getFromName('word/document.xml');
+        $zip->close();
+
+        if (!is_string($xml) || $xml === '') {
+            return '';
+        }
+
+        // Paragraf sonlarını boşluğa çevirip XML etiketlerini güvenle temizle
+        $xml = str_replace(['</w:p>', '</w:tr>', '<w:tab/>', '<w:br/>'], [' ', ' ', ' ', ' '], $xml);
+        $plain = strip_tags($xml);
+        return html_entity_decode($plain, ENT_QUOTES | ENT_XML1, 'UTF-8');
+    }
+
+    /**
+     * OpenDocument (.odt) belgelerinin content.xml gövdesinden temiz metin çıkarır.
+     */
+    private function extractTextFromOdt(string $odtPath): string
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            return '';
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($odtPath) !== true) {
+            return '';
+        }
+
+        $xml = $zip->getFromName('content.xml');
+        $zip->close();
+
+        if (!is_string($xml) || $xml === '') {
+            return '';
+        }
+
+        $xml = str_replace(['</text:p>', '</text:h>', '<text:tab/>', '<text:line-break/>'], [' ', ' ', ' ', ' '], $xml);
+        return html_entity_decode(strip_tags($xml), ENT_QUOTES | ENT_XML1, 'UTF-8');
+    }
+
+    /**
+     * Zengin Metin (.rtf) dosyalarından RTF kontrol kodlarını temizleyip metin çıkarır.
+     */
+    private function extractTextFromRtf(string $rtfPath): string
+    {
+        $raw = (string) @file_get_contents($rtfPath);
+        if ($raw === '') {
+            return '';
+        }
+
+        // Üst bilgi / font / renk tablolarını ve kontrol sözcüklerini temizle
+        $clean = preg_replace('/\{\\\\(?:\*\\\\)?(?:fonttbl|colortbl|stylesheet|info|pict|object)[^}]*\}/is', ' ', $raw) ?? $raw;
+        $clean = preg_replace_callback('/\\\\u(-?\d+)\??/', function (array $m): string {
+            $code = (int) $m[1];
+            if ($code < 0) {
+                $code += 65536;
+            }
+            return mb_chr($code, 'UTF-8') ?: '';
+        }, $clean) ?? $clean;
+        $clean = preg_replace('/\\\\[a-z]+\d*\s?/i', ' ', $clean) ?? $clean;
+        $clean = str_replace(['{', '}', "\\\n", "\\\r"], ' ', $clean);
+
+        return trim((string) preg_replace('/\s+/u', ' ', $clean));
     }
 }

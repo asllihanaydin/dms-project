@@ -85,34 +85,32 @@ class FolderPolicy
         }
 
         // =========================================================================
-        // PIPELINE HALKASI 2: DİNAMİK ROL MATRİSİ (OVERRIDE KALKANI)
+        // PIPELINE HALKASI 2: KESİN DEPARTMAN İZOLASYONU (Ana Kapı — Folder::scopeVisibleTo ve FolderController::show ile %100 uyumlu)
         // =========================================================================
-        $hasRoleRestrictions = $folder->rolePermissions()->exists();
+        $isGlobalFolder = $folder->departments()->count() === 0;
+        $isMyDepartment = !empty($allDeptIds)
+            && $folder->departments()->whereIn('departments.id', $allDeptIds)->exists();
 
-        if ($hasRoleRestrictions) {
-            $hasMatrixPermission = $folder->rolePermissions()
-                ->whereIn('role_id', $userRoleIds)
-                ->where($permissionColumn, true)
-                ->exists();
-
-            if ($hasMatrixPermission) {
-                return true; // Matris Kalkanı Onayı: Ekrandan rolüne izin verilmiş, DEPARTMAN DUVARINI EZ!
-            }
-
-            // GÜVENLİK DUVARI: Sıkı Yönetim (Strict Policy)
+        if (!$isGlobalFolder && !$isMyDepartment) {
+            // Granular VIP izni olmayan ve klasörün departmanlarında bulunmayan kullanıcıya kesin ret!
             return false;
         }
 
         // =========================================================================
-        // PIPELINE HALKASI 3: DEPARTMAN İZOLASYONU VE STANDART KALITIM
+        // PIPELINE HALKASI 3: DİNAMİK ROL MATRİSİ (Departman Duvarını Geçtikten Sonra İç Kilit)
         // =========================================================================
-        $isGlobalFolder = $folder->departments()->count() === 0;
-        $isMyDepartment = $folder->departments()->whereIn('departments.id', $allDeptIds)->exists();
+        $hasRoleRestrictions = $folder->rolePermissions()->exists();
 
-        if ($isGlobalFolder || $isMyDepartment) {
-            if (in_array($permissionColumn, ['can_view', 'can_upload', 'can_create_subfolder'])) {
-                return true;
-            }
+        if ($hasRoleRestrictions) {
+            return $folder->rolePermissions()
+                ->whereIn('role_id', $userRoleIds)
+                ->where($permissionColumn, true)
+                ->exists();
+        }
+
+        // Matris kısıtı yoksa kendi departman klasöründe (veya global klasörde) standart işlemler serbest
+        if (in_array($permissionColumn, ['can_view', 'can_upload', 'can_create_subfolder'])) {
+            return true;
         }
 
         // Hiçbir şart sağlanmadıysa erişim reddedilir (403)

@@ -34,21 +34,79 @@
             style="display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-radius: 8px; background: #fff; color: var(--text-color); border: 1px solid var(--border-color); font-weight: 600; box-shadow: var(--card-shadow);">
             <i data-lucide="folder-tree" style="width: 18px; color: var(--warning-color);"></i> {{ __('Klasörlere Git') }}
         </a>
+        <a href="{{ route('approvals.index') }}" class="btn"
+            style="display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-radius: 8px; background: #fff; color: var(--text-color); border: 1px solid var(--border-color); font-weight: 600; box-shadow: var(--card-shadow);">
+            <i data-lucide="check-square" style="width: 18px; color: #16a34a;"></i> {{ __('Onay Merkezim') }}
+        </a>
     </div>
+
+    {{-- KİŞİSEL ÇALIŞMA MASAM: SABİTLENEN KLASÖRLERİM & SON BAKTIKLARIM --}}
+    @php
+        $dashWorkspace = app(\App\Services\UserWorkspaceService::class)->getWorkspaceData(auth()->user());
+        $dashPinnedFolders = $dashWorkspace['pinned_folders'] ?? [];
+        $dashRecentItems = $dashWorkspace['recent_items'] ?? [];
+    @endphp
+    @if (!empty($dashPinnedFolders) || !empty($dashRecentItems))
+        <div class="dms-workspace-strip">
+            @if (!empty($dashPinnedFolders))
+                <div class="dms-ws-row">
+                    <span class="dms-ws-label">
+                        <i data-lucide="pin" style="width: 14px; height: 14px; color: #f59e0b;"></i>
+                        {{ __('Sabitlenen Klasörler') }}
+                    </span>
+                    <div class="dms-ws-chips">
+                        @foreach ($dashPinnedFolders as $pf)
+                            <a href="{{ $pf['url'] }}" class="dms-ws-chip chip-pinned"
+                                title="{{ $pf['parent_name'] ? ($pf['parent_name'] . ' › ' . $pf['name']) : $pf['name'] }}">
+                                <i data-lucide="folder" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+                                <span class="chip-text">{{ $pf['name'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
+            @if (!empty($dashRecentItems))
+                <div id="dmsDashboardRecentRow" class="dms-ws-row" style="{{ !empty($dashPinnedFolders) ? 'padding-top: 10px; border-top: 1px solid var(--border-color);' : '' }}">
+                    <span class="dms-ws-label">
+                        <i data-lucide="history" style="width: 14px; height: 14px; color: var(--primary-color);"></i>
+                        {{ __('Son Baktıklarım') }}
+                    </span>
+                    <div class="dms-ws-chips">
+                        @foreach (array_slice($dashRecentItems, 0, 6) as $rec)
+                            <a href="{{ $rec['url'] }}" class="dms-ws-chip"
+                                title="{{ !empty($rec['code']) ? ('[' . $rec['code'] . '] ') : '' }}{{ $rec['title'] }}">
+                                <i data-lucide="{{ $rec['type'] === 'folder' ? 'folder' : 'file-text' }}"
+                                    style="width: 14px; height: 14px; flex-shrink: 0; color: {{ $rec['type'] === 'folder' ? '#d97706' : '#2563eb' }};"></i>
+                                @if (!empty($rec['code']))
+                                    <strong style="font-size: 0.74rem; color: var(--primary-color); flex-shrink: 0;">{{ $rec['code'] }}</strong>
+                                @endif
+                                <span class="chip-text">{{ $rec['title'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+        </div>
+    @endif
 
     <div class="dashboard-grid">
 
         {{-- 1. BEKLEYEN ONAY / KONTROL İŞLEMLERİ (Kontrol Eden / Onaylayan Rol Etiketiyle) --}}
         <div class="widget-card urgent-widget">
-            <div class="widget-header">
+            <div class="widget-header" style="gap: 8px;">
                 <h3 style="color: var(--danger-color);">
                     <i data-lucide="alert-circle" style="width: 20px; margin-right: 8px;"></i> {{ __('Bekleyen Onay & Kontrol İşlemleri') }}
                 </h3>
-                @if ($totalPendingTasks > 0)
-                    <span class="pulse-badge" style="background: var(--danger-color);">
-                        {{ $totalPendingTasks }} {{ __('Görev') }}
-                    </span>
-                @endif
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    @if ($totalPendingTasks > 0)
+                        <span class="pulse-badge" style="background: var(--danger-color);">
+                            {{ $totalPendingTasks }} {{ __('Görev') }}
+                        </span>
+                    @endif
+                    <a href="{{ route('approvals.index') }}" class="btn btn-sm btn-outline-secondary"
+                        style="background: #fff; font-weight: 600;">{{ __('Onay Merkezi →') }}</a>
+                </div>
             </div>
             <div class="widget-body" style="background: #f8fafc; display: flex; flex-direction: column;">
                 @if ($totalPendingTasks == 0)
@@ -108,9 +166,9 @@
                     @if ($totalPendingTasks > $displayPendingApprovals->count() + $displayPhysicalReceipts->count())
                         <div
                             style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--border-color); text-align: center;">
-                            <a href="{{ route('documents.index', ['status' => 'pending_approval']) }}"
+                            <a href="{{ route('approvals.index') }}"
                                 class="btn btn-sm btn-outline-danger" style="background: #fff; width: 100%; padding: 8px;">
-                                {{ __('Tüm Bekleyen Görevleri Gör (:count)', ['count' => $totalPendingTasks]) }}
+                                {{ __('Tüm Bekleyen Görevleri Onay Merkezinde Gör (:count)', ['count' => $totalPendingTasks]) }}
                             </a>
                         </div>
                     @endif

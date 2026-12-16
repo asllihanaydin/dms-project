@@ -702,17 +702,30 @@
                     || str_ends_with(strtolower($storedFilePath), '.udf');
                 $isPdf = !$isUdf && str_contains($mimeType, 'pdf');
                 $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
-                $isWord = !$isUdf && (str_contains($mimeType, 'word') || str_contains($mimeType, 'officedocument.wordprocessingml'));
                 $lowerOrigName = strtolower($origFileName);
                 $lowerStoredPath = strtolower($storedFilePath);
+                $isWord = !$isUdf && (
+                    str_contains($mimeType, 'word')
+                    || str_contains($mimeType, 'officedocument.wordprocessingml')
+                    || str_ends_with($lowerOrigName, '.docx')
+                    || str_ends_with($lowerOrigName, '.docm')
+                    || str_ends_with($lowerStoredPath, '.docx')
+                    || str_ends_with($lowerStoredPath, '.docm')
+                );
                 $isExcel = !$isUdf && !$isWord && (
                     str_contains($mimeType, 'spreadsheetml')
                     || str_contains($mimeType, 'ms-excel')
                     || str_contains($mimeType, 'excel')
                     || str_ends_with($lowerOrigName, '.xlsx')
                     || str_ends_with($lowerOrigName, '.xls')
+                    || str_ends_with($lowerOrigName, '.xlsm')
+                    || str_ends_with($lowerOrigName, '.ods')
+                    || str_ends_with($lowerOrigName, '.csv')
                     || str_ends_with($lowerStoredPath, '.xlsx')
                     || str_ends_with($lowerStoredPath, '.xls')
+                    || str_ends_with($lowerStoredPath, '.xlsm')
+                    || str_ends_with($lowerStoredPath, '.ods')
+                    || str_ends_with($lowerStoredPath, '.csv')
                 );
             @endphp
 
@@ -3220,7 +3233,7 @@
                     </label>
                     <div id="checkinDropArea" style="position: relative; width: 100%;">
                         <input type="file" id="checkinFile" multiple
-                            accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.rar,.udf,.html"
+                            accept="{{ app(\App\Services\UploadFileSecurityService::class)->acceptAttribute() }}"
                             style="position: absolute; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%; outline: none; opacity: 0; cursor: pointer; z-index: 2;">
                         <label for="checkinFile"
                             style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px; background-color: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 8px; color: var(--text-muted); font-size: 0.92rem; transition: all 0.2s ease; cursor: pointer;">
