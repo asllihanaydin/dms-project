@@ -40,6 +40,16 @@ class SsoController extends Controller
             return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi')->with('hata', 'Merkezi oturum kullanıcı bilgisi geçersiz.');
         }
 
+        // GÜVENLİK KALKANI: Müşteri hesapları (is_customer = true) iç DMS sistemine giriş yapamaz
+        if (filter_var($centralUser['is_customer'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            $existingLocal = User::where('email', $centralUser['email'])->first();
+            if ($existingLocal && (int) $existingLocal->id !== 1 && !$existingLocal->hasAnyRole(['Super Admin', 'Admin'])) {
+                $existingLocal->update(['is_active' => false]);
+            }
+            return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi')
+                ->with('hata', 'Müşteri hesapları KÖKSAN DMS sistemine giriş yapamaz.');
+        }
+
         // Yerel veritabanında (DMS) ara
         $localUser = User::where('email', $centralUser['email'])->first();
 
@@ -69,8 +79,10 @@ class SsoController extends Controller
     public function basvuruFormu()
     {
         $centralUser = session('sso_user_data');
-        if (!$centralUser) {
-            return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi');
+        if (!$centralUser || filter_var($centralUser['is_customer'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            session()->forget('sso_user_data');
+            return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi')
+                ->with('hata', 'Müşteri hesapları KÖKSAN DMS sistemine başvuru yapamaz.');
         }
 
         // DMS'teki departmanları çekiyoruz
@@ -85,8 +97,10 @@ class SsoController extends Controller
     public function basvuruKaydet(Request $request)
     {
         $centralUser = session('sso_user_data');
-        if (!$centralUser) {
-            return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi');
+        if (!$centralUser || filter_var($centralUser['is_customer'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            session()->forget('sso_user_data');
+            return redirect('https://kys.koksan.com/merkezi_yonetim_sistemi')
+                ->with('hata', 'Müşteri hesapları KÖKSAN DMS sistemine başvuru yapamaz.');
         }
 
         $request->validate([

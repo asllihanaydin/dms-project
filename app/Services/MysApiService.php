@@ -42,11 +42,13 @@ class MysApiService
     }
 
     /**
-     * MYS'den kullanıcıları çeker
+     * MYS'den kullanıcıları çeker (müşteri hesapları hariç tutma parametresiyle).
      */
     public function getAllUsers(): array
     {
-        $response = $this->client()->get('/users-all');
+        $response = $this->client()->get('/users-all', [
+            'exclude_customers' => 1,
+        ]);
 
         if ($response->failed()) {
             throw new Exception('MYS sisteminden kullanıcılar alınamadı. Hata: ' . $response->status());
