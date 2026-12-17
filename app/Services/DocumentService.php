@@ -20,6 +20,135 @@ use App\Jobs\ProcessDocumentOcr;
 class DocumentService
 {
     /**
+     * Bir dosya veya dosya yolunun SHA-256 içerik özetini (Mükerrer Dosya Kalkanı) hesaplar.
+     */
+    public function computeFileHash(UploadedFile|string $file): ?string
+    {
+        $path = $file instanceof UploadedFile ? $file->getRealPath() : $file;
+        if (!$path || !file_exists($path)) {
+            return null;
+        }
+        $hash = @hash_file('sha256', $path);
+        return is_string($hash) && strlen($hash) === 64 ? strtolower($hash) : null;
+    }
+
+    /**
+     * Yetkili belgeler arasında SHA-256 içerik özeti veya kritik finansal referans numarası
+     * (Fatura No, Teminat Mektubu No, GÇB No, L/C No, Dekont No vb.) eşleşmesi arar.
+     *
+     * @param array<string, mixed> $metadata
+     * @return array<string, mixed>|null
+     */
+    public function findDuplicateDocument(
+        User $user,
+        ?string $fileHash,
+        ?int $documentTypeId = null,
+        array $metadata = []
+    ): ?array {
+        $authorizedDocIdsSubquery = Document::authorizedForUser($user)->select('id');
+
+        // 1. Kesin İçerik Eşleşmesi (SHA-256)
+        if ($fileHash && preg_match('/^[a-f0-9]{64}$/i', $fileHash)) {
+            $matchedVersion = DocumentVersion::with([
+                'document.folder:id,name',
+                'document.documentType:id,name',
+                'createdBy:id,name',
+            ])
+                ->where('file_hash', strtolower($fileHash))
+                ->whereIn('document_id', $authorizedDocIdsSubquery)
+                ->latest('id')
+                ->first();
+
+            if ($matchedVersion && $matchedVersion->document) {
+                $doc = $matchedVersion->document;
+                return [
+                    'reason' => 'file_hash',
+                    'reason_label' => 'Birebir aynı dosya içeriği (SHA-256) sistemde zaten mevcut',
+                    'document_id' => $doc->id,
+                    'document_number' => $doc->document_number,
+                    'title' => $doc->title,
+                    'version_number' => (string) $matchedVersion->version_number,
+                    'uploaded_by' => $matchedVersion->createdBy?->name ?? 'Sistem',
+                    'uploaded_at' => $matchedVersion->created_at?->format('d.m.Y H:i') ?? '-',
+                    'folder_name' => $doc->folder?->name ?? 'Ana Dizin',
+                    'url' => route('documents.show', $doc->id),
+                ];
+            }
+        }
+
+        // 2. Finansal / Kurumsal Referans Numarası Eşleşmesi (Aynı Doküman Tipinde)
+        if ($documentTypeId && !empty($metadata)) {
+            $refKeys = [
+                'mektup_no', 'teminat_mektubu_no', 'fatura_no', 'invoice_no',
+                'gcb_no', 'beyanname_no', 'lc_no', 'akreditif_no',
+                'dekont_no', 'swift_ref', 'referans_no', 'sozlesme_no', 'kredi_no', 'evrak_no',
+            ];
+
+            $docType = \App\Models\DocumentType::find($documentTypeId);
+            $labelMap = [];
+            if ($docType && is_array($docType->custom_fields)) {
+                foreach ($docType->custom_fields as $f) {
+                    if (!empty($f['name'])) {
+                        $labelMap[$f['name']] = $f['label'] ?? $f['name'];
+                    }
+                }
+            }
+
+            foreach ($metadata as $rawKey => $rawVal) {
+                $key = trim((string) $rawKey);
+                if (!preg_match('/^[a-zA-Z0-9_]{1,64}$/', $key)) {
+                    continue;
+                }
+                if (is_array($rawVal)) {
+                    continue;
+                }
+                $val = trim((string) $rawVal);
+                if ($val === '' || mb_strlen($val, 'UTF-8') < 3) {
+                    continue;
+                }
+
+                $keyLower = strtolower($key);
+                $isRefKey = in_array($keyLower, $refKeys, true)
+                    || str_ends_with($keyLower, '_no')
+                    || str_ends_with($keyLower, '_numarasi');
+
+                if (!$isRefKey) {
+                    continue;
+                }
+
+                $jsonPath = '$."' . $key . '"';
+                $existingDoc = Document::authorizedForUser($user)
+                    ->with(['currentVersion.createdBy:id,name', 'folder:id,name'])
+                    ->where('document_type_id', $documentTypeId)
+                    ->whereRaw('JSON_VALID(metadata) AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)))) = ?', [
+                        $jsonPath,
+                        mb_strtolower($val, 'UTF-8'),
+                    ])
+                    ->latest('id')
+                    ->first();
+
+                if ($existingDoc) {
+                    $label = $labelMap[$key] ?? ucfirst(str_replace('_', ' ', $key));
+                    return [
+                        'reason' => 'reference_number',
+                        'reason_label' => "Aynı {$label} ({$val}) değerine sahip belge zaten kayıtlı",
+                        'document_id' => $existingDoc->id,
+                        'document_number' => $existingDoc->document_number,
+                        'title' => $existingDoc->title,
+                        'version_number' => (string) ($existingDoc->currentVersion?->version_number ?? '1.0'),
+                        'uploaded_by' => $existingDoc->currentVersion?->createdBy?->name ?? 'Sistem',
+                        'uploaded_at' => $existingDoc->created_at?->format('d.m.Y H:i') ?? '-',
+                        'folder_name' => $existingDoc->folder?->name ?? 'Ana Dizin',
+                        'url' => route('documents.show', $existingDoc->id),
+                    ];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Yüklenen dosya için güvenli kayıt uzantısını ve MIME tipini çözer
      * (UYAP .udf dosyalarının PHP fileinfo tarafından .zip'e çevrilmesini engeller).
      *
@@ -78,6 +207,7 @@ class DocumentService
 
             // 2. Güvenli Dosya Yükleme
             [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+            $fileHash = $this->computeFileHash($file);
             $fileName = Str::uuid() . '.' . $storedExt;
             $directory = 'secure_documents/' . date('Y/m');
 
@@ -96,7 +226,8 @@ class DocumentService
                     'file_path' => $savedPath,
                     'mime_type' => $storedMime,
                     'file_size' => $file->getSize(),
-                    'created_by' => Auth::id(),
+                    'file_hash' => $fileHash,
+                    'created_by' => $data['created_by'] ?? Auth::id(),
                     'is_current' => true,
                 ]);
             } catch (Exception $e) {
@@ -233,6 +364,7 @@ class DocumentService
             }
 
             [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+            $fileHash = $this->computeFileHash($file);
             $fileName = Str::uuid() . '.' . $storedExt;
             $filePath = $file->storeAs('secure_documents', $fileName, 'local');
 
@@ -242,6 +374,7 @@ class DocumentService
                 'file_path' => $filePath,
                 'mime_type' => $storedMime,
                 'file_size' => $file->getSize(),
+                'file_hash' => $fileHash,
                 'created_by' => $userId,
                 'is_current' => !$hasApprovals, // Onay gerekiyorsa False olarak başlar!
                 'revision_reason' => $reason
@@ -416,6 +549,7 @@ class DocumentService
                     /** @var UploadedFile $file */
                     $file = $item['file'];
                     [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+                    $fileHash = $this->computeFileHash($file);
                     $fileName = Str::uuid() . '.' . $storedExt;
                     $filePath = $file->storeAs('secure_documents', $fileName, 'local');
 
@@ -433,6 +567,7 @@ class DocumentService
                         'file_path' => $filePath,
                         'mime_type' => $storedMime,
                         'file_size' => $file->getSize(),
+                        'file_hash' => $fileHash,
                         'created_by' => $userId,
                         'is_current' => $isCurrentFlag,
                         'revision_reason' => $item['revision_reason'],
@@ -1214,6 +1349,7 @@ class DocumentService
                 }
 
                 [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+                $fileHash = $this->computeFileHash($file);
                 $fileName = Str::uuid() . '.' . $storedExt;
                 $directory = 'secure_documents/' . date('Y/m');
                 $filePath = $file->storeAs($directory, $fileName, 'local');
@@ -1228,6 +1364,7 @@ class DocumentService
                     'file_path' => $filePath,
                     'mime_type' => $storedMime,
                     'file_size' => $file->getSize(),
+                    'file_hash' => $fileHash,
                     'created_by' => $user->id,
                     'is_current' => !$requiresApproval,
                     'revision_reason' => $revisionReason,
@@ -1486,6 +1623,7 @@ class DocumentService
                 'file_path' => $newFilePath,
                 'mime_type' => $sourceVersion->mime_type,
                 'file_size' => $sourceVersion->file_size,
+                'file_hash' => $sourceVersion->file_hash ?: $this->computeFileHash(Storage::disk('local')->path($newFilePath)),
                 'created_by' => $userId,
                 'is_current' => true,
                 'revision_reason' => $formattedReason,

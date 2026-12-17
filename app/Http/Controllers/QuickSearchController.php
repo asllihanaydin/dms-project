@@ -32,6 +32,7 @@ class QuickSearchController extends Controller
             ['label' => 'Tüm Belgeler', 'sub' => 'Belge listesi ve gelişmiş arama', 'url' => route('documents.index'), 'icon' => 'file-text', 'perm' => 'menu.documents'],
             ['label' => 'Doküman Ana Listesi (ISO 10013)', 'sub' => 'Denetim paketi ve ISO ana kayıt listesi', 'url' => route('documents.master-list'), 'icon' => 'clipboard-check', 'perm' => 'menu.documents'],
             ['label' => 'Belge ve Sözleşme Takvimi', 'sub' => 'Geçerlilik ve gözden geçirme takvimi', 'url' => route('documents.calendar'), 'icon' => 'calendar', 'perm' => 'menu.documents'],
+            ['label' => 'Belge Talep Merkezi (Dış Yükleme)', 'sub' => 'Tedarikçi, avukat, banka ve adaylardan PIN korumalı belge toplama', 'url' => route('external-requests.index'), 'icon' => 'inbox', 'perm' => 'menu.documents'],
             ['label' => 'Klasör Ağacı', 'sub' => 'Klasör hiyerarşisi ve toplu bilgilendirme', 'url' => route('folders.index'), 'icon' => 'folder-tree', 'perm' => 'menu.folders'],
             ['label' => 'Vekalet Yönetimi', 'sub' => 'İzin ve rapor dönemlerinde yetki devri', 'url' => route('profile.delegations'), 'icon' => 'users', 'perm' => null],
             ['label' => 'Sistem Analitiği & Özel Raporlar', 'sub' => 'Dinamik grafik ve gösterge paneli', 'url' => route('analytics.index'), 'icon' => 'pie-chart', 'perm' => 'menu.analytics'],

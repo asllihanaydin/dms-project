@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\DocumentType;
+use App\Models\UserGroup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,14 +21,15 @@ class DocumentTypeController extends Controller
      */
     public function index()
     {
-        $documentTypes = DocumentType::with('department')
+        $documentTypes = DocumentType::with(['department', 'expiryNotifyGroup'])
             ->withCount('documents')
             ->orderBy('name')
             ->get();
 
         $departments = Department::orderBy('unit')->orderBy('name')->get();
+        $userGroups = UserGroup::where('is_active', true)->orderBy('name')->get();
 
-        return view('admin.document-types.index', compact('documentTypes', 'departments'));
+        return view('admin.document-types.index', compact('documentTypes', 'departments', 'userGroups'));
     }
 
     /**
@@ -36,9 +38,10 @@ class DocumentTypeController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name'          => 'required|string|max:255|unique:document_types,name',
-            'department_id' => 'nullable|integer|exists:departments,id',
-            'custom_fields' => 'nullable|array',
+            'name'                   => 'required|string|max:255|unique:document_types,name',
+            'department_id'          => 'nullable|integer|exists:departments,id',
+            'expiry_notify_group_id' => 'nullable|integer|exists:user_groups,id',
+            'custom_fields'          => 'nullable|array',
         ], [
             'name.required' => 'Doküman tipi adı zorunludur.',
             'name.unique'   => 'Bu isimde bir doküman tipi zaten mevcut.',
@@ -52,6 +55,8 @@ class DocumentTypeController extends Controller
             'custom_fields'            => empty($fields) ? null : $fields,
             'requires_expiration_date' => $request->boolean('requires_expiration_date'),
             'is_form_based'            => $request->boolean('is_form_based'),
+            'skip_iso_stamp'           => $request->boolean('skip_iso_stamp'),
+            'expiry_notify_group_id'   => !empty($validated['expiry_notify_group_id']) ? (int) $validated['expiry_notify_group_id'] : null,
             'is_active'                => true,
         ]);
 
@@ -80,9 +85,10 @@ class DocumentTypeController extends Controller
     public function update(Request $request, DocumentType $documentType): RedirectResponse
     {
         $validated = $request->validate([
-            'name'          => 'required|string|max:255|unique:document_types,name,' . $documentType->id,
-            'department_id' => 'nullable|integer|exists:departments,id',
-            'custom_fields' => 'nullable|array',
+            'name'                   => 'required|string|max:255|unique:document_types,name,' . $documentType->id,
+            'department_id'          => 'nullable|integer|exists:departments,id',
+            'expiry_notify_group_id' => 'nullable|integer|exists:user_groups,id',
+            'custom_fields'          => 'nullable|array',
         ], [
             'name.required' => 'Doküman tipi adı zorunludur.',
             'name.unique'   => 'Bu isimde başka bir doküman tipi zaten mevcut.',
@@ -99,6 +105,8 @@ class DocumentTypeController extends Controller
                 'custom_fields'            => empty($fields) ? null : $fields,
                 'requires_expiration_date' => $request->boolean('requires_expiration_date'),
                 'is_form_based'            => $request->boolean('is_form_based'),
+                'skip_iso_stamp'           => $request->boolean('skip_iso_stamp'),
+                'expiry_notify_group_id'   => !empty($validated['expiry_notify_group_id']) ? (int) $validated['expiry_notify_group_id'] : null,
             ]);
 
             if ($oldName !== $newName) {

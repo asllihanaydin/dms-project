@@ -9,13 +9,14 @@
         constructor(config) {
             this.config = Object.assign({
                 analyzeUrl: '/documents/batch/analyze',
+                checkDuplicatesUrl: '/documents/batch/check-duplicates',
                 searchTargetsUrl: '/documents/batch/search-targets',
                 uploadItemUrl: '/documents/batch/upload-item',
                 documentsIndexUrl: '/documents',
                 docTypeFieldsBaseUrl: '/api/document-types',
                 csrfToken: document.querySelector('meta[name="csrf-token"]')?.content || '',
                 maxSingleFileSizeMB: 20,
-                allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html'],
+                allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html', 'xml', 'eml', 'msg'],
                 maxConcurrentUploads: 2,
                 maxConcurrentPdfRenders: 2,
                 users: [],
@@ -520,9 +521,11 @@
             }
             let html = '<div style="font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:6px;">Doküman Tipine Özel Ortak Alanlar (Opsiyonel)</div>';
             fields.forEach(f => {
+                const bulkType = (f.type === 'textarea' ? 'text' : (f.type === 'integer' ? 'number' : (f.type || 'text')));
+                const stepAttr = bulkType === 'number' ? ' step="any"' : '';
                 html += `<div style="margin-bottom:6px;">
                     <label style="font-size:0.75rem; font-weight:600; display:block; margin-bottom:2px;">${this.escapeHtml(f.label)}</label>
-                    <input type="${this.escapeHtml((f.type === 'textarea' ? 'text' : f.type) || 'text')}"
+                    <input type="${this.escapeHtml(bulkType)}"${stepAttr}
                         class="form-control bulk-custom-meta-input"
                         data-meta-name="${this.escapeHtml(f.name)}"
                         placeholder="${this.escapeHtml(f.placeholder || '')}"
@@ -592,6 +595,8 @@
                     isoStandards: Array.isArray(defaults.isoStandards) ? [...defaults.isoStandards] : [],
                     metadata: {},
                     thumbDataUrl: null,
+                    duplicateMatch: null,
+                    allowDuplicate: false,
                     status: validationError ? 'error' : 'pending',
                     progress: 0,
                     errorMessage: validationError,
@@ -600,6 +605,9 @@
                 };
 
                 this.items.push(item);
+                if (!validationError) {
+                    newlyAddedForAnalysis.push(item);
+                }
                 this.renderCardElement(item);
 
                 // PDF veya Görsel önizlemesini lazy kuyruğa ekle
@@ -611,6 +619,60 @@
             });
 
             this.updateStatsAndToolbar();
+
+            if (newlyAddedForAnalysis.length > 0 && this.config.checkDuplicatesUrl) {
+                this.checkDuplicatesOnServer(newlyAddedForAnalysis);
+            }
+        }
+
+        async computeSha256Hex(file) {
+            if (!window.crypto || !window.crypto.subtle || !file || typeof file.arrayBuffer !== 'function') {
+                return null;
+            }
+            try {
+                const buffer = await file.arrayBuffer();
+                const hashBuffer = await window.crypto.subtle.digest('SHA-256', buffer);
+                const hashArray = Array.from(new Uint8Array(hashBuffer));
+                return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async checkDuplicatesOnServer(items) {
+            try {
+                const payload = [];
+                for (const item of items) {
+                    const hash = await this.computeSha256Hex(item.file);
+                    if (hash) {
+                        item.fileHash = hash;
+                        payload.push({ client_id: item.clientId, file_hash: hash });
+                    }
+                }
+                if (payload.length === 0) return;
+
+                const response = await fetch(this.config.checkDuplicatesUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': this.config.csrfToken
+                    },
+                    body: JSON.stringify({ files: payload })
+                });
+
+                const data = await response.json();
+                if (!response.ok || !data || !data.duplicates) return;
+
+                Object.entries(data.duplicates).forEach(([clientId, dupInfo]) => {
+                    const item = this.getItemById(clientId);
+                    if (!item || item.invalidClientSide) return;
+                    item.duplicateMatch = dupInfo;
+                    this.renderCardElement(item);
+                });
+            } catch (err) {
+                console.warn('Mükerrer dosya kontrolü uyarısı:', err);
+            }
         }
 
         async analyzeFilesOnServer(filesPayload) {
@@ -737,7 +799,10 @@
                 zip: { icon: 'archive', color: '#d97706', bg: '#fef3c7' },
                 rar: { icon: 'archive', color: '#d97706', bg: '#fef3c7' },
                 udf: { icon: 'scale', color: '#0f766e', bg: '#ccfbf1' },
-                html: { icon: 'code', color: '#0284c7', bg: '#e0f2fe' }
+                html: { icon: 'code', color: '#0284c7', bg: '#e0f2fe' },
+                xml: { icon: 'file-code', color: '#0369a1', bg: '#e0f2fe' },
+                eml: { icon: 'mail', color: '#7c3aed', bg: '#ede9fe' },
+                msg: { icon: 'mail-open', color: '#6d28d9', bg: '#ede9fe' }
             };
             const cfg = map[ext] || { icon: 'file', color: '#475569', bg: '#e2e8f0' };
             return `<div style="width:56px; height:56px; border-radius:14px; background:${cfg.bg}; color:${cfg.color}; display:flex; align-items:center; justify-content:center;">
@@ -801,7 +866,8 @@
                             const inputType = ['number', 'date', 'email', 'tel'].includes(fieldType)
                                 ? fieldType
                                 : (fieldType === 'integer' ? 'number' : 'text');
-                            controlHtml = `<input type="${inputType}" class="dms-card-custom-field-input"
+                            const stepAttr = inputType === 'number' ? ' step="any"' : '';
+                            controlHtml = `<input type="${inputType}"${stepAttr} class="dms-card-custom-field-input"
                                 data-id="${it.clientId}"
                                 data-meta-name="${this.escapeHtml(f.name)}"
                                 data-required="${isReq ? '1' : '0'}"
@@ -900,10 +966,30 @@
                     ? this.config.flatFolders[item.folderId].split(' > ').pop()
                     : 'Klasör Seçilmedi';
 
+                const isDisabledDup = item.status === 'completed' || item.status === 'uploading' || item.status === 'processing';
+                const duplicateBannerHtml = item.duplicateMatch
+                    ? `<div style="margin-top:6px; padding:7px 9px; border-radius:7px; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; font-size:0.73rem; line-height:1.4;">
+                           <div style="font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                               <span>⚠️ Mükerrer Belge Kalkanı</span>
+                               <a href="${this.escapeHtml(item.duplicateMatch.url)}" target="_blank" rel="noopener" style="color:#b45309; text-decoration:underline; font-weight:700;">Belgeyi Aç ↗</a>
+                           </div>
+                           <div style="margin-top:2px;">
+                               ${this.escapeHtml(item.duplicateMatch.reason_label || 'Aynı dosya sistemde mevcut')}:
+                               <strong>[${this.escapeHtml(item.duplicateMatch.document_number)}]</strong> ${this.escapeHtml(item.duplicateMatch.title)}
+                               <span style="opacity:0.85;">(v${this.escapeHtml(item.duplicateMatch.version_number)} · ${this.escapeHtml(item.duplicateMatch.uploaded_at)} · ${this.escapeHtml(item.duplicateMatch.uploaded_by)})</span>
+                           </div>
+                           <label style="display:flex; align-items:center; gap:6px; margin-top:5px; font-weight:700; color:#78350f; cursor:pointer;">
+                               <input type="checkbox" class="dms-card-allow-duplicate" data-id="${item.clientId}" ${item.allowDuplicate ? 'checked' : ''} ${isDisabledDup ? 'disabled' : ''} style="accent-color:#d97706;">
+                               <span>Mükerrer olduğunu biliyorum, yine de yükle</span>
+                           </label>
+                       </div>`
+                    : '';
+
                 modeBannerHtml = `<div class="dms-mode-banner banner-new">
                     <div style="font-size:0.74rem; color:#1e40af; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                         📁 ${this.escapeHtml(folderLabel)}
                     </div>
+                    ${duplicateBannerHtml}
                     ${buildDocTypeSelectHtml(item)}
                     <div style="display:flex; gap:6px; margin-top:6px;">
                         <button type="button" class="btn-card-action" data-action="customize" data-id="${item.clientId}" style="font-size:0.72rem; background:#fff; border:1px solid #93c5fd; color:#1e40af; border-radius:5px; padding:2px 8px; cursor:pointer; font-weight:600;">
@@ -1013,6 +1099,21 @@
                 return;
             }
 
+            if (e.target.classList.contains('dms-card-allow-duplicate')) {
+                const clientId = e.target.getAttribute('data-id');
+                const item = this.getItemById(clientId);
+                if (!item) return;
+                item.allowDuplicate = Boolean(e.target.checked);
+                if (item.allowDuplicate && item.status === 'error' && !item.invalidClientSide) {
+                    item.status = 'pending';
+                    item.errorMessage = null;
+                    item.progress = 0;
+                    this.renderCardElement(item);
+                    this.updateStatsAndToolbar();
+                }
+                return;
+            }
+
             if (e.target.classList.contains('dms-card-custom-field-input')) {
                 const clientId = e.target.getAttribute('data-id');
                 const metaName = e.target.getAttribute('data-meta-name');
@@ -1056,6 +1157,21 @@
                             this.renderCardElement(item);
                         })
                         .catch(() => {});
+                }
+                return;
+            }
+
+            if (e.target.classList.contains('dms-card-allow-duplicate')) {
+                const clientId = e.target.getAttribute('data-id');
+                const item = this.getItemById(clientId);
+                if (!item) return;
+                item.allowDuplicate = Boolean(e.target.checked);
+                if (item.allowDuplicate && item.status === 'error' && !item.invalidClientSide) {
+                    item.status = 'pending';
+                    item.errorMessage = null;
+                    item.progress = 0;
+                    this.renderCardElement(item);
+                    this.updateStatsAndToolbar();
                 }
                 return;
             }
@@ -1404,7 +1520,8 @@
                     const inputType = ['number', 'date', 'email', 'tel'].includes(fieldType)
                         ? fieldType
                         : (fieldType === 'integer' ? 'number' : 'text');
-                    controlHtml = `<input type="${inputType}"
+                    const stepAttr = inputType === 'number' ? ' step="any"' : '';
+                    controlHtml = `<input type="${inputType}"${stepAttr}
                         class="form-control drawer-custom-meta-input"
                         data-meta-name="${this.escapeHtml(f.name)}"
                         value="${this.escapeHtml(String(val))}"
@@ -1720,6 +1837,9 @@
             formData.append('revision_type', item.revisionType || 'minor');
             formData.append('revision_reason', item.revisionReason || '');
             formData.append('is_indefinite', item.isIndefinite ? '1' : '0');
+            if (item.allowDuplicate) {
+                formData.append('allow_duplicate', '1');
+            }
             if (!item.isIndefinite && item.expireAt) {
                 formData.append('expire_at', item.expireAt);
             }
@@ -1808,6 +1928,9 @@
                 } else {
                     item.status = 'error';
                     let errMsg = responseJson?.message || `Sunucu hatası (HTTP ${xhr.status})`;
+                    if (xhr.status === 409 && responseJson?.code === 'duplicate_detected' && responseJson?.duplicate_match) {
+                        item.duplicateMatch = responseJson.duplicate_match;
+                    }
                     if (xhr.status === 422 && responseJson?.errors) {
                         const firstErrGroup = Object.values(responseJson.errors)[0];
                         if (Array.isArray(firstErrGroup) && firstErrGroup[0]) {

@@ -500,6 +500,19 @@ class Document extends Model
     {
         return $this->belongsTo(DocumentType::class);
     }
+
+    /**
+     * Bu belgenin orijinal PDF yapısı (e-imza, banka dekontu, GÇB vb.) korunup
+     * otomatik ISO 10013 anteti basılmamalı mı?
+     */
+    public function shouldSkipIsoStamp(): bool
+    {
+        if (!$this->document_type_id) {
+            return false;
+        }
+        $this->loadMissing('documentType');
+        return (bool) ($this->documentType?->skip_iso_stamp ?? false);
+    }
     public function favoritedBy()
     {
         return $this->belongsToMany(User::class, 'document_user_favorites')

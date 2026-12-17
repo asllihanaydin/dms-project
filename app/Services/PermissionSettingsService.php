@@ -160,7 +160,9 @@ class PermissionSettingsService
             'department_id' => $data['department_id'] ?? null,
             'custom_fields' => empty($fields) ? null : $fields,
             'requires_expiration_date' => $data['requires_expiration_date'] ?? false,
-            'is_form_based' => $data['is_form_based'] ?? false
+            'is_form_based' => $data['is_form_based'] ?? false,
+            'skip_iso_stamp' => $data['skip_iso_stamp'] ?? false,
+            'expiry_notify_group_id' => !empty($data['expiry_notify_group_id']) ? (int) $data['expiry_notify_group_id'] : null,
         ]);
     }
 
@@ -176,7 +178,9 @@ class PermissionSettingsService
             'department_id' => $data['department_id'] ?? null,
             'custom_fields' => empty($fields) ? null : $fields,
             'requires_expiration_date' => $data['requires_expiration_date'] ?? false,
-            'is_form_based' => $data['is_form_based'] ?? false
+            'is_form_based' => $data['is_form_based'] ?? false,
+            'skip_iso_stamp' => $data['skip_iso_stamp'] ?? false,
+            'expiry_notify_group_id' => !empty($data['expiry_notify_group_id']) ? (int) $data['expiry_notify_group_id'] : null,
         ]);
     }
 

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use setasign\Fpdi\Tcpdf\Fpdi;
 use ZipArchive;
 
 class DocumentBulkActionController extends Controller
@@ -46,7 +47,7 @@ class DocumentBulkActionController extends Controller
             return back()->with('error', 'Sunucuda ZIP arşivleme eklentisi (php-zip) aktif değil.');
         }
 
-        $documents = Document::with(['currentVersion', 'versions'])
+        $documents = Document::with(['currentVersion', 'versions', 'documentType'])
             ->whereIn('id', $validated['document_ids'])
             ->get();
 
@@ -126,9 +127,9 @@ class DocumentBulkActionController extends Controller
                 }
                 $usedNames[strtolower($uniqueName)] = true;
 
-                // PDF ise on-the-fly ISO antet basımı uygula
+                // PDF ise on-the-fly ISO antet basımı uygula (Orijinal Belge Koruma Aktifse Atlanır)
                 $binaryContent = null;
-                if (!$isUdf && $mimeType === 'application/pdf') {
+                if (!$isUdf && $mimeType === 'application/pdf' && !$document->shouldSkipIsoStamp()) {
                     try {
                         $document->setRelation('currentVersion', $version);
                         $binaryContent = $stamperService->stampPdf($document);
@@ -229,6 +230,216 @@ class DocumentBulkActionController extends Controller
             'Content-Type' => 'application/zip',
             'X-Content-Type-Options' => 'nosniff',
         ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Seçilen belgeleri kurum içinde güvenli şekilde TEK PDF dosyasında birleştirir (Paketler).
+     * PDF, Görsel (JPG/PNG/WEBP), Word (.docx), Excel (.xlsx), CSV, TXT ve UYAP (.udf) dosyalarını destekler.
+     * Güvenlik: Yetki (view), Kasa (Vault), Orijinal Belge Koruma (skip_iso_stamp) ve DLP filigranı tam uygulanır.
+     */
+    public function mergePdf(
+        Request $request,
+        DocumentStamperService $stamperService,
+        SecurityWatermarkService $watermarkService,
+        VaultService $vaultService,
+        UdfParserService $udfParser
+    ) {
+        $validated = $request->validate([
+            'document_ids' => 'required|array|min:1|max:50',
+            'document_ids.*' => 'integer|distinct',
+        ], [
+            'document_ids.required' => 'Tek PDF birleştirme için en az bir belge seçmelisiniz.',
+            'document_ids.max' => 'Tek seferde en fazla 50 belge tek PDF olarak birleştirilebilir.',
+        ]);
+
+        $orderedIds = array_map('intval', $validated['document_ids']);
+        $documentsById = Document::with(['currentVersion', 'versions', 'documentType'])
+            ->whereIn('id', $orderedIds)
+            ->get()
+            ->keyBy('id');
+
+        if ($documentsById->isEmpty()) {
+            return back()->with('error', 'Seçilen belgeler bulunamadı.');
+        }
+
+        $user = Auth::user();
+        $vaultUnlocked = $vaultService->isVaultUnlocked();
+
+        $merger = new Fpdi();
+        $merger->setPrintHeader(false);
+        $merger->setPrintFooter(false);
+        $merger->SetAutoPageBreak(false, 0);
+        $merger->SetCreator('KOKSAN DMS');
+        $merger->SetTitle('KÖKSAN DMS Birleşik Belge Paketi (' . now()->format('d.m.Y H:i') . ')');
+
+        $mergedDocIds = [];
+        $totalPages = 0;
+        $skippedVault = 0;
+        $skippedUnsupported = 0;
+        $tempFilesToClean = [];
+
+        try {
+            foreach ($orderedIds as $docId) {
+                /** @var Document|null $document */
+                $document = $documentsById->get($docId);
+                if (!$document) {
+                    continue;
+                }
+
+                if (!Gate::allows('view', $document)) {
+                    continue;
+                }
+
+                if ($document->requires_vault && !$vaultUnlocked) {
+                    $skippedVault++;
+                    continue;
+                }
+
+                $version = $document->currentVersion;
+                if (!$version && Gate::allows('viewPendingVersion', $document)) {
+                    $version = $document->versions->sortByDesc('id')->first();
+                }
+
+                if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+                    continue;
+                }
+
+                $physicalPath = Storage::disk('local')->path($version->file_path);
+                $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
+                $ext = strtolower(pathinfo((string) ($version->original_file_name ?: $version->file_path), PATHINFO_EXTENSION));
+                $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
+                $isImage = str_starts_with($mimeType, 'image/') || in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+
+                $sourcePdfPath = null;
+                $docPdfBinary = null;
+
+                try {
+                    $document->setRelation('currentVersion', $version);
+
+                    if ($isUdf) {
+                        $docPdfBinary = $udfParser->renderAsPdf($physicalPath, $document);
+                    } elseif ($mimeType === 'application/pdf' || $ext === 'pdf') {
+                        if ($document->shouldSkipIsoStamp()) {
+                            $sourcePdfPath = $physicalPath;
+                        } else {
+                            try {
+                                $docPdfBinary = $stamperService->stampPdf($document);
+                            } catch (Exception $e) {
+                                Log::warning('PDF Birleştirme damgalama atlandı, ham PDF kullanılıyor: ' . $e->getMessage(), ['document_id' => $document->id]);
+                                $sourcePdfPath = $physicalPath;
+                            }
+                        }
+                    } elseif ($isImage && $document->shouldSkipIsoStamp()) {
+                        // Orijinal görseli ISO anteti basmadan temiz A4 sayfası olarak PDF'e çevir
+                        $imgInfo = @getimagesize($physicalPath);
+                        $imgW = $imgInfo ? (int) $imgInfo[0] : 800;
+                        $imgH = $imgInfo ? (int) $imgInfo[1] : 600;
+                        $orient = ($imgW > $imgH * 1.15) ? 'L' : 'P';
+
+                        $imgPdf = new Fpdi($orient, 'mm', 'A4', true, 'UTF-8', false);
+                        $imgPdf->setPrintHeader(false);
+                        $imgPdf->setPrintFooter(false);
+                        $imgPdf->SetAutoPageBreak(false, 0);
+                        $imgPdf->AddPage($orient, 'A4');
+                        $imgPdf->Image($physicalPath, 10, 10, $imgPdf->getPageWidth() - 20, $imgPdf->getPageHeight() - 20, '', '', '', false, 300, '', false, false, 0, 'CM', false, false);
+                        $docPdfBinary = $imgPdf->Output('', 'S');
+                    } elseif ($stamperService->supportsControlledPdf($mimeType, $physicalPath)) {
+                        $docPdfBinary = $stamperService->renderControlledPdf($document);
+                    } else {
+                        $skippedUnsupported++;
+                        continue;
+                    }
+
+                    // Binary üretildiyse geçici PDF dosyasına yaz
+                    if ($docPdfBinary !== null) {
+                        $tmpPdf = tempnam(sys_get_temp_dir(), 'dms_mrg_');
+                        if ($tmpPdf === false) {
+                            continue;
+                        }
+                        file_put_contents($tmpPdf, $docPdfBinary);
+                        $tempFilesToClean[] = $tmpPdf;
+                        $sourcePdfPath = $tmpPdf;
+                    }
+
+                    // Çok Gizli (strictly_confidential) belgelerde DLP dinamik filigran zorunluluğu
+                    if ($sourcePdfPath !== null && $document->privacy_level === 'strictly_confidential') {
+                        $watermarkText = sprintf(
+                            'Erişim: %s - IP: %s - Tarih: %s',
+                            $user->name,
+                            $request->ip(),
+                            now()->format('d.m.Y H:i')
+                        );
+                        $wmBinary = $watermarkService->applyWatermark($sourcePdfPath, 'application/pdf', $watermarkText);
+                        $tmpWmPdf = tempnam(sys_get_temp_dir(), 'dms_mrg_wm_');
+                        if ($tmpWmPdf === false) {
+                            continue;
+                        }
+                        file_put_contents($tmpWmPdf, $wmBinary);
+                        $tempFilesToClean[] = $tmpWmPdf;
+                        $sourcePdfPath = $tmpWmPdf;
+                    }
+
+                    if ($sourcePdfPath === null || !file_exists($sourcePdfPath)) {
+                        continue;
+                    }
+
+                    // FPDI ile her sayfayı orijinal boyutu ve yönüyle birleşik PDF'e ekle
+                    $pageCount = $merger->setSourceFile($sourcePdfPath);
+                    for ($p = 1; $p <= $pageCount; $p++) {
+                        $tplId = $merger->importPage($p);
+                        $size = $merger->getTemplateSize($tplId);
+                        $w = max(10.0, (float) $size['width']);
+                        $h = max(10.0, (float) $size['height']);
+                        $orientation = ($w > $h) ? 'L' : 'P';
+                        $merger->AddPage($orientation, [$w, $h]);
+                        $merger->useTemplate($tplId, 0, 0, $w, $h);
+                        $totalPages++;
+                    }
+
+                    $mergedDocIds[] = $document->id;
+
+                    AuditLog::create([
+                        'user_id' => $user->id,
+                        'event' => 'documents_merged_pdf',
+                        'auditable_type' => Document::class,
+                        'auditable_id' => $document->id,
+                        'new_values' => [
+                            'version' => $version->version_number,
+                            'merged_batch_count' => count($orderedIds),
+                        ],
+                        'ip_address' => $request->ip(),
+                        'user_agent' => $request->userAgent(),
+                    ]);
+                } catch (Exception $e) {
+                    Log::warning('Tek PDF birleştirme sırasında belge atlandı: ' . $e->getMessage(), [
+                        'document_id' => $document->id,
+                    ]);
+                    $skippedUnsupported++;
+                }
+            }
+
+            if (empty($mergedDocIds) || $totalPages === 0) {
+                if ($skippedVault > 0) {
+                    return back()->with('warning', 'Seçilen belgeler Çok Gizli Kasa koruması altında. Birleştirmek için önce Kasa şifrenizi doğrulayın.');
+                }
+                return back()->with('error', 'Seçilen belgeler arasında PDF olarak birleştirilebilecek uygun dosya bulunamadı (PDF, görsel, Word, Excel, CSV, TXT veya UYAP desteklenir).');
+            }
+
+            $mergedBinary = $merger->Output('', 'S');
+            $downloadName = 'koksan_dms_birlesik_paket_' . count($mergedDocIds) . '_belge_' . now()->format('Ymd_His') . '.pdf';
+
+            return response($mergedBinary, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="' . $downloadName . '"',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        } finally {
+            foreach ($tempFilesToClean as $tmp) {
+                if (file_exists($tmp)) {
+                    @unlink($tmp);
+                }
+            }
+        }
     }
 
     /**

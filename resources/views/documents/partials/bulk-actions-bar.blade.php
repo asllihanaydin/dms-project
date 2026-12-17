@@ -73,6 +73,16 @@
         background: #1d4ed8;
     }
 
+    #bulk-action-bar.has-selection .bulk-action-btn-pdf {
+        background: #059669;
+        border-color: #10b981;
+        color: #fff;
+    }
+
+    #bulk-action-bar.has-selection .bulk-action-btn-pdf:hover {
+        background: #047857;
+    }
+
     #bulk-action-bar.has-selection .bulk-action-btn-danger {
         background: rgba(220, 38, 38, 0.22);
         border-color: rgba(248, 113, 113, 0.5);
@@ -190,7 +200,7 @@
         <span class="bulk-active-label">{{ __('belge seçildi') }}</span>
         <span class="bulk-idle-hint">
             <strong style="color: #1e293b;">{{ __('Toplu İşlemler:') }}</strong>
-            {{ __('Tek ZIP indirme, taşıma veya etiketleme için soldaki kutucuklardan belge seçin.') }}
+            {{ __('Tek PDF birleştirme, ZIP indirme, taşıma veya etiketleme için soldaki kutucuklardan belge seçin.') }}
         </span>
         <button type="button" class="bulk-action-btn" id="bulkBtnToggleAll" style="padding: 5px 10px; font-size: 0.76rem;">
             <i data-lucide="check-square" style="width: 14px; height: 14px;"></i>
@@ -201,6 +211,10 @@
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
         <button type="button" class="bulk-action-btn bulk-action-btn-zip bulk-requires-selection" id="bulkBtnZip" title="{{ __('Seçili belgeleri tek ZIP dosyasında indir') }}">
             <i data-lucide="archive" style="width: 15px; height: 15px;"></i> {{ __('ZIP İndir') }}
+        </button>
+
+        <button type="button" class="bulk-action-btn bulk-action-btn-pdf bulk-requires-selection" id="bulkBtnMergePdf" title="{{ __('Seçili PDF, görsel, Word ve Excel belgelerini kurum içinde güvenle tek PDF olarak birleştir') }}">
+            <i data-lucide="file-stack" style="width: 15px; height: 15px;"></i> {{ __('Tek PDF Birleştir') }}
         </button>
 
         @if (!empty($flatFolders))
@@ -230,6 +244,12 @@
 
 {{-- Gizli ZIP İndirme Formu --}}
 <form id="bulkZipForm" action="{{ route('documents.bulk.download-zip') }}" method="POST" style="display: none;">
+    @csrf
+    <div class="bulk-hidden-ids"></div>
+</form>
+
+{{-- Gizli Tek PDF Birleştirme Formu --}}
+<form id="bulkMergePdfForm" action="{{ route('documents.bulk.merge-pdf') }}" method="POST" style="display: none;">
     @csrf
     <div class="bulk-hidden-ids"></div>
 </form>
@@ -489,6 +509,7 @@
     document.addEventListener('DOMContentLoaded', function() {
         const btnToggleAll = document.getElementById('bulkBtnToggleAll');
         const btnZip = document.getElementById('bulkBtnZip');
+        const btnMergePdf = document.getElementById('bulkBtnMergePdf');
         const btnMove = document.getElementById('bulkBtnMove');
         const btnTags = document.getElementById('bulkBtnTags');
         const btnArchive = document.getElementById('bulkBtnArchive');
@@ -517,6 +538,19 @@
                     return;
                 }
                 const form = document.getElementById('bulkZipForm');
+                populateHiddenIds(form);
+                form.submit();
+            });
+        }
+
+        if (btnMergePdf) {
+            btnMergePdf.addEventListener('click', function() {
+                if (!requireSelectionOrNotify()) return;
+                if (selectedIds.size > 50) {
+                    alert('Tek seferde en fazla 50 belge tek PDF olarak birleştirilebilir. Lütfen seçimi azaltın.');
+                    return;
+                }
+                const form = document.getElementById('bulkMergePdfForm');
                 populateHiddenIds(form);
                 form.submit();
             });

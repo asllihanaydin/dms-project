@@ -29,13 +29,16 @@ class SavedFilterController extends Controller
             'privacy',
             'department_id',
             'folder_id',
+            'include_subfolders',
             'document_type_id',
             'tag_id',
             'is_locked',
             'review_due',
             'start_date',
             'end_date',
+            'sort',
         ];
+        $nestedMetaKeys = ['meta', 'meta_min', 'meta_max'];
 
         $filters = [];
 
@@ -43,15 +46,30 @@ class SavedFilterController extends Controller
             $decoded = json_decode($validated['filters_json'], true);
             if (is_array($decoded)) {
                 foreach ($allowedKeys as $key) {
-                    if (isset($decoded[$key]) && $decoded[$key] !== '' && $decoded[$key] !== null) {
+                    if (isset($decoded[$key]) && $decoded[$key] !== '' && $decoded[$key] !== null && !is_array($decoded[$key])) {
                         $filters[$key] = (string) $decoded[$key];
+                    }
+                }
+                foreach ($nestedMetaKeys as $nKey) {
+                    if (isset($decoded[$nKey]) && is_array($decoded[$nKey])) {
+                        $cleanNested = [];
+                        foreach ($decoded[$nKey] as $mKey => $mVal) {
+                            $mKeyStr = trim((string) $mKey);
+                            $mValStr = trim((string) $mVal);
+                            if (preg_match('/^[a-zA-Z0-9_]{1,64}$/', $mKeyStr) && $mValStr !== '') {
+                                $cleanNested[$mKeyStr] = $mValStr;
+                            }
+                        }
+                        if (!empty($cleanNested)) {
+                            $filters[$nKey] = $cleanNested;
+                        }
                     }
                 }
             }
         } else {
             foreach ($allowedKeys as $key) {
                 $val = $request->input($key);
-                if ($val !== null && $val !== '') {
+                if ($val !== null && $val !== '' && !is_array($val)) {
                     $filters[$key] = (string) $val;
                 }
             }

@@ -91,6 +91,9 @@ return [
             '7z',
             'udf',
             'html',
+            'xml',
+            'eml',
+            'msg',
         ],
     ],
 

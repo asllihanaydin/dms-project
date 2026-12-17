@@ -180,11 +180,12 @@ class SharedDocumentController extends Controller
         $mimeType = Storage::disk('local')->mimeType($versionToDownload->file_path);
         $downloadName = $versionToDownload->original_file_name ?? ($document->document_number . '_v' . $versionToDownload->version_number . '.' . $extension);
 
-        $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm']);
+        $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm'], true);
+        $isForceDownloadFormat = $isHtml || in_array(strtolower($extension), ['xml', 'eml', 'msg'], true);
         $udfParser = app(\App\Services\UdfParserService::class);
         $isUdf = $udfParser->isUdfFile($versionToDownload->file_path, $versionToDownload->original_file_name, $versionToDownload->mime_type);
-        $isInlinePreviewRequest = $request->boolean('preview') && !$isHtml;
-        $isDownload = !$isInlinePreviewRequest && ($request->has('download') || $request->has('v') || $isHtml || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
+        $isInlinePreviewRequest = $request->boolean('preview') && !$isForceDownloadFormat;
+        $isDownload = !$isInlinePreviewRequest && ($request->has('download') || $request->has('v') || $isForceDownloadFormat || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
         $disposition = $isDownload ? 'attachment' : 'inline';
 
         // --- DIŞ PAYLAŞIM İNDİRME SAYACI & AUDIT LOGGING ---
@@ -247,9 +248,9 @@ class SharedDocumentController extends Controller
             }
         }
 
-        // 1. On-the-fly ISO Antet Basımı (PDF Dosyaları İçin)
+        // 1. On-the-fly ISO Antet Basımı (PDF Dosyaları İçin — Resmi/Orijinal Belge Koruma Aktifse Atlanır)
         $stampedPdfBinary = null;
-        if ($mimeType === 'application/pdf') {
+        if ($mimeType === 'application/pdf' && !$document->shouldSkipIsoStamp()) {
             try {
                 $document->setRelation('currentVersion', $versionToDownload);
                 $stampedPdfBinary = $stamperService->stampPdf($document);

@@ -419,10 +419,20 @@
                             let html =
                                 '<h4 style="margin-bottom:15px; font-size:0.95rem;">{{ __('Özel Alanlar') }}</h4><div style="display:grid; grid-template-columns:1fr 1fr; gap:15px;">';
                             fields.forEach(field => {
-                                const val = existingMetadata[field.name] || '';
+                                const rawVal = existingMetadata[field.name] ?? '';
+                                const safeVal = String(rawVal)
+                                    .replace(/&/g, '&amp;')
+                                    .replace(/</g, '&lt;')
+                                    .replace(/>/g, '&gt;')
+                                    .replace(/"/g, '&quot;');
+                                const fType = String(field.type || 'text').toLowerCase();
+                                const stepAttr = (fType === 'number' || fType === 'integer') ? ' step="any"' : '';
+                                const inputHtml = fType === 'textarea'
+                                    ? `<textarea name="metadata[${field.name}]" rows="2" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${field.required ? 'required' : ''}>${safeVal}</textarea>`
+                                    : `<input type="${fType === 'integer' ? 'number' : fType}"${stepAttr} name="metadata[${field.name}]" value="${safeVal}" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${field.required ? 'required' : ''}>`;
                                 html += `<div class="form-group">
                                 <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:5px;">${field.label}</label>
-                                <input type="${field.type || 'text'}" name="metadata[${field.name}]" value="${val}" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${field.required ? 'required' : ''}>
+                                ${inputHtml}
                             </div>`;
                             });
                             html += '</div>';

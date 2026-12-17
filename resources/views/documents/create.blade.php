@@ -82,6 +82,7 @@
 
             window.dmsBatchManager = new window.DmsBatchUploadManager({
                 analyzeUrl: '{{ route('documents.batch.analyze') }}',
+                checkDuplicatesUrl: '{{ route('documents.batch.check-duplicates') }}',
                 searchTargetsUrl: '{{ route('documents.batch.search-targets') }}',
                 uploadItemUrl: '{{ route('documents.batch.upload-item') }}',
                 documentsIndexUrl: '{{ route('documents.index') }}',
@@ -178,9 +179,11 @@
                                 }
                                 let html = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">';
                                 fields.forEach(f => {
+                                    const fType = (f.type === 'integer' ? 'number' : (f.type || 'text'));
+                                    const stepAttr = fType === 'number' ? ' step="any"' : '';
                                     html += `<div>
                                         <label style="font-size:0.8rem; font-weight:600;">${f.label} ${f.required ? '<span class="text-danger">*</span>' : ''}</label>
-                                        <input type="${f.type || 'text'}" name="documents[${idx}][metadata][${f.name}]" class="form-control" ${f.required ? 'required' : ''} style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px;">
+                                        <input type="${fType}"${stepAttr} name="documents[${idx}][metadata][${f.name}]" class="form-control" ${f.required ? 'required' : ''} style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px;">
                                     </div>`;
                                 });
                                 box.innerHTML = html + '</div>';

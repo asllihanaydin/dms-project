@@ -49,9 +49,11 @@ class ProcessDocumentOcr implements ShouldQueue
         $isOdt = $ext === 'odt' || $mimeType === 'application/vnd.oasis.opendocument.text';
         $isRtf = $ext === 'rtf' || in_array($mimeType, ['application/rtf', 'text/rtf'], true);
         $isTxt = in_array($ext, ['txt', 'csv'], true) || $mimeType === 'text/plain';
+        $isXml = $ext === 'xml' || in_array($mimeType, ['application/xml', 'text/xml'], true);
+        $isEml = $ext === 'eml' || $mimeType === 'message/rfc822';
         $supportedMimes = ['image/jpeg', 'image/png', 'application/pdf'];
 
-        if (!$isUdf && !$isDocx && !$isOdt && !$isRtf && !$isTxt && !in_array($mimeType, $supportedMimes, true)) {
+        if (!$isUdf && !$isDocx && !$isOdt && !$isRtf && !$isTxt && !$isXml && !$isEml && !in_array($mimeType, $supportedMimes, true)) {
             return;
         }
 
@@ -91,6 +93,10 @@ class ProcessDocumentOcr implements ShouldQueue
                 $extractedText = $this->extractTextFromOdt($physicalPath);
             } elseif ($isRtf) {
                 $extractedText = $this->extractTextFromRtf($physicalPath);
+            } elseif ($isXml) {
+                $extractedText = $this->extractTextFromXml($physicalPath);
+            } elseif ($isEml) {
+                $extractedText = $this->extractTextFromEml($physicalPath);
             } elseif ($isTxt) {
                 $extractedText = (string) @file_get_contents($physicalPath);
             } elseif ($mimeType === 'application/pdf') {
@@ -249,5 +255,85 @@ class ProcessDocumentOcr implements ShouldQueue
         $clean = str_replace(['{', '}', "\\\n", "\\\r"], ' ', $clean);
 
         return trim((string) preg_replace('/\s+/u', ' ', $clean));
+    }
+
+    /**
+     * UBL-TR e-Fatura / e-İrsaliye ve genel XML dosyalarından XXE korumalı aranabilir metin çıkarır.
+     */
+    private function extractTextFromXml(string $xmlPath): string
+    {
+        $raw = (string) @file_get_contents($xmlPath);
+        if (trim($raw) === '') {
+            return '';
+        }
+
+        // Base64 gömülü büyük XSLT/PDF bloklarını metin aramasını kirletmemesi için atla
+        $cleanedXml = preg_replace('/<cbc:EmbeddedDocumentBinaryObject\b[^>]*>.*?<\/cbc:EmbeddedDocumentBinaryObject>/is', ' ', $raw) ?? $raw;
+
+        $prevErrors = libxml_use_internal_errors(true);
+        $dom = new \DOMDocument();
+        $loaded = $dom->loadXML($cleanedXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_COMPACT);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErrors);
+
+        if (!$loaded) {
+            return trim((string) preg_replace('/\s+/u', ' ', strip_tags($cleanedXml)));
+        }
+
+        $parts = [];
+        $xpath = new \DOMXPath($dom);
+        foreach ($xpath->query('//text()') ?: [] as $node) {
+            $txt = trim((string) $node->nodeValue);
+            if ($txt !== '' && mb_strlen($txt, 'UTF-8') <= 500) {
+                $parts[] = $txt;
+            }
+        }
+
+        return trim((string) preg_replace('/\s+/u', ' ', implode(' ', $parts)));
+    }
+
+    /**
+     * E-posta (.eml / RFC 822) dosyalarından Konu, Gönderen, Alıcı, Tarih ve gövde metnini çıkarır.
+     */
+    private function extractTextFromEml(string $emlPath): string
+    {
+        $raw = (string) @file_get_contents($emlPath);
+        if (trim($raw) === '') {
+            return '';
+        }
+
+        $headerBlock = '';
+        $bodyBlock = $raw;
+        if (preg_match("/\r?\n\r?\n/", $raw, $m, PREG_OFFSET_CAPTURE)) {
+            $pos = $m[0][1];
+            $headerBlock = substr($raw, 0, $pos);
+            $bodyBlock = substr($raw, $pos + strlen($m[0][0]));
+        }
+
+        $extracted = [];
+        foreach (['Subject', 'From', 'To', 'Cc', 'Date'] as $hdr) {
+            if (preg_match('/^' . $hdr . ':\s*(.+?)(?=\r?\n[^\s]|$)/ims', $headerBlock, $hm)) {
+                $val = preg_replace('/\r?\n\s+/', ' ', trim($hm[1])) ?? '';
+                if (function_exists('iconv_mime_decode')) {
+                    $decoded = @iconv_mime_decode($val, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+                    if (is_string($decoded) && $decoded !== '') {
+                        $val = $decoded;
+                    }
+                }
+                $extracted[] = "{$hdr}: {$val}";
+            }
+        }
+
+        // Metin gövdesinden HTML etiketlerini ve uzun base64 ek bloklarını temizle
+        $bodyClean = preg_replace('/^[A-Za-z0-9+\/=]{60,}$/m', '', $bodyBlock) ?? $bodyBlock;
+        $bodyClean = quoted_printable_decode($bodyClean);
+        $bodyClean = html_entity_decode(strip_tags($bodyClean), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $bodyClean = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $bodyClean)), 0, 20000, 'UTF-8');
+
+        if ($bodyClean !== '') {
+            $extracted[] = $bodyClean;
+        }
+
+        return trim(implode(' | ', $extracted));
     }
 }

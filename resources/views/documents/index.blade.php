@@ -302,6 +302,24 @@
                 </div>
             </div>
 
+            {{-- 2.5 Satır: Seçili Doküman Tipine Özel Dinamik Metadata Filtreleri --}}
+            <div id="customMetaFiltersBox"
+                style="display: none; margin: 14px 0 16px 0; padding: 14px 16px; border-radius: 10px; background: #f8fafc; border: 1px dashed #93c5fd;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
+                    <span style="font-size: 0.78rem; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 6px;">
+                        <i data-lucide="sliders-horizontal" style="width: 14px;"></i>
+                        {{ __('Doküman Tipine Özel Alan Filtreleri') }}
+                        <span id="customMetaFiltersTypeName" style="font-weight: 600; color: #475569; text-transform: none;"></span>
+                    </span>
+                    <button type="button" id="clearCustomMetaFiltersBtn" class="btn btn-sm btn-outline-secondary"
+                        style="font-size: 0.74rem; padding: 3px 9px;">
+                        {{ __('Özel Alanları Temizle') }}
+                    </button>
+                </div>
+                <div id="customMetaFiltersGrid"
+                    style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px;"></div>
+            </div>
+
             {{-- 3. Satır: Özel Durum Filtreleri ve Sıfırlama --}}
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -359,14 +377,118 @@
             const spinner = document.getElementById('searchSpinner');
             const saveFilterForm = document.getElementById('saveCurrentFilterForm');
             const savedFiltersJsonInput = document.getElementById('savedFiltersJsonInput');
+            const customMetaBox = document.getElementById('customMetaFiltersBox');
+            const customMetaGrid = document.getElementById('customMetaFiltersGrid');
+            const customMetaTypeName = document.getElementById('customMetaFiltersTypeName');
+            const clearCustomMetaBtn = document.getElementById('clearCustomMetaFiltersBtn');
+            const docTypeFieldsMap = @json($docTypeFieldsMap ?? []);
+            const initialMetaValues = @json(request()->query('meta', []));
+            const initialMetaMinValues = @json(request()->query('meta_min', []));
+            const initialMetaMaxValues = @json(request()->query('meta_max', []));
 
             if (!searchInput || !listContainer) return;
 
             let debounceTimer;
 
+            function escapeHtmlAttr(val) {
+                return String(val ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function renderCustomMetaFilterInputs(useInitialValues = false) {
+                if (!customMetaBox || !customMetaGrid || !docTypeFilter) return;
+                const typeId = String(docTypeFilter.value || '');
+                const fields = docTypeFieldsMap[typeId];
+
+                if (!typeId || !Array.isArray(fields) || fields.length === 0) {
+                    customMetaBox.style.display = 'none';
+                    customMetaGrid.innerHTML = '';
+                    return;
+                }
+
+                const selectedOpt = docTypeFilter.options[docTypeFilter.selectedIndex];
+                if (customMetaTypeName && selectedOpt) {
+                    customMetaTypeName.textContent = '— ' + selectedOpt.textContent.trim();
+                }
+
+                let html = '';
+                fields.forEach(f => {
+                    if (!f || !f.name) return;
+                    const key = String(f.name);
+                    const label = String(f.label || key);
+                    const fType = String(f.type || 'text').toLowerCase();
+
+                    if (fType === 'number' || fType === 'integer') {
+                        const minVal = useInitialValues ? (initialMetaMinValues[key] ?? '') : '';
+                        const maxVal = useInitialValues ? (initialMetaMaxValues[key] ?? '') : '';
+                        html += `<div>
+                            <label style="font-size: 0.74rem; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">
+                                ${escapeHtmlAttr(label)} <span style="color:#64748b; font-weight:500;">(Min – Max)</span>
+                            </label>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                                <input type="text" inputmode="decimal" class="form-control dms-meta-filter-input"
+                                    data-meta-kind="meta_min" data-meta-key="${escapeHtmlAttr(key)}"
+                                    name="meta_min[${escapeHtmlAttr(key)}]" value="${escapeHtmlAttr(minVal)}"
+                                    placeholder="Min"
+                                    style="height: 36px; padding: 5px 8px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">
+                                <input type="text" inputmode="decimal" class="form-control dms-meta-filter-input"
+                                    data-meta-kind="meta_max" data-meta-key="${escapeHtmlAttr(key)}"
+                                    name="meta_max[${escapeHtmlAttr(key)}]" value="${escapeHtmlAttr(maxVal)}"
+                                    placeholder="Max"
+                                    style="height: 36px; padding: 5px 8px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">
+                            </div>
+                        </div>`;
+                    } else if (fType === 'date') {
+                        const val = useInitialValues ? (initialMetaValues[key] ?? '') : '';
+                        html += `<div>
+                            <label style="font-size: 0.74rem; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">
+                                ${escapeHtmlAttr(label)}
+                            </label>
+                            <input type="date" class="form-control dms-meta-filter-input"
+                                data-meta-kind="meta" data-meta-key="${escapeHtmlAttr(key)}"
+                                name="meta[${escapeHtmlAttr(key)}]" value="${escapeHtmlAttr(val)}"
+                                style="width: 100%; height: 36px; padding: 5px 8px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">
+                        </div>`;
+                    } else {
+                        const val = useInitialValues ? (initialMetaValues[key] ?? '') : '';
+                        html += `<div>
+                            <label style="font-size: 0.74rem; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">
+                                ${escapeHtmlAttr(label)}
+                            </label>
+                            <input type="text" class="form-control dms-meta-filter-input"
+                                data-meta-kind="meta" data-meta-key="${escapeHtmlAttr(key)}"
+                                name="meta[${escapeHtmlAttr(key)}]" value="${escapeHtmlAttr(val)}"
+                                placeholder="${escapeHtmlAttr(f.placeholder || (label + ' ara...'))}"
+                                style="width: 100%; height: 36px; padding: 5px 9px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">
+                        </div>`;
+                    }
+                });
+
+                customMetaGrid.innerHTML = html;
+                customMetaBox.style.display = 'block';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+
+                customMetaGrid.querySelectorAll('.dms-meta-filter-input').forEach(inp => {
+                    inp.addEventListener(inp.type === 'date' ? 'change' : 'input', triggerSearch);
+                });
+            }
+
+            if (clearCustomMetaBtn && customMetaGrid) {
+                clearCustomMetaBtn.addEventListener('click', function () {
+                    customMetaGrid.querySelectorAll('.dms-meta-filter-input').forEach(inp => {
+                        inp.value = '';
+                    });
+                    triggerSearch();
+                });
+            }
+
             function collectCurrentFilters() {
                 const folderVal = folderFilter ? folderFilter.value : '';
-                return {
+                const filters = {
                     q: searchInput ? searchInput.value.trim() : '',
                     start_date: startDate ? startDate.value : '',
                     end_date: endDate ? endDate.value : '',
@@ -381,6 +503,19 @@
                     is_locked: (isLockedFilter && isLockedFilter.checked) ? '1' : '',
                     review_due: (reviewDueFilter && reviewDueFilter.checked) ? '1' : ''
                 };
+
+                if (customMetaGrid) {
+                    customMetaGrid.querySelectorAll('.dms-meta-filter-input').forEach(inp => {
+                        const kind = inp.getAttribute('data-meta-kind');
+                        const key = inp.getAttribute('data-meta-key');
+                        const val = inp.value.trim();
+                        if (kind && key && val !== '') {
+                            filters[`${kind}[${key}]`] = val;
+                        }
+                    });
+                }
+
+                return filters;
             }
 
             function syncExportCsvUrl(filters) {
@@ -394,11 +529,24 @@
                 exportCsvBtn.href = exportUrl.toString();
             }
 
+            renderCustomMetaFilterInputs(true);
             syncExportCsvUrl(collectCurrentFilters());
 
             if (saveFilterForm && savedFiltersJsonInput) {
                 saveFilterForm.addEventListener('submit', function () {
-                    savedFiltersJsonInput.value = JSON.stringify(collectCurrentFilters());
+                    const flat = collectCurrentFilters();
+                    const structured = {};
+                    Object.keys(flat).forEach(k => {
+                        if (flat[k] === '' || flat[k] === null || flat[k] === undefined) return;
+                        const match = k.match(/^(meta|meta_min|meta_max)\[(.+)\]$/);
+                        if (match) {
+                            if (!structured[match[1]]) structured[match[1]] = {};
+                            structured[match[1]][match[2]] = flat[k];
+                        } else {
+                            structured[k] = flat[k];
+                        }
+                    });
+                    savedFiltersJsonInput.value = JSON.stringify(structured);
                 });
             }
 
@@ -416,6 +564,12 @@
             };
 
             searchInput.addEventListener('input', triggerSearch);
+            if (docTypeFilter) {
+                docTypeFilter.addEventListener('change', function () {
+                    renderCustomMetaFilterInputs(false);
+                    triggerSearch();
+                });
+            }
             [
                 startDate,
                 endDate,
@@ -424,7 +578,6 @@
                 departmentFilter,
                 folderFilter,
                 includeSubfoldersFilter,
-                docTypeFilter,
                 tagFilter,
                 sortFilter,
                 isLockedFilter,
@@ -435,6 +588,13 @@
 
             function fetchDocuments(filters) {
                 const url = new URL(window.location.href);
+
+                // Eski meta[...] parametrelerini temizle ki tip değiştiğinde çakışma olmasın
+                Array.from(url.searchParams.keys()).forEach(paramKey => {
+                    if (/^(meta|meta_min|meta_max)\[/.test(paramKey)) {
+                        url.searchParams.delete(paramKey);
+                    }
+                });
 
                 Object.keys(filters).forEach(key => {
                     if (filters[key]) {

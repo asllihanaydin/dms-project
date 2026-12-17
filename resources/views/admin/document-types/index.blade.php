@@ -78,6 +78,8 @@
                                 'custom_fields' => $type->custom_fields ?? [],
                                 'requires_expiration_date' => (bool) $type->requires_expiration_date,
                                 'is_form_based' => (bool) $type->is_form_based,
+                                'skip_iso_stamp' => (bool) $type->skip_iso_stamp,
+                                'expiry_notify_group_id' => $type->expiry_notify_group_id,
                             ];
                         @endphp
                         <tr class="dt-row">
@@ -86,6 +88,18 @@
                                 @if ($type->requires_expiration_date)
                                     <span style="display: inline-block; margin-top: 3px; font-size: 0.71rem; font-weight: 600; color: #b45309; background: #fef3c7; padding: 1px 7px; border-radius: 5px;">
                                         ⏰ {{ __('Geçerlilik Tarihi Zorunlu') }}
+                                    </span>
+                                @endif
+                                @if ($type->skip_iso_stamp)
+                                    <span style="display: inline-block; margin-top: 3px; font-size: 0.71rem; font-weight: 600; color: #0f766e; background: #ccfbf1; padding: 1px 7px; border-radius: 5px;"
+                                        title="{{ __('Resmi/e-imzalı PDF belgelerde orijinal dosya korunur, otomatik ISO anteti basılmaz.') }}">
+                                        🛡️ {{ __('Orijinal PDF Korunur (Antetsiz)') }}
+                                    </span>
+                                @endif
+                                @if ($type->expiryNotifyGroup)
+                                    <span style="display: inline-block; margin-top: 3px; font-size: 0.71rem; font-weight: 600; color: #1d4ed8; background: #dbeafe; padding: 1px 7px; border-radius: 5px;"
+                                        title="{{ __('Vade / süre sonu uyarıları bu kullanıcı grubuna da otomatik iletilir.') }}">
+                                        🔔 {{ $type->expiryNotifyGroup->name }}
                                     </span>
                                 @endif
                             </td>
@@ -218,11 +232,37 @@
                     </p>
                 </div>
 
-                <div style="margin-bottom: 18px;">
+                <div style="margin-bottom: 14px;">
                     <label style="display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; color: #1e293b; cursor: pointer;">
                         <input type="checkbox" name="requires_expiration_date" id="dtRequiresExp" value="1" style="width: 18px; height: 18px; accent-color: var(--primary-color);">
                         <span>{{ __('Belge yüklenirken geçerlilik tarihi girmek zorunlu olsun') }}</span>
                     </label>
+                </div>
+
+                <div style="background: #f0fdfa; border: 1px dashed #5eead4; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; color: #0f766e; margin: 0;">
+                        <input type="checkbox" name="skip_iso_stamp" id="dtSkipIsoStamp" value="1" style="width: 18px; height: 18px; accent-color: #0d9488;">
+                        <span>🛡️ {{ __('Orijinal Belgeyi Koru (ISO Anteti Basma)') }}</span>
+                    </label>
+                    <p style="margin: 5px 0 0 26px; font-size: 0.8rem; color: #115e59;">
+                        {{ __('Banka dekontu, Gümrük Beyannamesi (GÇB), Teminat Mektubu, İmza Sirküleri veya e-İmzalı PDF gibi resmi dış evraklarda kriptografik imzayı ve resmi görünümü bozmamak için indirme/paylaşım sırasında otomatik ISO anteti basılmaz.') }}
+                    </p>
+                </div>
+
+                <div style="margin-bottom: 18px;">
+                    <label for="dtExpiryNotifyGroup" style="font-weight: 700; font-size: 0.85rem; margin-bottom: 6px; display: block; color: #334155;">
+                        🔔 {{ __('Vade / Süre Sonu Ek Bildirim Grubu (Opsiyonel)') }}
+                    </label>
+                    <select name="expiry_notify_group_id" id="dtExpiryNotifyGroup" class="form-control"
+                        style="width: 100%; border-radius: 8px; padding: 9px 12px; border: 1px solid #cbd5e1; background: #fff;">
+                        <option value="">{{ __('-- Grup Seçilmedi (Sahip + Departman Yöneticileri + Bilgilendirilenler) --') }}</option>
+                        @foreach ($userGroups ?? [] as $grp)
+                            <option value="{{ $grp->id }}">{{ $grp->name }}</option>
+                        @endforeach
+                    </select>
+                    <div style="font-size: 0.76rem; color: #64748b; margin-top: 4px;">
+                        {{ __('Örn: "Finans Hazine Grubu" seçilirse bu türdeki tüm belgelerin vade uyarıları (30/15/7 gün) o gruptaki tüm aktif üyelere de otomatik gönderilir.') }}
+                    </div>
                 </div>
 
                 <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 18px 0;">
@@ -360,6 +400,10 @@
             document.getElementById('dtDepartment').value = payload.department_id || '';
             document.getElementById('dtRequiresExp').checked = !!payload.requires_expiration_date;
             document.getElementById('dtIsFormBased').checked = !!payload.is_form_based;
+            const skipIsoEl = document.getElementById('dtSkipIsoStamp');
+            if (skipIsoEl) skipIsoEl.checked = !!payload.skip_iso_stamp;
+            const notifyGroupEl = document.getElementById('dtExpiryNotifyGroup');
+            if (notifyGroupEl) notifyGroupEl.value = payload.expiry_notify_group_id || '';
 
             if (wrapper) wrapper.innerHTML = '';
             fieldIndex = 0;

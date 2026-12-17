@@ -8,12 +8,24 @@ use Spatie\Permission\Models\Permission;
 
 class DocumentType extends Model
 {
-    protected $fillable = ['department_id', 'name', 'slug',  'description', 'is_active', 'custom_fields', 'requires_expiration_date', 'is_form_based',];
+    protected $fillable = [
+        'department_id',
+        'name',
+        'slug',
+        'description',
+        'is_active',
+        'custom_fields',
+        'requires_expiration_date',
+        'is_form_based',
+        'skip_iso_stamp',
+        'expiry_notify_group_id',
+    ];
     protected $casts = [
         'custom_fields' => 'array', // Veritabanından çıkarken diziye çevirir
         'requires_expiration_date' => 'boolean',
         'is_active' => 'boolean',
         'is_form_based' => 'boolean',
+        'skip_iso_stamp' => 'boolean',
     ];
 
     // İsim girildiğinde slug otomatik dolsun
@@ -59,6 +71,12 @@ class DocumentType extends Model
     public function department()
     {
         return $this->belongsTo(Department::class);
+    }
+
+    // 2.5 Süre Sonu Ek Bildirim Grubu İlişkisi
+    public function expiryNotifyGroup()
+    {
+        return $this->belongsTo(UserGroup::class, 'expiry_notify_group_id');
     }
 
     // 3. Dinamik Yetki Kalkanı (Local Scope)

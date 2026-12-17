@@ -118,8 +118,12 @@ class DocumentController extends Controller
             'secret'   => (clone $baseQuery)->whereIn('privacy_level', ['confidential', 'strictly_confidential'])->count(),
         ];
 
-        // 2. GELİŞMİŞ ARAMA, ALT KLASÖR FİLTRESİ, SIRALAMA VE EAGER LOADING (N+1 Kalkanı)
-        $documents = $this->buildFilteredDocumentsQuery($request, $user)
+        // 2. GELİŞMİŞ ARAMA, ALT KLASÖR FİLTRESİ, ÖZEL ALAN FİLTRESİ, SIRALAMA VE EAGER LOADING (N+1 Kalkanı)
+        $filteredQuery = $this->buildFilteredDocumentsQuery($request, $user);
+        $financialMetaService = app(\App\Services\FinancialMetadataService::class);
+        $financialSummary = $financialMetaService->computeFinancialSummary($filteredQuery);
+
+        $documents = $filteredQuery
             ->paginate(15)
             ->withQueryString(); // Sayfalamada mevcut filtreleri URL'de korur
 
@@ -130,12 +134,16 @@ class DocumentController extends Controller
         ]);
 
         if ($request->ajax() || $request->header('X-Requested-With') === 'XMLHttpRequest') {
-            return view('documents.partials.list', compact('documents', 'keyword'))->render();
+            return view('documents.partials.list', compact('documents', 'keyword', 'financialSummary'))->render();
         }
 
         $departments = Department::orderBy('name')->get();
         $flatFolders = $this->folderService->getFlatFolderList();
         $documentTypes = DocumentType::where('is_active', true)->orderBy('name')->get();
+        $docTypeFieldsMap = $documentTypes
+            ->filter(fn($dt) => is_array($dt->custom_fields) && count($dt->custom_fields) > 0)
+            ->mapWithKeys(fn($dt) => [(string) $dt->id => $dt->custom_fields])
+            ->all();
         $tags = Tag::orderBy('name')->get();
         $savedFilters = \App\Models\SavedFilter::where('user_id', $user->id)
             ->where('module', 'documents')
@@ -162,6 +170,8 @@ class DocumentController extends Controller
             'departments',
             'flatFolders',
             'documentTypes',
+            'docTypeFieldsMap',
+            'financialSummary',
             'tags',
             'savedFilters'
         ));
@@ -174,6 +184,10 @@ class DocumentController extends Controller
     {
         $user = Auth::user();
         $query = $this->buildFilteredDocumentsQuery($request, $user);
+        $documentTypeId = $request->query('document_type_id') ? (int) $request->query('document_type_id') : null;
+        $financialMetaService = app(\App\Services\FinancialMetadataService::class);
+        $metaColumns = $financialMetaService->collectExportMetadataColumns($query, $documentTypeId);
+        $financialSummary = $financialMetaService->computeFinancialSummary($query);
 
         $statusLabels = [
             'draft'            => 'Taslak',
@@ -203,13 +217,15 @@ class DocumentController extends Controller
                     'q', 'status', 'privacy', 'department_id', 'folder_id',
                     'include_subfolders', 'document_type_id', 'tag_id',
                     'is_locked', 'review_due', 'start_date', 'end_date', 'sort',
-                ]), static fn($v) => $v !== null && $v !== ''),
+                    'meta', 'meta_min', 'meta_max',
+                ]), static fn($v) => $v !== null && $v !== '' && $v !== []),
+                'custom_columns_count' => count($metaColumns),
             ],
             'ip_address'     => $request->ip(),
             'user_agent'     => $request->userAgent(),
         ]);
 
-        return response()->streamDownload(function () use ($query, $statusLabels, $privacyLabels) {
+        return response()->streamDownload(function () use ($query, $statusLabels, $privacyLabels, $metaColumns, $financialSummary) {
             $out = fopen('php://output', 'w');
             if ($out === false) {
                 return;
@@ -218,7 +234,7 @@ class DocumentController extends Controller
             // UTF-8 BOM: Excel'de Türkçe karakterlerin düzgün açılması için
             fwrite($out, "\xEF\xBB\xBF");
 
-            fputcsv($out, [
+            $headers = [
                 'Doküman Kodu',
                 'Başlık',
                 'Doküman Tipi',
@@ -234,9 +250,15 @@ class DocumentController extends Controller
                 'Geçerlilik Bitiş',
                 'Gözden Geçirme Tarihi',
                 'Kilit Durumu',
-            ], ';');
+            ];
+            foreach ($metaColumns as $label) {
+                $headers[] = $label;
+            }
+            fputcsv($out, $headers, ';');
 
-            $query->chunk(300, function ($docs) use ($out, $statusLabels, $privacyLabels) {
+            $metaKeys = array_keys($metaColumns);
+
+            $query->chunk(300, function ($docs) use ($out, $statusLabels, $privacyLabels, $metaKeys) {
                 foreach ($docs as $doc) {
                     $statusText = $statusLabels[$doc->status] ?? strtoupper((string) $doc->status);
                     $privacyText = $privacyLabels[$doc->privacy_level] ?? strtoupper((string) $doc->privacy_level);
@@ -245,7 +267,7 @@ class DocumentController extends Controller
                         ? ('Kilitli (' . ($doc->lockedBy?->name ?? 'Bilinmiyor') . ')')
                         : 'Açık';
 
-                    fputcsv($out, [
+                    $row = [
                         $doc->document_number,
                         $doc->title,
                         $doc->documentType?->name ?? '-',
@@ -261,9 +283,37 @@ class DocumentController extends Controller
                         $doc->expire_at ? \Carbon\Carbon::parse($doc->expire_at)->format('d.m.Y') : '-',
                         $doc->review_at ? \Carbon\Carbon::parse($doc->review_at)->format('d.m.Y') : '-',
                         $lockText,
-                    ], ';');
+                    ];
+
+                    $docMeta = is_array($doc->metadata) ? $doc->metadata : [];
+                    foreach ($metaKeys as $mKey) {
+                        $mVal = $docMeta[$mKey] ?? null;
+                        if (is_array($mVal)) {
+                            $row[] = implode(', ', array_map('strval', $mVal));
+                        } elseif ($mVal === null || $mVal === '') {
+                            $row[] = '-';
+                        } else {
+                            $row[] = (string) $mVal;
+                        }
+                    }
+
+                    fputcsv($out, $row, ';');
                 }
             });
+
+            // Finansal özet (döviz bazlı toplamlar) varsa Excel altına özet satırları ekle
+            if (!empty($financialSummary['totals_by_currency'])) {
+                fputcsv($out, [], ';');
+                fputcsv($out, ['--- DÖVİZ BAZLI FİNANSAL ÖZET (' . ($financialSummary['amount_label'] ?? 'Toplam') . ') ---'], ';');
+                fputcsv($out, ['Döviz Cinsi', 'Toplam Tutar', 'Belge Adedi'], ';');
+                foreach ($financialSummary['totals_by_currency'] as $tot) {
+                    fputcsv($out, [
+                        $tot['currency'],
+                        number_format((float) $tot['amount'], 2, ',', '.'),
+                        (int) $tot['count'],
+                    ], ';');
+                }
+            }
 
             fclose($out);
         }, $fileName, [
@@ -330,6 +380,9 @@ class DocumentController extends Controller
             ->when($reviewDue, fn($q) => $q->whereNotNull('review_at')->whereDate('review_at', '<=', now()->addDays(30)->toDateString()))
             ->when($startDate, fn($q) => $q->whereDate('created_at', '>=', $startDate))
             ->when($endDate, fn($q) => $q->whereDate('created_at', '<=', $endDate));
+
+        // Dinamik Özel Alan (custom_fields / metadata) Filtreleri
+        app(\App\Services\FinancialMetadataService::class)->applyMetadataFilters($query, $request);
 
         return match ($sort) {
             'oldest'       => $query->orderBy('created_at', 'asc'),
@@ -610,12 +663,13 @@ class DocumentController extends Controller
         $mimeType = Storage::disk('local')->mimeType($version->file_path);
 
         $isHtmlFile = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm']);
+        $isForceDownloadFormat = $isHtmlFile || in_array(strtolower($extension), ['xml', 'eml', 'msg'], true);
         $udfParser = app(\App\Services\UdfParserService::class);
         $isUdfFile = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
         $requestedFormat = strtolower((string) $request->query('format', ''));
 
-        // XSS Koruması: HTML dosyaları için tarayıcı içi (inline) önizlemeyi tamamen kapat, sadece indirmeye zorla.
-        $isDownload = $request->has('download') || $isHtmlFile;
+        // XSS Koruması: HTML, XML ve e-posta (EML/MSG) dosyaları için tarayıcı içi önizlemeyi kapat, indirmeye zorla.
+        $isDownload = $request->has('download') || $isForceDownloadFormat;
         $disposition = $isDownload ? 'attachment' : 'inline';
 
         // İndirme işlemi ise AuditLog'a 'downloaded' olarak kaydet (Önizleme iframe'i show metodunda 'viewed' olarak loglanır)
@@ -690,7 +744,7 @@ class DocumentController extends Controller
             } catch (Exception $e) {
                 Log::error('Antetli Kontrollü PDF Üretim Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
             }
-        } elseif ($mimeType === 'application/pdf') {
+        } elseif ($mimeType === 'application/pdf' && !$document->shouldSkipIsoStamp()) {
             try {
                 $document->setRelation('currentVersion', $version);
                 $stampedPdfBinary = $this->stamperService->stampPdf($document);

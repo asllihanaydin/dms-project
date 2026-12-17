@@ -78,8 +78,10 @@ class DocumentExpiringNotification extends Notification implements ShouldQueue
     {
         return [
             'document_id' => $this->document->id,
-            'title' => 'Süre Sonu Yaklaşıyor',
-            'message' => "'{$this->document->title}' başlıklı belgenin geçerlilik süresinin dolmasına {$this->daysLeft} gün kaldı.",
+            'title' => $this->daysLeft === 0 ? 'Geçerlilik Süresi Bugün Doluyor' : 'Süre Sonu Yaklaşıyor',
+            'message' => $this->daysLeft === 0
+                ? "{$this->document->document_number} ({$this->document->title}) belgesinin geçerlilik süresi BUGÜN doluyor."
+                : "{$this->document->document_number} ({$this->document->title}) belgesinin geçerlilik süresinin dolmasına {$this->daysLeft} gün kaldı.",
             'icon' => '⏰',
             'url' => route('documents.show', $this->document->id)
         ];

@@ -95,6 +95,7 @@ class BatchUploadItemRequest extends FormRequest
             'approvers.*.step_order' => ['required_with:approvers', 'integer', 'min:1'],
             'approvers.*.role_type' => ['nullable', 'string', Rule::in(['reviewer', 'approver'])],
             'notified_user_ids' => ['nullable', 'array'],
+            'allow_duplicate' => ['nullable', 'boolean'],
         ];
 
         // Seçilen doküman tipine ait özel alanları (custom_fields) doğrula

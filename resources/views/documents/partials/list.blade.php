@@ -1,3 +1,48 @@
+{{-- DÖVİZ BAZLI FİNANSAL ÖZET ŞERİDİ (Filtrelenen belgelerde tutar/döviz alanı varsa canlı hesaplanır) --}}
+@if (!empty($financialSummary['totals_by_currency']))
+    <div style="margin-bottom: 14px; padding: 13px 16px; border-radius: 12px; background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%); border: 1px solid #bfdbfe; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="width: 38px; height: 38px; border-radius: 10px; background: #1e3a8a; color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                <i data-lucide="coins" style="width: 20px; height: 20px;"></i>
+            </div>
+            <div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #1e40af;">
+                    {{ __('Filtrelenen Belgeler Finansal Özeti') }} ({{ $financialSummary['amount_label'] ?? __('Toplam Tutar') }})
+                </div>
+                <div style="font-size: 0.78rem; color: #475569;">
+                    <strong>{{ number_format((int) ($financialSummary['docs_with_amount'] ?? 0), 0, ',', '.') }}</strong>
+                    / {{ number_format((int) ($financialSummary['total_matched_docs'] ?? 0), 0, ',', '.') }} {{ __('belgede tutar tespit edildi') }}
+                    @if (!empty($financialSummary['truncated']))
+                        <span>({{ __('ilk 5.000 kayıt') }})</span>
+                    @endif
+                </div>
+            </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            @foreach ($financialSummary['totals_by_currency'] as $tot)
+                @php
+                    $currPalette = match ($tot['currency']) {
+                        'EUR' => ['bg' => '#eff6ff', 'border' => '#93c5fd', 'color' => '#1d4ed8'],
+                        'USD' => ['bg' => '#ecfdf5', 'border' => '#6ee7b7', 'color' => '#047857'],
+                        'TRY' => ['bg' => '#fffbeb', 'border' => '#fcd34d', 'color' => '#b45309'],
+                        'GBP' => ['bg' => '#f5f3ff', 'border' => '#c4b5fd', 'color' => '#6d28d9'],
+                        default => ['bg' => '#f8fafc', 'border' => '#cbd5e1', 'color' => '#334155'],
+                    };
+                @endphp
+                <div style="background: {{ $currPalette['bg'] }}; border: 1px solid {{ $currPalette['border'] }}; color: {{ $currPalette['color'] }}; padding: 6px 12px; border-radius: 10px; display: inline-flex; flex-direction: column; min-width: 120px;">
+                    <span style="font-size: 0.68rem; font-weight: 800; opacity: 0.85; display: flex; justify-content: space-between; gap: 8px;">
+                        <span>{{ $tot['currency'] }}</span>
+                        <span>{{ $tot['count'] }} {{ __('belge') }}</span>
+                    </span>
+                    <span style="font-size: 1.02rem; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums;">
+                        {{ number_format((float) $tot['amount'], 2, ',', '.') }} {{ $tot['currency'] }}
+                    </span>
+                </div>
+            @endforeach
+        </div>
+    </div>
+@endif
+
 <div class="card"
     style="border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color); background: #fff;">
     <div class="table-responsive">

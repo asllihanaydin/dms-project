@@ -167,6 +167,26 @@ class UploadFileSecurityService
         '7z' => ['application/x-7z-compressed', 'application/octet-stream'],
         // HTML
         'html' => ['text/html', 'application/xhtml+xml', 'text/plain'],
+        // Finansal / e-Belge / E-Posta Arşivi (e-Fatura UBL-TR XML, Outlook EML & MSG)
+        'xml' => [
+            'application/xml',
+            'text/xml',
+            'text/plain',
+            'application/octet-stream',
+        ],
+        'eml' => [
+            'message/rfc822',
+            'text/plain',
+            'text/html',
+            'application/octet-stream',
+        ],
+        'msg' => [
+            'application/vnd.ms-outlook',
+            'application/cdfv2',
+            'application/x-ole-storage',
+            'application/vnd.ms-office',
+            'application/octet-stream',
+        ],
     ];
 
     /**
@@ -249,11 +269,14 @@ class UploadFileSecurityService
             return 'Dosya içeriği güvenlik doğrulamasından geçemedi (zararlı veya çalıştırılabilir dosya tespit edildi).';
         }
 
-        // PHP etiketi içeren metin/belge maskeleme saldırılarını engelle (HTML/TXT/RTF/CSV vb.)
-        if (in_array($ext, ['txt', 'csv', 'rtf', 'html'], true)) {
-            $head = (string) @file_get_contents($file->getRealPath(), false, null, 0, 512);
+        // PHP etiketi içeren metin/belge maskeleme saldırılarını engelle (HTML/TXT/RTF/CSV/XML/EML vb.)
+        if (in_array($ext, ['txt', 'csv', 'rtf', 'html', 'xml', 'eml'], true)) {
+            $head = (string) @file_get_contents($file->getRealPath(), false, null, 0, 2048);
             if (preg_match('/<\?(php|=)/i', $head)) {
                 return 'Dosya içeriği güvenlik doğrulamasından geçemedi.';
+            }
+            if ($ext === 'xml' && preg_match('/<!ENTITY\b/i', $head)) {
+                return 'XML dosyasında güvensiz varlık (XXE/ENTITY) tanımı tespit edildi ve engellendi.';
             }
         }
 
@@ -303,7 +326,7 @@ class UploadFileSecurityService
             'doc', 'docx', 'docm', 'dot', 'dotx', 'rtf', 'odt', 'txt',
             'xls', 'xlsx', 'xlsm', 'ods', 'csv',
             'ppt', 'pptx', 'odp',
-            'pdf', 'html', 'zip', 'rar', '7z',
+            'pdf', 'html', 'xml', 'eml', 'msg', 'zip', 'rar', '7z',
             'png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff',
         ];
 

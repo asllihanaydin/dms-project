@@ -226,6 +226,16 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/{share}', [\App\Http\Controllers\ExternalShareController::class, 'update'])->name('update');
     });
 
+    // --- DIŞ PAYDAŞTAN BELGE TALEP MERKEZİ (INBOUND UPLOAD REQUESTS) ---
+    Route::prefix('external-requests')->name('external-requests.')->middleware('can:menu.documents')->group(function () {
+        Route::get('/', [\App\Http\Controllers\ExternalDocumentRequestController::class, 'index'])->name('index');
+        Route::post('/', [\App\Http\Controllers\ExternalDocumentRequestController::class, 'store'])->name('store');
+        Route::post('/{externalRequest}/revoke', [\App\Http\Controllers\ExternalDocumentRequestController::class, 'revoke'])->name('revoke');
+        Route::post('/{externalRequest}/reactivate', [\App\Http\Controllers\ExternalDocumentRequestController::class, 'reactivate'])->name('reactivate');
+        Route::post('/{externalRequest}/reveal-pin', [\App\Http\Controllers\ExternalDocumentRequestController::class, 'revealPin'])->name('reveal-pin');
+        Route::post('/{externalRequest}/regenerate-pin', [\App\Http\Controllers\ExternalDocumentRequestController::class, 'regeneratePin'])->name('regenerate-pin');
+    });
+
     // --- MERKEZİ ONAY KUTUSU (APPROVAL CENTER) ---
     Route::prefix('approvals')->name('approvals.')->group(function () {
         Route::get('/', [\App\Http\Controllers\ApprovalCenterController::class, 'index'])->name('index');
@@ -243,12 +253,15 @@ Route::middleware(['auth'])->group(function () {
         // --- FAZ 2: iLovePDF Tarzı Toplu Yükleme ve Akıllı Revizyon Merkezi Rotaları ---
         Route::get('/batch', [DocumentController::class, 'create'])->name('batch.index');
         Route::post('/batch/analyze', [\App\Http\Controllers\DocumentBatchController::class, 'analyze'])->name('batch.analyze');
+        Route::post('/batch/check-duplicates', [\App\Http\Controllers\DocumentBatchController::class, 'checkDuplicates'])->name('batch.check-duplicates');
         Route::get('/batch/search-targets', [\App\Http\Controllers\DocumentBatchController::class, 'searchTargets'])->name('batch.search-targets');
         Route::post('/batch/upload-item', [\App\Http\Controllers\DocumentBatchController::class, 'uploadItem'])->name('batch.upload-item');
 
-        // --- TOPLU SEÇİM İŞLEMLERİ (ZIP İNDİRME, TAŞIMA, ETİKET, ARŞİV, SİL) ---
+        // --- TOPLU SEÇİM İŞLEMLERİ (ZIP İNDİRME, TEK PDF BİRLEŞTİRME, TAŞIMA, ETİKET, ARŞİV, SİL) ---
         Route::get('/bulk/download-zip', fn () => redirect()->route('documents.index')->with('info', 'Toplu ZIP indirme işlemi için Tüm Belgeler veya Klasör ekranından kutucuklarla belge seçip "ZIP İndir" butonuna tıklayın.'));
         Route::post('/bulk/download-zip', [\App\Http\Controllers\DocumentBulkActionController::class, 'downloadZip'])->name('bulk.download-zip');
+        Route::get('/bulk/merge-pdf', fn () => redirect()->route('documents.index')->with('info', 'Tek PDF birleştirme işlemi için Tüm Belgeler veya Klasör ekranından kutucuklarla belge seçip "Tek PDF Birleştir" butonuna tıklayın.'));
+        Route::post('/bulk/merge-pdf', [\App\Http\Controllers\DocumentBulkActionController::class, 'mergePdf'])->name('bulk.merge-pdf');
         Route::post('/bulk/move', [\App\Http\Controllers\DocumentBulkActionController::class, 'move'])->name('bulk.move');
         Route::post('/bulk/tags', [\App\Http\Controllers\DocumentBulkActionController::class, 'addTags'])->name('bulk.tags');
         Route::post('/bulk/archive', [\App\Http\Controllers\DocumentBulkActionController::class, 'archive'])->name('bulk.archive');
@@ -257,6 +270,9 @@ Route::middleware(['auth'])->group(function () {
         // --- KURUMSAL BELGE VE SÖZLEŞME TAKVİMİ ---
         Route::get('/calendar', [\App\Http\Controllers\DocumentCalendarController::class, 'index'])
             ->name('calendar')
+            ->middleware('can:menu.documents');
+        Route::get('/calendar/export-ics', [\App\Http\Controllers\DocumentCalendarController::class, 'exportIcs'])
+            ->name('calendar.export-ics')
             ->middleware('can:menu.documents');
 
         // --- FİLTRELENMİŞ BELGE LİSTESİ EXCEL/CSV AKTARIMI ---
@@ -337,6 +353,7 @@ Route::middleware(['auth'])->group(function () {
         // Hassas Görüntüleme (Middleware Korumalı)
         Route::middleware(['sensitive'])->group(function () {
             Route::get('/{document}/quick-preview', [\App\Http\Controllers\QuickSearchController::class, 'quickPreview'])->name('quick-preview');
+            Route::get('/{document}/calendar.ics', [\App\Http\Controllers\DocumentCalendarController::class, 'exportDocumentIcs'])->name('calendar.ics');
             Route::get('/{document}', [DocumentController::class, 'show'])->name('show');
             Route::get('/download/{document}', [DocumentController::class, 'download'])->name('download');
         });
@@ -526,3 +543,15 @@ Route::get('/shared-folder/{token}/document/{document}/attachment/{attachment}/d
     ->name('shared.folder.attachment.download');
 Route::get('/shared-folder/{token}/download-zip', [\App\Http\Controllers\SharedFolderController::class, 'downloadZip'])
     ->name('shared.folder.download-zip');
+
+// ==========================================================================
+// KÖKSAN SECURE GUEST UPLOAD - DIŞ PAYDAŞTAN BELGE TALEP PORTALI (INBOUND)
+// ==========================================================================
+Route::get('/upload-request/{token}', [\App\Http\Controllers\GuestDocumentRequestController::class, 'show'])
+    ->name('external-upload.show');
+Route::post('/upload-request/{token}/verify-pin', [\App\Http\Controllers\GuestDocumentRequestController::class, 'verifyPin'])
+    ->name('external-upload.verify-pin')
+    ->middleware('throttle:10,1');
+Route::post('/upload-request/{token}/upload', [\App\Http\Controllers\GuestDocumentRequestController::class, 'upload'])
+    ->name('external-upload.upload')
+    ->middleware('throttle:20,1');

@@ -97,7 +97,7 @@
                     class="btn btn-sm btn-outline-primary" style="text-decoration: none; font-weight: 600;">
                     ⬇ {{ __('İndir') }}
                 </a>
-                @if (!empty($supportsControlledPdf))
+                @if (!empty($supportsControlledPdf) && !$document->shouldSkipIsoStamp())
                     <a href="{{ route('documents.download', ['document' => $document->id, 'format' => 'controlled_pdf', 'download' => 1]) }}"
                         class="btn btn-sm btn-outline-secondary" style="text-decoration: none; font-weight: 600;">
                         📄 {{ __('Kontrollü PDF') }}
@@ -328,9 +328,14 @@
                     @endif
                 </span>
                 @if ($document->expire_at)
-                    <span style="display: inline-flex; align-items: center; gap: 4px;">
+                    <span style="display: inline-flex; align-items: center; gap: 5px;">
                         <i data-lucide="hourglass" style="width: 13px;"></i>
                         <strong>{{ __('Geçerlilik Bitiş:') }}</strong> {{ \Carbon\Carbon::parse($document->expire_at)->format('d.m.Y') }}
+                        <a href="{{ route('documents.calendar.ics', ['document' => $document->id, 'type' => 'expire']) }}"
+                            title="{{ __('Outlook Takvimine Ekle (.ics)') }}"
+                            style="display: inline-flex; align-items: center; gap: 3px; font-size: 0.72rem; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 1px 7px; border-radius: 999px; text-decoration: none;">
+                            <i data-lucide="calendar-plus" style="width: 11px; height: 11px;"></i> .ics
+                        </a>
                     </span>
                 @endif
             </div>
@@ -733,13 +738,26 @@
                 style="background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); height: 920px; display: block; opacity: 1; transition: opacity 0.3s;">
                 <div style="display: flex; flex-direction: column; height: 100%; gap: 8px;">
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 4px; flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 700; color: var(--primary-color);">
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 700; color: var(--primary-color); flex-wrap: wrap;">
                             <i data-lucide="eye" style="width: 16px;"></i>
-                            <span>{{ __('Kontrollü Elektronik Önizleme') }} (v{{ $document->currentVersion?->version_number ?? '1' }})</span>
+                            <span>{{ $document->shouldSkipIsoStamp() ? __('Orijinal Belge Önizleme') : __('Kontrollü Elektronik Önizleme') }} (v{{ $document->currentVersion?->version_number ?? '1' }})</span>
+                            @if ($document->shouldSkipIsoStamp())
+                                <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 700; color: #0f766e; background: #ccfbf1; border: 1px solid #99f6e4; padding: 2px 8px; border-radius: 999px;"
+                                    title="{{ __('Bu doküman tipinde e-imza ve resmi belge bütünlüğünü korumak için otomatik ISO anteti basılmaz.') }}">
+                                    🛡️ {{ __('Orijinal PDF Korunuyor (ISO Antetsiz)') }}
+                                </span>
+                            @endif
                             @include('partials.iso10013-tip', ['tip' => 'document_preview'])
                         </div>
                         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            @if ($document->currentVersion && !empty($supportsControlledPdf))
+                            @if ($document->currentVersion && $document->shouldSkipIsoStamp())
+                                <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion->id }}&download=1"
+                                    class="btn btn-sm btn-primary"
+                                    title="{{ __('Belgeyi orijinal (ISO antetsiz / e-imza korumalı) haliyle indir') }}"
+                                    style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; padding: 4px 10px; font-weight: 700;">
+                                    <i data-lucide="download" style="width: 14px;"></i> {{ __('Orijinal Belgeyi İndir') }}
+                                </a>
+                            @elseif ($document->currentVersion && !empty($supportsControlledPdf))
                                 <a href="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion->id }}&format=controlled_pdf&t={{ time() }}"
                                     target="_blank" rel="noopener"
                                     class="btn btn-sm btn-outline-secondary"
@@ -757,8 +775,8 @@
                         </div>
                     </div>
 
-                    {{-- KÖKSAN KURUMSAL ISO DOKÜMAN ANTETİ (PDF dışı dosyalarda önizleme tepesinde; PDF'lerde bizzat sayfa içinde damgalı gelir) --}}
-                    @if (!$isPdf && !empty($headerMeta))
+                    {{-- KÖKSAN KURUMSAL ISO DOKÜMAN ANTETİ (PDF dışı dosyalarda önizleme tepesinde; PDF'lerde bizzat sayfa içinde damgalı gelir; orijinal korumalı belgelerde basılmaz) --}}
+                    @if (!$isPdf && !$document->shouldSkipIsoStamp() && !empty($headerMeta))
                         @php $showPreviewPageNo = !$isImage && ($isWord || $isExcel || $isUdf); @endphp
                         <div id="koksanPreviewCorporateHeader"
                             style="background: #ffffff; border: 1.5px solid #1e293b; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 6px rgba(15,23,42,0.06); flex-shrink: 0;">
@@ -1293,7 +1311,7 @@
                             <a href="{{ route('documents.download', ['document' => $document->id, 'download' => 1]) }}"
                                 class="btn btn-primary mt-15">
                                 <i data-lucide="download" style="width: 16px; margin-right: 5px;"></i>
-                                {{ __('Dosyayı Bilgisayara Yazdır') }}
+                                {{ __('Dosyayı Bilgisayara İndir') }}
                             </a>
                         </div>
                     @endif
@@ -1306,7 +1324,7 @@
                     </div>
                 @endif
                     </div>
-                    @if (!$isPdf && !empty($headerMeta))
+                    @if (!$isPdf && !$document->shouldSkipIsoStamp() && !empty($headerMeta))
                         <div style="flex-shrink: 0; border-top: 1px solid {{ !empty($headerMeta['is_warning_status']) ? '#fca5a5' : '#cbd5e1' }}; background: {{ !empty($headerMeta['is_warning_status']) ? '#fef2f2' : '#ffffff' }}; color: {{ !empty($headerMeta['is_warning_status']) ? '#b91c1c' : '#64748b' }}; font-size: 0.72rem; font-weight: {{ !empty($headerMeta['is_warning_status']) ? '700' : '500' }}; text-align: center; padding: 5px 10px; border-radius: 4px;">
                             {{ $headerMeta['footer_text'] }}
                         </div>
@@ -1638,6 +1656,13 @@
                                 <div style="font-size: 1.1rem; font-weight: bold; color: var(--text-color);">
                                     @if ($document->expire_at)
                                         {{ \Carbon\Carbon::parse($document->expire_at)->format('d.m.Y') }}
+                                        <div style="margin-top: 6px;">
+                                            <a href="{{ route('documents.calendar.ics', ['document' => $document->id, 'type' => 'expire']) }}"
+                                                style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 3px 8px; border-radius: 6px; text-decoration: none;"
+                                                title="{{ __('Bu vade tarihini 7 gün ve 1 gün hatırlatmasıyla Outlook takviminize ekleyin') }}">
+                                                <i data-lucide="calendar-plus" style="width: 13px; height: 13px;"></i> {{ __('Outlook\'a Ekle (.ics)') }}
+                                            </a>
+                                        </div>
                                     @else
                                         <span
                                             style="color: var(--success-color); display: inline-flex; align-items: center; gap: 4px;">
@@ -1660,6 +1685,13 @@
                                             <i data-lucide="calendar-clock" style="width: 17px;"></i>
                                             {{ $reviewDate->format('d.m.Y') }}
                                         </span>
+                                        <div style="margin-top: 6px;">
+                                            <a href="{{ route('documents.calendar.ics', ['document' => $document->id, 'type' => 'review']) }}"
+                                                style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 3px 8px; border-radius: 6px; text-decoration: none;"
+                                                title="{{ __('Bu gözden geçirme tarihini Outlook takviminize ekleyin') }}">
+                                                <i data-lucide="calendar-plus" style="width: 13px; height: 13px;"></i> {{ __('Outlook\'a Ekle (.ics)') }}
+                                            </a>
+                                        </div>
                                     @else
                                         <span style="color: var(--text-muted); font-size: 0.9rem; font-weight: 500;">{{ __('Belirtilmedi') }}</span>
                                     @endif

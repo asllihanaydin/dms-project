@@ -228,6 +228,12 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <a href="{{ route('documents.calendar.export-ics', array_merge($queryBase, ['year' => $year, 'month' => $month])) }}"
+                class="btn btn-outline-primary"
+                style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;"
+                title="{{ __('Aktif filtrelere uyan belge tarihlerini Outlook / Google / Apple Takvimine (.ics) aktar') }}">
+                <i data-lucide="calendar-plus" style="width: 16px;"></i> {{ __('Outlook\'a Aktar (.ics)') }}
+            </a>
             <a href="{{ route('documents.index') }}" class="btn btn-outline-secondary" style="display: inline-flex; align-items: center; gap: 6px;">
                 <i data-lucide="list" style="width: 16px;"></i> {{ __('Liste Görünümü') }}
             </a>
@@ -461,23 +467,29 @@
                                     ? abs($item['days_diff']) . ' gün gecikti'
                                     : ($item['days_diff'] === 0 ? 'Bugün' : $item['days_diff'] . ' gün kaldı');
                             @endphp
-                            <a href="{{ $item['url'] }}" class="cal-upcoming-item">
-                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;">
+                            <div class="cal-upcoming-item" style="display: flex; flex-direction: column; gap: 4px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                                     <span style="font-size: 0.7rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: {{ $badgeBg }}; color: {{ $badgeColor }};">
                                         {{ $item['type'] === 'expire' ? __('Bitiş') : __('Gözden Geçirme') }}
                                     </span>
-                                    <span style="font-size: 0.72rem; font-weight: 700; color: {{ $item['is_overdue'] ? '#dc2626' : '#475569' }};">
-                                        {{ $item['date_formatted'] }} · {{ $diffLabel }}
-                                    </span>
+                                    <div style="display: inline-flex; align-items: center; gap: 6px;">
+                                        <span style="font-size: 0.72rem; font-weight: 700; color: {{ $item['is_overdue'] ? '#dc2626' : '#475569' }};">
+                                            {{ $item['date_formatted'] }} · {{ $diffLabel }}
+                                        </span>
+                                        <a href="{{ $item['ics_url'] }}" title="{{ __('Outlook Takvimime Ekle (.ics)') }}"
+                                            style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; text-decoration: none;">
+                                            <i data-lucide="calendar-plus" style="width: 13px; height: 13px;"></i>
+                                        </a>
+                                    </div>
                                 </div>
-                                <div style="font-size: 0.86rem; font-weight: 700; color: #0f172a; margin-bottom: 2px;">
+                                <a href="{{ $item['url'] }}" style="font-size: 0.86rem; font-weight: 700; color: #0f172a; text-decoration: none;">
                                     {{ $item['title'] }}
-                                </div>
+                                </a>
                                 <div style="font-size: 0.74rem; color: #64748b; display: flex; justify-content: space-between; gap: 6px;">
                                     <span>{{ $item['document_number'] }}</span>
                                     <span>{{ $item['department'] }}</span>
                                 </div>
-                            </a>
+                            </div>
                         @empty
                             <div style="text-align: center; padding: 36px 12px; color: #94a3b8; font-size: 0.85rem;">
                                 <i data-lucide="check-circle-2" style="width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.5;"></i>

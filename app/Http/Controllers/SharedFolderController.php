@@ -282,9 +282,10 @@ class SharedFolderController extends Controller
         $downloadName = $version->original_file_name ?? ($document->document_number . '_v' . $version->version_number . '.' . $extension);
 
         $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm'], true);
+        $isForceDownloadFormat = $isHtml || in_array(strtolower($extension), ['xml', 'eml', 'msg'], true);
         $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
-        $isInlinePreview = $request->boolean('preview') && !$isHtml;
-        $isDownload = !$isInlinePreview && ($request->boolean('download') || $isHtml || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
+        $isInlinePreview = $request->boolean('preview') && !$isForceDownloadFormat;
+        $isDownload = !$isInlinePreview && ($request->boolean('download') || $isForceDownloadFormat || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
         $disposition = $isDownload ? 'attachment' : 'inline';
 
         if ($isDownload) {
@@ -345,9 +346,9 @@ class SharedFolderController extends Controller
             }
         }
 
-        // PDF ISO Antet Basımı
+        // PDF ISO Antet Basımı (Orijinal Belge Koruma Aktifse Atlanır)
         $stampedPdfBinary = null;
-        if ($mimeType === 'application/pdf') {
+        if ($mimeType === 'application/pdf' && !$document->shouldSkipIsoStamp()) {
             try {
                 $document->setRelation('currentVersion', $version);
                 $stampedPdfBinary = $stamperService->stampPdf($document);
@@ -565,7 +566,7 @@ class SharedFolderController extends Controller
                 $usedPaths[strtolower($uniqueEntry)] = true;
 
                 $binary = null;
-                if (!$isUdf && $mimeType === 'application/pdf') {
+                if (!$isUdf && $mimeType === 'application/pdf' && !$doc->shouldSkipIsoStamp()) {
                     try {
                         $doc->setRelation('currentVersion', $version);
                         $binary = $stamperService->stampPdf($doc);

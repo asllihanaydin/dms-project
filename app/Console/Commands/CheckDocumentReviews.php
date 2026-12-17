@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Document;
 use App\Models\User;
+use App\Models\UserDelegation;
 use App\Notifications\DocumentReviewDueNotification;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -22,7 +23,7 @@ class CheckDocumentReviews extends Command
         $thresholdDate = Carbon::today()->addDays(30);
         $remindedCount = 0;
 
-        Document::with(['currentVersion.createdBy'])
+        Document::with(['currentVersion.createdBy', 'notifiedUsers', 'documentType.expiryNotifyGroup.members'])
             ->whereIn('status', ['published', 'approved'])
             ->whereNotNull('review_at')
             ->whereDate('review_at', '<=', $thresholdDate)
@@ -54,9 +55,28 @@ class CheckDocumentReviews extends Command
 
     protected function notifyStakeholders(Document $document, int $daysLeft): void
     {
+        $recipients = collect();
+
         $owner = $document->currentVersion?->createdBy;
         if ($owner && $owner->is_active) {
-            $owner->notify(new DocumentReviewDueNotification($document, $daysLeft));
+            $recipients->push($owner);
+        }
+
+        if ($document->relationLoaded('notifiedUsers') && $document->notifiedUsers->isNotEmpty()) {
+            foreach ($document->notifiedUsers as $notifiedUser) {
+                if ($notifiedUser && $notifiedUser->is_active) {
+                    $recipients->push($notifiedUser);
+                }
+            }
+        }
+
+        $notifyGroup = $document->documentType?->expiryNotifyGroup;
+        if ($notifyGroup && $notifyGroup->is_active && $notifyGroup->members->isNotEmpty()) {
+            foreach ($notifyGroup->members as $member) {
+                if ($member && $member->is_active) {
+                    $recipients->push($member);
+                }
+            }
         }
 
         if (!empty($document->related_department_id)) {
@@ -69,10 +89,29 @@ class CheckDocumentReviews extends Command
                 ->get();
 
             foreach ($managers as $manager) {
-                if ((int) $manager->id !== (int) ($owner?->id ?? 0)) {
-                    $manager->notify(new DocumentReviewDueNotification($document, $daysLeft));
+                $recipients->push($manager);
+            }
+        }
+
+        $recipients = $recipients->unique('id')->values();
+
+        if ($recipients->isNotEmpty()) {
+            $activeDelegations = UserDelegation::with('proxy')
+                ->whereIn('delegator_id', $recipients->pluck('id')->all())
+                ->where('is_active', true)
+                ->where('start_date', '<=', now())
+                ->where('end_date', '>=', now())
+                ->get();
+
+            foreach ($activeDelegations as $delegation) {
+                if ($delegation->proxy && $delegation->proxy->is_active) {
+                    $recipients->push($delegation->proxy);
                 }
             }
+        }
+
+        foreach ($recipients->unique('id') as $recipient) {
+            $recipient->notify(new DocumentReviewDueNotification($document, $daysLeft));
         }
     }
 }

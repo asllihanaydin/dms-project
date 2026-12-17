@@ -64,6 +64,15 @@
                 <i data-lucide="share-2" style="width: 18px;"></i> {{ __('Bilgilendirmede Bulun') }}
             </button>
 
+            @can('menu.documents')
+                <a href="{{ route('external-requests.index', ['folder_id' => $folder->id, 'new' => 1]) }}"
+                    class="btn btn-outline-success"
+                    title="{{ __('Dış paydaşa bu klasöre doğrudan PIN korumalı belge yükleme bağlantısı gönder') }}"
+                    style="display: flex; align-items: center; gap: 8px; padding: 10px 15px; background: #fff; font-weight: 600;">
+                    <i data-lucide="inbox" style="width: 18px;"></i> {{ __('Dışarıdan Belge İste') }}
+                </a>
+            @endcan
+
             <button class="btn btn-outline-primary" onclick="document.getElementById('newFolderModal').style.display='flex'"
                 style="display: flex; align-items: center; gap: 8px; padding: 10px 15px;">
                 <i data-lucide="folder-plus" style="width: 18px;"></i> {{ __('Yeni Klasör') }}

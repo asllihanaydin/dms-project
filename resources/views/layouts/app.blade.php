@@ -411,6 +411,12 @@
                                 <span class="nav-text">{{ __('Dış Paylaşım Merkezi') }}</span>
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a href="{{ route('external-requests.index') }}" class="nav-link {{ request()->routeIs('external-requests.*') ? 'active' : '' }}">
+                                <i data-lucide="inbox" class="nav-icon"></i>
+                                <span class="nav-text">{{ __('Belge Talep Merkezi') }}</span>
+                            </a>
+                        </li>
                     @endcan
 
                     @can('menu.folders')
@@ -837,6 +843,7 @@
                             'profile.show'                 => [['Profilim', null], ['Performans Özeti', null]],
                             'trash.index'                  => [['Sistem Yönetimi', null], ['Çöp Kutusu', null]],
                             'external-shares.index'        => [['Tüm Belgeler', route('documents.index')], ['Dış Paylaşımlar', null]],
+                            'external-requests.index'      => [['Tüm Belgeler', route('documents.index')], ['Dış Belge Talepleri', null]],
                         ];
                         $activeCrumbs = $crumbMap[$curRoute] ?? null;
                     @endphp

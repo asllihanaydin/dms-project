@@ -17,6 +17,7 @@ class DocumentVersion extends Model
         'file_path',
         'mime_type',
         'file_size',
+        'file_hash',
         'created_by',
         'is_current',
         'revision_reason'

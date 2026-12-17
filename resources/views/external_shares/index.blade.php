@@ -72,7 +72,10 @@
             </p>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <a href="{{ route('external-requests.index') }}" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700;">
+                <i data-lucide="inbox" style="width: 16px;"></i> {{ __('Dışarıdan Belge İste (Talep Merkezi)') }}
+            </a>
             <a href="{{ route('documents.index') }}" class="btn btn-outline-secondary" style="display: inline-flex; align-items: center; gap: 6px;">
                 <i data-lucide="folder-search" style="width: 16px;"></i> {{ __('Tüm Belgeler') }}
             </a>
