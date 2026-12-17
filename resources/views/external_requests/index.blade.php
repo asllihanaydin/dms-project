@@ -381,13 +381,20 @@
                 </div>
 
                 {{-- İSTENEN EVRAK LİSTESİ + HAZIR DEPARTMAN ŞABLON ÇİPLERİ --}}
-                <div style="background: #f8fafc; border: 1px dashed #93c5fd; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-                        <label style="font-size: 0.82rem; font-weight: 800; color: #1e40af; margin: 0;">
-                            📋 {{ __('İstenen Evrak Kontrol Listesi (Her satıra 1 belge — Opsiyonel)') }}
+                <div style="background: #f8fafc; border: 1px dashed #93c5fd; border-radius: 10px; padding: 13px 15px; margin-bottom: 14px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 5px;">
+                        <label for="reqItemsTextarea" style="font-size: 0.85rem; font-weight: 800; color: #1e40af; margin: 0;">
+                            📋 {{ __('Karşı Taraftan Hangi Belgeleri İstiyorsunuz?') }}
                         </label>
+                        <span style="font-size: 0.72rem; font-weight: 700; color: #475569; background: #e2e8f0; padding: 2px 8px; border-radius: 999px;">
+                            {{ __('İsteğe Bağlı') }}
+                        </span>
                     </div>
-                    <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+                    <p style="margin: 0 0 10px 0; font-size: 0.78rem; color: #475569; line-height: 1.45;">
+                        {{ __('İstediğiniz belgeleri her satıra bir belge gelecek şekilde yazarsanız karşı tarafın ekranında takip edilebilir bir evrak listesi (⬜ → ✅) görünür ve yüklenen dosyalar otomatik bu başlıklarla kaydedilir. Boş bırakırsanız karşı taraf istediği dosyaları serbestçe yükler.') }}
+                    </p>
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px;">
+                        <span style="font-size: 0.73rem; font-weight: 700; color: #64748b;">{{ __('Hazır liste doldur:') }}</span>
                         <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
                             onclick="applyRequestTemplate('finance')">💰 {{ __('Finans / Cari Açılış') }}</button>
                         <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
@@ -396,10 +403,15 @@
                             onclick="applyRequestTemplate('legal')">⚖️ {{ __('Hukuk / Dava') }}</button>
                         <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
                             onclick="applyRequestTemplate('hr')">👥 {{ __('İK / İşe Giriş') }}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size: 0.72rem; background: #fff;"
+                            onclick="clearRequestTemplate()">{{ __('Temizle') }}</button>
                     </div>
                     <textarea name="requested_items_text" id="reqItemsTextarea" rows="3" class="form-control"
-                        placeholder="{{ __("Vergi Levhası\nİmza Sirküleri\nIBAN Teyit Yazısı") }}"
+                        placeholder="{{ __("Örnek (her satıra 1 belge yazın):\nVergi Levhası\nİmza Sirküleri\nIBAN Teyit Yazısı") }}"
                         style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.84rem; background: #fff;">{{ old('requested_items_text') }}</textarea>
+                    <div id="reqItemsCountHint" style="margin-top: 5px; font-size: 0.74rem; font-weight: 600; color: #64748b;">
+                        {{ __('Liste boş — karşı taraf dosyalarını serbestçe yükleyebilir.') }}
+                    </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 14px;">
@@ -488,6 +500,20 @@
         if (m) m.style.display = 'none';
     };
 
+    function updateReqItemsCountHint() {
+        const ta = document.getElementById('reqItemsTextarea');
+        const hint = document.getElementById('reqItemsCountHint');
+        if (!ta || !hint) return;
+        const items = ta.value.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean);
+        if (items.length === 0) {
+            hint.style.color = '#64748b';
+            hint.textContent = 'Liste boş — karşı taraf dosyalarını serbestçe yükleyebilir.';
+        } else {
+            hint.style.color = '#047857';
+            hint.textContent = `✓ ${items.length} evrak kalemi tanımlandı — karşı tarafta işaretlenebilir kontrol listesi olarak görünecek.`;
+        }
+    }
+
     window.applyRequestTemplate = function (kind) {
         const map = {
             finance: ['Vergi Levhası', 'İmza Sirküleri', 'Ticaret Sicil Gazetesi', 'IBAN Teyit Yazısı'],
@@ -498,6 +524,15 @@
         const ta = document.getElementById('reqItemsTextarea');
         if (ta && map[kind]) {
             ta.value = map[kind].join('\n');
+            updateReqItemsCountHint();
+        }
+    };
+
+    window.clearRequestTemplate = function () {
+        const ta = document.getElementById('reqItemsTextarea');
+        if (ta) {
+            ta.value = '';
+            updateReqItemsCountHint();
         }
     };
 
@@ -553,6 +588,12 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         if (typeof lucide !== 'undefined') lucide.createIcons();
+
+        const reqTa = document.getElementById('reqItemsTextarea');
+        if (reqTa) {
+            reqTa.addEventListener('input', updateReqItemsCountHint);
+            updateReqItemsCountHint();
+        }
 
         const usePin = document.getElementById('reqUsePin');
         const customPin = document.getElementById('reqCustomPin');

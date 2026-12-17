@@ -163,11 +163,14 @@
                 @if (!empty($requestedList))
                     <div class="checklist-box">
                         <div class="checklist-title">
-                            <span>📋 İstenen Evrak Kontrol Listesi (Seçerek yükleyebilirsiniz)</span>
+                            <span>📋 İstenen Evraklar</span>
                             <span style="color: #059669;">
                                 {{ $uploadedByItem->keys()->intersect($requestedList)->count() }} / {{ count($requestedList) }} Yüklendi
                             </span>
                         </div>
+                        <p style="font-size: 0.78rem; color: #64748b; margin: -4px 0 10px 0;">
+                            Yüklemek istediğiniz belge adına tıklayıp aşağıdan dosyanızı seçin; gönderilen evraklar otomatik ✅ ile işaretlenir.
+                        </p>
                         <div class="checklist-grid">
                             @foreach ($requestedList as $itemName)
                                 @php $isDone = $uploadedByItem->has($itemName); @endphp
