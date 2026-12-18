@@ -61,13 +61,25 @@
             <h3 style="margin: 0 0 6px 0; font-size: 1.18rem; color: var(--primary-color, #1e3a8a); font-weight: 700;">
                 {{ __('Dosyaları Buraya Sürükleyip Bırakın veya Bilgisayarınızdan Seçin') }}
             </h3>
-            <p style="margin: 0; font-size: 0.86rem; color: #64748b; line-height: 1.45;">
+            <p style="margin: 0; font-size: 0.86rem; color: #64748b; line-height: 1.5;">
                 {{ __('Tek bir dosya veya birden fazla dosyayı aynı anda seçip yükleyebilirsiniz.') }}
-                <br>
-                <span style="font-size: 0.78rem; color: #94a3b8;">
-                    {{ __('İzinli Formatlar: PDF, Word (.doc/.docx/.docm/.rtf/.odt), Excel, PowerPoint, UYAP (.udf), PNG, JPG, ZIP/RAR/7Z, TXT, HTML | Dosya Başına Maksimum: :max MB', ['max' => config('dms.uploads.max_single_file_size', 20)]) }}
-                </span>
             </p>
+            <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 5px;">
+                <div style="font-size: 0.78rem; color: #64748b; line-height: 1.45;">
+                    <strong style="color: #334155;">{{ __('İzin Verilen Belge & Görsel Formatları:') }}</strong>
+                    {{ __('PDF, Word (.doc/.docx/.docm/.rtf/.odt), Excel (.xls/.xlsx/.csv), PowerPoint, UYAP (.udf), e-Fatura (.xml), E-Posta (.eml/.msg), PNG, JPG, ZIP/RAR/7Z') }}
+                    <span style="color: #475569; font-weight: 600;">({{ __('Maks. :max MB', ['max' => config('dms.uploads.max_single_file_size', 20)]) }})</span>
+                </div>
+                <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; align-self: flex-start; background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; border-radius: 8px; padding: 5px 10px; font-size: 0.78rem; line-height: 1.4;">
+                    <i data-lucide="film" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+                    <span>
+                        <strong>{{ __('Video Formatları:') }}</strong>
+                        {{ __('MP4, WebM, MOV, M4V, AVI, MKV') }}
+                        · <strong>{{ __('Maks. :videoMax MB', ['videoMax' => config('dms.uploads.max_video_file_size', 200)]) }}</strong>
+                        <span style="opacity: 0.88;">({{ __('Eğitim, oryantasyon ve İSG videoları indirmeden tarayıcıda oynatılır') }})</span>
+                    </span>
+                </div>
+            </div>
         </div>
         <div class="dropzone-action-wrap" style="margin-top: 14px;">
             <span class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; font-weight: 600; pointer-events: none;">

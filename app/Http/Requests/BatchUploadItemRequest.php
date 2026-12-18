@@ -30,9 +30,8 @@ class BatchUploadItemRequest extends FormRequest
 
     public function rules(): array
     {
-        $maxMb = (int) config('dms.uploads.max_single_file_size', 20);
-        $maxKb = $maxMb * 1024;
         $uploadSecurity = app(\App\Services\UploadFileSecurityService::class);
+        $maxKb = $uploadSecurity->maxUploadCeilingKb();
 
         $privacyLevels = array_keys((array) SystemSetting::getByKey('privacy_levels', [
             'public' => 'Herkese Açık',
@@ -160,10 +159,11 @@ class BatchUploadItemRequest extends FormRequest
     public function messages(): array
     {
         $maxMb = (int) config('dms.uploads.max_single_file_size', 20);
+        $maxVideoMb = (int) config('dms.uploads.max_video_file_size', 200);
         return [
             'file.required' => 'Yüklenecek fiziksel dosya bulunamadı.',
             'file.mimes' => 'Dosya formatı veya gerçek MIME içeriği sistem güvenlik kurallarına uygun değil.',
-            'file.max' => "Dosya boyutu maksimum {$maxMb} MB sınırını aşamaz.",
+            'file.max' => "Dosya boyutu sınırını aşıyor (belgeler maks. {$maxMb} MB, videolar maks. {$maxVideoMb} MB).",
             'title.required' => 'Yeni belge için Belge Başlığı zorunludur.',
             'folder_id.required' => 'Yeni belge için Hedef Klasör seçimi zorunludur.',
             'document_type_id.required' => 'Yeni belge için Doküman Tipi seçimi zorunludur.',

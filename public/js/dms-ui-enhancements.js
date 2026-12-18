@@ -452,6 +452,12 @@
                     previewHtml = `<div style="text-align:center; background:#f8fafc; padding:12px; border:1px solid var(--border-color); border-radius:8px;">
                         <img src="${escapeHtml(d.preview_url)}" alt="${escapeHtml(d.title)}" style="max-width:100%; max-height:380px; border-radius:6px; object-fit:contain;">
                     </div>`;
+                } else if (d.preview_url && d.is_video) {
+                    previewHtml = `<div style="text-align:center; background:#0f172a; padding:10px; border:1px solid var(--border-color); border-radius:8px;">
+                        <video controls playsinline preload="metadata" style="width:100%; max-height:360px; border-radius:6px; background:#000;">
+                            <source src="${escapeHtml(d.preview_url)}" type="${escapeHtml(d.video_mime || 'video/mp4')}">
+                        </video>
+                    </div>`;
                 } else {
                     previewHtml = `<div style="padding:26px; text-align:center; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; color:#475569;">
                         <div style="font-size:1.8rem; margin-bottom:6px;">📄</div>
@@ -507,8 +513,13 @@
     window.closeDocumentQuickPreview = function () {
         const overlay = document.getElementById('dmsQuickPreviewOverlay');
         const drawer = document.getElementById('dmsQuickPreviewDrawer');
+        if (drawer) {
+            drawer.querySelectorAll('video').forEach(v => {
+                try { v.pause(); } catch (_) {}
+            });
+            drawer.classList.remove('open');
+        }
         if (overlay) overlay.classList.remove('open');
-        if (drawer) drawer.classList.remove('open');
     };
 
     // ------------------------------------------------------------------

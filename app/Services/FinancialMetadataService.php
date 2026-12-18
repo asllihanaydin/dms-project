@@ -4,8 +4,12 @@ namespace App\Services;
 
 use App\Models\Document;
 use App\Models\DocumentType;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Dinamik doküman metadata (custom_fields) filtreleme, döviz bazlı finansal toplam
@@ -13,11 +17,89 @@ use Illuminate\Http\Request;
  */
 class FinancialMetadataService
 {
+    public const VIEW_PERMISSION = 'document.view_financial_summary';
+
+    protected static bool $permissionEnsured = false;
+
     private const INTERNAL_META_KEYS = [
         'iso_origin',
         'iso_external_source',
         'iso_standards',
     ];
+
+    /**
+     * `document.view_financial_summary` yetkisinin veritabanında mevcut olmasını garanti eder (0 Migration).
+     * İlk oluşturulduğunda yalnızca Admin rolüne varsayılan atanır; Roller ve Yetkiler ekranından yönetilir.
+     */
+    public static function ensurePermissionExists(): void
+    {
+        if (self::$permissionEnsured) {
+            return;
+        }
+
+        $existing = Permission::where('name', self::VIEW_PERMISSION)
+            ->where('guard_name', 'web')
+            ->first();
+
+        if (!$existing) {
+            $perm = Permission::create([
+                'name'       => self::VIEW_PERMISSION,
+                'guard_name' => 'web',
+            ]);
+
+            $adminRole = Role::where('name', 'Admin')->first();
+            if ($adminRole) {
+                $adminRole->givePermissionTo($perm);
+            }
+
+            app(PermissionRegistrar::class)->forgetCachedPermissions();
+        }
+
+        self::$permissionEnsured = true;
+    }
+
+    /**
+     * Kullanıcının (veya aktif vekillerinin) döviz bazlı Finansal Özet kartını görme yetkisi var mı?
+     */
+    public static function userCanViewFinancialSummary(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        self::ensurePermissionExists();
+
+        if ($user->id === 1 || $user->hasAnyRole(['Super Admin', 'Admin'])) {
+            return true;
+        }
+
+        try {
+            if ($user->hasPermissionTo(self::VIEW_PERMISSION)) {
+                return true;
+            }
+        } catch (\Throwable) {
+        }
+
+        if (method_exists($user, 'getActiveDelegatorIds')) {
+            $delegatorIds = $user->getActiveDelegatorIds();
+            if (!empty($delegatorIds)) {
+                $delegators = User::with('roles')->whereIn('id', $delegatorIds)->get();
+                foreach ($delegators as $d) {
+                    if ($d->id === 1 || $d->hasAnyRole(['Super Admin', 'Admin'])) {
+                        return true;
+                    }
+                    try {
+                        if ($d->hasPermissionTo(self::VIEW_PERMISSION)) {
+                            return true;
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
 
     /**
      * İstek içindeki meta[...], meta_min[...], meta_max[...] filtrelerini sorguya güvenle uygular.

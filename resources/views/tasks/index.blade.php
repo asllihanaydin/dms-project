@@ -583,7 +583,7 @@
                                         <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block; color:var(--text-color);">Geçiş Notu (Opsiyonel)</label>
                                         <textarea id="swal-transition-note" class="form-control" placeholder="Örn: Evraklar kontrol edildi, uygundur..." style="width: 100%; border-radius: 8px; padding: 12px; min-height: 80px; border: 1px solid #cbd5e1; outline: none; margin-bottom: 15px;"></textarea>
                                         
-                                        <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block; color:var(--text-color);">Ek Belge Yükle (PDF, Word, Excel, Görsel, UDF - Max 20MB)</label>
+                                        <label style="font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; display: block; color:var(--text-color);">Ek Belge Yükle (PDF, Word, Excel, Görsel, Video, UDF - Belge {{ config('dms.uploads.max_single_file_size', 20) }}MB / Video {{ config('dms.uploads.max_video_file_size', 200) }}MB)</label>
                                         <input type="file" id="swal-attachment-file" class="form-control" accept="{{ app(\App\Services\UploadFileSecurityService::class)->acceptAttribute() }}" style="width: 100%; border-radius: 8px; padding: 8px; border: 1px dashed #94a3b8; background: #f8fafc; font-size: 0.85rem;">
                                     </div>
                                 `,

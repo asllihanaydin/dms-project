@@ -14,10 +14,11 @@ class CheckinDocumentRequest extends FormRequest
     public function rules(): array
     {
         $uploadSecurity = app(\App\Services\UploadFileSecurityService::class);
+        $maxKb = $uploadSecurity->maxUploadCeilingKb();
 
         $fileRules = [
             'file',
-            'max:20480', // Dosya başına maksimum 20 MB
+            'max:' . $maxKb,
             function ($attribute, $value, $fail) use ($uploadSecurity) {
                 if (!$value instanceof \Illuminate\Http\UploadedFile) {
                     return;
@@ -56,11 +57,11 @@ class CheckinDocumentRequest extends FormRequest
         return [
             'file.required' => 'Lütfen yeni versiyon için en az bir dosya seçin.',
             'file.mimes' => 'Sisteme sadece PDF, Word, Excel, Görsel, Arşiv ve HTML formatında belgeler yüklenebilir.',
-            'file.max' => 'Yükleyeceğiniz dosya boyutu 20 MB sınırını aşamaz.',
+            'file.max' => 'Yükleyeceğiniz dosya boyutu izin verilen sınırı aşıyor (belgeler 20 MB, videolar 200 MB).',
             'files.required' => 'Lütfen yüklemek için en az bir revizyon dosyası seçin.',
             'files.max' => 'Tek seferde en fazla 20 adet revizyon dosyası yükleyebilirsiniz.',
-            'files.*.mimes' => 'Sisteme sadece PDF, Word, Excel, Görsel, Arşiv ve HTML formatında belgeler yüklenebilir.',
-            'files.*.max' => 'Dosyalardan biri 20 MB boyut sınırını aşıyor.',
+            'files.*.mimes' => 'Sisteme sadece izin verilen belge, görsel, video ve arşiv formatları yüklenebilir.',
+            'files.*.max' => 'Dosyalardan biri izin verilen boyut sınırını aşıyor.',
             'version_number.regex' => 'Revizyon numarası geçerli formatta olmalıdır (Örn: 2, 3, 1.1).',
             'version_numbers.*.regex' => 'Revizyon numaraları geçerli formatta olmalıdır (Örn: 2, 3, 1.1).',
         ];

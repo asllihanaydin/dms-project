@@ -69,6 +69,13 @@ return [
                 'action_url'   => '/documents/create',
             ],
             [
+                'badge'        => 'new',
+                'title'        => 'Video Yükleme ve Tarayıcı İçi Oynatıcı Desteği (MP4, WebM, MOV vb.)',
+                'description'  => 'Eğitim, oryantasyon, İK duyuru ve İSG videolarınızı (MP4, WebM, MOV, M4V, AVI, MKV — 200 MB\'a kadar) doğrudan sisteme yükleyip indirmeden belge detayında, hızlı önizlemede ve harici paylaşımlarda ileri/geri sararak izleyebilirsiniz.',
+                'action_label' => 'Video / Belge Yükle',
+                'action_url'   => '/documents/create',
+            ],
+            [
                 'badge'        => 'improved',
                 'title'        => 'e-Fatura (.xml) ve Outlook E-Posta (.eml / .msg) Desteği',
                 'description'  => 'UBL-TR e-Fatura/e-İrsaliye (.xml) ve resmi yazışma e-postaları (.eml, .msg) güvenlik taramasıyla arşivlenebilir; metin içerikleri otomatik okunarak Ctrl+K aramasına dahil edilir.',
@@ -100,6 +107,13 @@ return [
                 'description'  => 'Süre sonu ve periyodik gözden geçirme hatırlatmaları artık yalnızca yükleyen kişiye değil; doküman tipine atanabilen Kullanıcı Grubuna, departman yöneticilerine, bilgilendirilenlere ve aktif vekillere de iletilir.',
                 'action_label' => 'Doküman Tiplerini Aç',
                 'action_url'   => '/admin/document-types',
+            ],
+            [
+                'badge'        => 'security',
+                'title'        => 'Rol Bazlı "Finansal Özet Görüntüleme" Yetkisi',
+                'description'  => 'Döviz bazlı finansal özet şeridi yalnızca Doküman Tipi veya Klasör filtrelendiğinde ve Roller ve Yetkiler matrisinden "Finansal Özet Görüntüleme" izni verilen rollerde görünür.',
+                'action_label' => 'Roller ve Yetkileri Aç',
+                'action_url'   => '/admin/roles',
             ],
         ],
     ],

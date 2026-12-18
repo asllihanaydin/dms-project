@@ -80,13 +80,19 @@ class GuestDocumentRequestController extends Controller
             ->filter(fn($s) => !empty($s->requested_item_label))
             ->groupBy('requested_item_label');
 
+        $guestVideoMaxMb = max(0, (int) config('dms.uploads.max_guest_video_file_size', 50));
+        $guestAllowedExts = $guestVideoMaxMb > 0
+            ? $this->uploadSecurity->allowedExtensions()
+            : array_values(array_diff($this->uploadSecurity->allowedExtensions(), $this->uploadSecurity->videoExtensions()));
+
         return view('external_requests.guest-upload', [
             'docRequest' => $docReq,
             'token' => $token,
             'uploadedByItem' => $uploadedByItem,
-            'allowedExtensions' => $this->uploadSecurity->allowedExtensions(),
-            'acceptAttr' => $this->uploadSecurity->acceptAttribute(),
+            'allowedExtensions' => $guestAllowedExts,
+            'acceptAttr' => $this->uploadSecurity->acceptAttribute($guestAllowedExts),
             'maxSingleFileSizeMB' => (int) config('dms.uploads.max_single_file_size', 20),
+            'maxVideoFileSizeMB' => $guestVideoMaxMb,
         ]);
     }
 
@@ -146,7 +152,8 @@ class GuestDocumentRequestController extends Controller
         }
 
         $maxMb = (int) config('dms.uploads.max_single_file_size', 20);
-        $maxKb = $maxMb * 1024;
+        $maxGuestVideoMb = max(0, (int) config('dms.uploads.max_guest_video_file_size', 50));
+        $maxKb = max($maxMb, $maxGuestVideoMb) * 1024;
         $maxPerSubmit = $docReq->max_files > 0 ? min(10, $remaining) : 10;
 
         $validated = $request->validate([
@@ -155,11 +162,11 @@ class GuestDocumentRequestController extends Controller
                 'required',
                 'file',
                 'max:' . $maxKb,
-                function ($attribute, $value, $fail) {
+                function ($attribute, $value, $fail) use ($maxGuestVideoMb) {
                     if (!$value instanceof \Illuminate\Http\UploadedFile) {
                         return;
                     }
-                    $err = $this->uploadSecurity->validateUploadedFile($value);
+                    $err = $this->uploadSecurity->validateUploadedFile($value, null, $maxGuestVideoMb);
                     if ($err !== null) {
                         $fail($err);
                     }
@@ -171,7 +178,9 @@ class GuestDocumentRequestController extends Controller
         ], [
             'files.required' => 'Lütfen yüklemek için en az bir dosya seçiniz.',
             'files.max' => "Tek seferde en fazla {$maxPerSubmit} dosya yükleyebilirsiniz.",
-            'files.*.max' => "Dosya boyutu maksimum {$maxMb} MB olabilir.",
+            'files.*.max' => $maxGuestVideoMb > 0
+                ? "Dosya boyutu sınırı aşıldı (belgeler maks. {$maxMb} MB, videolar maks. {$maxGuestVideoMb} MB)."
+                : "Dosya boyutu maksimum {$maxMb} MB sınırını aşamaz.",
         ]);
 
         $itemLabel = trim((string) ($validated['requested_item_label'] ?? '')) ?: null;

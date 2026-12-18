@@ -1518,7 +1518,7 @@
                         {{ __('Tek veya çoklu dosya bırakabilirsiniz; dosyalar toplu yükleme ekranında anında hazır olacaktır.') }}
                     </p>
                     <div class="dms-global-drop-hint">
-                        {{ __('PDF, Word, Excel, UYAP (.udf), Görsel, ZIP/RAR · Maks. 20 MB/dosya · İptal için ESC') }}
+                        {{ __('PDF, Word, Excel, UYAP (.udf), Görsel, Video (MP4/WebM/MOV), ZIP/RAR · Belge :docMax MB / Video :vidMax MB · İptal için ESC', ['docMax' => config('dms.uploads.max_single_file_size', 20), 'vidMax' => config('dms.uploads.max_video_file_size', 200)]) }}
                     </div>
                 </div>
             </div>

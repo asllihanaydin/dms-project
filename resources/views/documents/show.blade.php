@@ -709,6 +709,15 @@
                 $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
                 $lowerOrigName = strtolower($origFileName);
                 $lowerStoredPath = strtolower($storedFilePath);
+                $videoExts = ['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv'];
+                $videoExt = strtolower(pathinfo($lowerOrigName ?: $lowerStoredPath, PATHINFO_EXTENSION));
+                $isVideo = !$isUdf && (
+                    str_starts_with($mimeType, 'video/')
+                    || in_array($videoExt, $videoExts, true)
+                );
+                $videoStreamMime = $isVideo
+                    ? app(\App\Services\UploadFileSecurityService::class)->resolveCanonicalVideoMime($videoExt, $mimeType)
+                    : '';
                 $isWord = !$isUdf && (
                     str_contains($mimeType, 'word')
                     || str_contains($mimeType, 'officedocument.wordprocessingml')
@@ -775,8 +784,8 @@
                         </div>
                     </div>
 
-                    {{-- KÖKSAN KURUMSAL ISO DOKÜMAN ANTETİ (PDF dışı dosyalarda önizleme tepesinde; PDF'lerde bizzat sayfa içinde damgalı gelir; orijinal korumalı belgelerde basılmaz) --}}
-                    @if (!$isPdf && !$document->shouldSkipIsoStamp() && !empty($headerMeta))
+                    {{-- KÖKSAN KURUMSAL ISO DOKÜMAN ANTETİ (PDF ve video dışı dosyalarda önizleme tepesinde; PDF'lerde bizzat sayfa içinde damgalı gelir; orijinal korumalı belgelerde basılmaz) --}}
+                    @if (!$isPdf && !$isVideo && !$document->shouldSkipIsoStamp() && !empty($headerMeta))
                         @php $showPreviewPageNo = !$isImage && ($isWord || $isExcel || $isUdf); @endphp
                         <div id="koksanPreviewCorporateHeader"
                             style="background: #ffffff; border: 1.5px solid #1e293b; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 6px rgba(15,23,42,0.06); flex-shrink: 0;">
@@ -878,6 +887,51 @@
                             <img src="{{ route('documents.download', $document->id) }}?v={{ $document->currentVersion?->id }}&t={{ time() }}"
                                 alt="{{ $document->title }}"
                                 style="max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+                        </div>
+                    @elseif ($isVideo)
+                        @php
+                            $isDlpVideo = $document->privacy_level === 'strictly_confidential';
+                            $videoSizeMb = number_format(($document->currentVersion->file_size ?? 0) / 1048576, 2, ',', '.');
+                            $videoSrcUrl = route('documents.download', $document->id) . '?v=' . ($document->currentVersion?->id) . '&t=' . time();
+                        @endphp
+                        <div style="display: flex; flex-direction: column; height: 100%; gap: 10px; background: #0f172a; border-radius: 8px; padding: 14px; overflow: hidden;">
+                            <div style="flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; background: #020617; border-radius: 6px; overflow: hidden;">
+                                <video controls playsinline preload="metadata"
+                                    @if ($isDlpVideo) controlsList="nodownload" oncontextmenu="return false;" @endif
+                                    style="width: 100%; height: 100%; max-height: 100%; outline: none; background: #000; object-fit: contain;">
+                                    <source src="{{ $videoSrcUrl }}" type="{{ $videoStreamMime }}">
+                                    {{ __('Tarayıcınız bu video formatını doğrudan oynatamıyor. Aşağıdaki butondan videoyu indirebilirsiniz.') }}
+                                </video>
+                                @if ($isDlpVideo)
+                                    <div aria-hidden="true"
+                                        style="position: absolute; inset: 0; pointer-events: none; display: flex; align-items: center; justify-content: center; overflow: hidden; z-index: 2;">
+                                        <div style="transform: rotate(-24deg); color: rgba(255, 255, 255, 0.22); font-size: 1.05rem; font-weight: 800; letter-spacing: 1px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,0.45); user-select: none; white-space: nowrap;">
+                                            KÖKSAN ÇOK GİZLİ · {{ auth()->user()?->name }} ({{ auth()->user()?->email }}) · {{ now()->format('d.m.Y H:i') }}
+                                        </div>
+                                    </div>
+                                @endif
+                            </div>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: #cbd5e1; font-size: 0.78rem; padding: 2px 4px;">
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <span style="display: inline-flex; align-items: center; gap: 5px; background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); padding: 2px 9px; border-radius: 999px; font-weight: 700;">
+                                        <i data-lucide="film" style="width: 13px;"></i> {{ strtoupper($videoExt ?: 'VIDEO') }}
+                                    </span>
+                                    <span style="color: #e2e8f0; font-weight: 600;">{{ $origFileName }}</span>
+                                    <span style="color: #94a3b8;">({{ $videoSizeMb }} MB)</span>
+                                    @if ($isDlpVideo)
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); padding: 2px 8px; border-radius: 999px; font-weight: 700;">
+                                            🔒 {{ __('Çok Gizli Video (Filigran Korumalı)') }}
+                                        </span>
+                                    @endif
+                                </div>
+                                @if (!$isDlpVideo)
+                                    <a href="{{ route('documents.download', ['document' => $document->id, 'v' => $document->currentVersion?->id, 'download' => 1]) }}"
+                                        class="btn btn-sm btn-primary"
+                                        style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; padding: 4px 11px; font-weight: 700;">
+                                        <i data-lucide="download" style="width: 14px;"></i> {{ __('Videoyu İndir') }}
+                                    </a>
+                                @endif
+                            </div>
                         </div>
                     @elseif ($isWord)
                         <style>
@@ -1324,7 +1378,7 @@
                     </div>
                 @endif
                     </div>
-                    @if (!$isPdf && !$document->shouldSkipIsoStamp() && !empty($headerMeta))
+                    @if (!$isPdf && !$isVideo && !$document->shouldSkipIsoStamp() && !empty($headerMeta))
                         <div style="flex-shrink: 0; border-top: 1px solid {{ !empty($headerMeta['is_warning_status']) ? '#fca5a5' : '#cbd5e1' }}; background: {{ !empty($headerMeta['is_warning_status']) ? '#fef2f2' : '#ffffff' }}; color: {{ !empty($headerMeta['is_warning_status']) ? '#b91c1c' : '#64748b' }}; font-size: 0.72rem; font-weight: {{ !empty($headerMeta['is_warning_status']) ? '700' : '500' }}; text-align: center; padding: 5px 10px; border-radius: 4px;">
                             {{ $headerMeta['footer_text'] }}
                         </div>
@@ -3431,7 +3485,7 @@
                                 {{ __('Dosyaları buraya sürükleyin veya seçmek için tıklayın') }}
                             </div>
                             <div style="font-size: 0.76rem; color: #64748b;">
-                                {{ __('Birden fazla dosya seçebilirsiniz (Maks. 30 dosya • Dosya başı 20 MB • PDF, Word, Excel, UYAP .udf, Görsel, ZIP/RAR)') }}
+                                {{ __('Birden fazla dosya seçebilirsiniz (Maks. 30 dosya • Belgeler: :docMax MB / Videolar (MP4, WebM, MOV vb.): :vidMax MB • PDF, Word, Excel, UYAP .udf, Görsel, Video, ZIP/RAR)', ['docMax' => config('dms.uploads.max_single_file_size', 20), 'vidMax' => config('dms.uploads.max_video_file_size', 200)]) }}
                             </div>
                         </div>
                     </div>

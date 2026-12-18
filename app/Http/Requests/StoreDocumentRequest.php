@@ -15,6 +15,9 @@ class StoreDocumentRequest extends FormRequest
 
     public function rules(): array
     {
+        $uploadSecurity = app(\App\Services\UploadFileSecurityService::class);
+        $maxKb = $uploadSecurity->maxUploadCeilingKb();
+
         $rules = [
             // =========================================================
             // 1. GLOBAL BELGE BİLGİLERİ (Tüm seçili dosyalar için ortak)
@@ -46,12 +49,12 @@ class StoreDocumentRequest extends FormRequest
             'files.*' => [
                 'required_unless:is_form_based_submission,true',
                 'file',
-                'max:20480',
-                function ($attribute, $value, $fail) {
+                'max:' . $maxKb,
+                function ($attribute, $value, $fail) use ($uploadSecurity) {
                     if (!$value instanceof \Illuminate\Http\UploadedFile) {
                         return;
                     }
-                    $error = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+                    $error = $uploadSecurity->validateUploadedFile($value);
                     if ($error !== null) {
                         $fail($error);
                     }
@@ -160,8 +163,8 @@ class StoreDocumentRequest extends FormRequest
             // Eski mesajların korundu, array yapısına uyarlandı
             'document_number.unique' => 'Bu Evrak Kayıt No sistemde zaten mevcut. Lütfen değiştirin.',
             'files.required' => 'Lütfen sisteme yüklenecek en az bir dosya seçin.',
-            'files.*.max' => 'Yükleyeceğiniz dosya boyutu 20MB sınırını aşamaz.',
-            'files.*.mimes' => 'Sisteme sadece PDF, Word, JPG, PNG ve HTML formatında belgeler yüklenebilir.',
+            'files.*.max' => 'Yükleyeceğiniz dosya boyutu izin verilen sınırı aşıyor (belgeler 20 MB, videolar 200 MB).',
+            'files.*.mimes' => 'Desteklenmeyen veya güvensiz dosya formatı tespit edildi.',
             'files.*.mimetypes' => 'Dosya uzantısı değiştirilmiş zararlı bir içerik tespit edildi. İşlem reddedildi.',
 
             'documents.*.document_type_id.required' => 'Lütfen eklediğiniz tüm belgelerin tipini (Prosedür, Talimat vb.) seçiniz.',

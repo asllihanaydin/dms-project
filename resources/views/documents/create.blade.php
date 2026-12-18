@@ -14,10 +14,10 @@
             </div>
             <div>
                 <h1 class="page-title" style="margin: 0 0 4px 0; font-size: 1.45rem; color: var(--primary-color);">
-                    {{ __('Yeni Belge Yükle') }}
+                    {{ __('Yeni Belge / Video Yükle') }}
                 </h1>
                 <p class="text-muted" style="margin: 0; font-size: 0.9rem;">
-                    {{ __('Tekli veya çoklu dosyalarınızı sürükleyip bırakın, her dosya kartından belge türünü ve sağ panelden ortak belge bilgilerini seçerek sisteme kaydedin.') }}
+                    {{ __('Tekli veya çoklu belgelerinizi ve eğitim/tanıtım videolarınızı sürükleyip bırakın, her karttan belge türünü ve sağ panelden ortak bilgileri seçerek sisteme kaydedin.') }}
                 </p>
             </div>
         </div>
@@ -61,7 +61,9 @@
 
 @push('scripts')
     @php
-        $allowedExtsList = app(\App\Services\UploadFileSecurityService::class)->allowedExtensions();
+        $uploadSecuritySvc = app(\App\Services\UploadFileSecurityService::class);
+        $allowedExtsList = $uploadSecuritySvc->allowedExtensions();
+        $videoExtsList = $uploadSecuritySvc->videoExtensions();
         $batchUsersList = $users->map(function ($u) {
             return ['id' => $u->id, 'name' => $u->name];
         })->values();
@@ -89,6 +91,8 @@
                 docTypeFieldsBaseUrl: '{{ url('/api/document-types') }}',
                 csrfToken: '{{ csrf_token() }}',
                 maxSingleFileSizeMB: {{ (int) config('dms.uploads.max_single_file_size', 20) }},
+                maxVideoFileSizeMB: {{ (int) config('dms.uploads.max_video_file_size', 200) }},
+                videoExtensions: @json($videoExtsList),
                 allowedExtensions: allowedExts,
                 maxConcurrentUploads: 2,
                 maxConcurrentPdfRenders: 2,

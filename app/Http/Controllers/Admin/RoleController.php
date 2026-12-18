@@ -170,6 +170,7 @@ class RoleController extends Controller
         }
 
         ApprovalWorkflowTemplateService::ensurePermissionExists();
+        \App\Services\FinancialMetadataService::ensurePermissionExists();
 
         $protectedRoles = (array) config('dms.security.protected_roles', ['Super Admin', 'Admin']);
         $isProtectedRole = in_array($role->name, $protectedRoles, true);

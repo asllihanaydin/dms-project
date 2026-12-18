@@ -243,16 +243,17 @@
                             $isUdf = $mime === \App\Services\UdfParserService::MIME_TYPE || str_ends_with($orig, '.udf') || str_ends_with($fp, '.udf');
                             $isPdf = !$isUdf && str_contains($mime, 'pdf');
                             $isImage = !$isUdf && str_starts_with($mime, 'image/');
+                            $isVideo = !$isUdf && (str_starts_with($mime, 'video/') || preg_match('/\.(mp4|webm|mov|m4v|avi|mkv)$/', $orig) || preg_match('/\.(mp4|webm|mov|m4v|avi|mkv)$/', $fp));
                             $isWord = !$isUdf && (str_contains($mime, 'word') || str_contains($mime, 'officedocument.wordprocessingml') || str_ends_with($orig, '.docx'));
                             $isExcel = !$isUdf && !$isWord && (str_contains($mime, 'spreadsheetml') || str_contains($mime, 'ms-excel') || str_contains($mime, 'excel') || str_ends_with($orig, '.xlsx') || str_ends_with($orig, '.xls'));
-                            $previewKind = $isUdf ? 'pdf' : ($isPdf ? 'pdf' : ($isImage ? 'image' : ($isExcel ? 'excel' : ($isWord ? 'word' : 'none'))));
+                            $previewKind = $isUdf ? 'pdf' : ($isPdf ? 'pdf' : ($isImage ? 'image' : ($isVideo ? 'video' : ($isExcel ? 'excel' : ($isWord ? 'word' : 'none')))));
                             $previewUrl = route('shared.folder.document.stream', ['token' => $token, 'document' => $doc->id, 'preview' => 1]);
                             $downloadUrl = route('shared.folder.document.stream', ['token' => $token, 'document' => $doc->id, 'download' => 1]);
                         @endphp
                         <div class="doc-row">
                             <div style="display: flex; align-items: flex-start; gap: 13px; flex: 1; min-width: 240px;">
                                 <div style="background: #eef2ff; color: #3730a3; padding: 10px; border-radius: 10px; display: flex; flex-shrink: 0;">
-                                    <i data-lucide="{{ $isExcel ? 'sheet' : ($isUdf ? 'scale' : 'file-text') }}" style="width: 22px; height: 22px;"></i>
+                                    <i data-lucide="{{ $isVideo ? 'film' : ($isExcel ? 'sheet' : ($isUdf ? 'scale' : 'file-text')) }}" style="width: 22px; height: 22px;"></i>
                                 </div>
                                 <div style="min-width: 0; flex: 1;">
                                     <div style="font-weight: 700; font-size: 0.96rem; color: #0f172a; margin-bottom: 3px;">{{ $doc->title }}</div>
@@ -334,6 +335,9 @@
             const closeBtn = document.getElementById('sharedPreviewClose');
 
             function closePreview() {
+                bodyEl.querySelectorAll('video').forEach(v => {
+                    try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {}
+                });
                 modal.style.display = 'none';
                 bodyEl.innerHTML = '';
             }
@@ -364,6 +368,18 @@
                         img.src = pUrl;
                         img.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;';
                         wrap.appendChild(img);
+                        bodyEl.appendChild(wrap);
+                    } else if (kind === 'video') {
+                        bodyEl.innerHTML = '';
+                        const wrap = document.createElement('div');
+                        wrap.style.cssText = 'display:flex;align-items:center;justify-content:center;height:100%;background:#0f172a;padding:16px;';
+                        const vid = document.createElement('video');
+                        vid.src = pUrl;
+                        vid.controls = true;
+                        vid.playsInline = true;
+                        vid.preload = 'metadata';
+                        vid.style.cssText = 'width:100%;max-height:100%;border-radius:8px;background:#000;';
+                        wrap.appendChild(vid);
                         bodyEl.appendChild(wrap);
                     } else if (kind === 'word') {
                         try {

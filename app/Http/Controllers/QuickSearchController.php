@@ -154,6 +154,11 @@ class QuickSearchController extends Controller
         $origName = (string) ($version?->original_file_name ?? $version?->file_path ?? '');
         $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
         $isImage = in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+        $isVideo = app(\App\Services\UploadFileSecurityService::class)->isVideoExtension($ext)
+            || str_starts_with((string) ($version?->mime_type ?? ''), 'video/');
+        $videoMime = $isVideo
+            ? app(\App\Services\UploadFileSecurityService::class)->resolveCanonicalVideoMime($ext, (string) ($version?->mime_type ?: 'video/mp4'))
+            : null;
         $isInlinePdf = in_array($ext, ['pdf', 'udf'], true);
 
         $statusMap = [
@@ -187,6 +192,8 @@ class QuickSearchController extends Controller
             'version_number'        => $version?->version_number ? 'v' . $version->version_number : '-',
             'extension'             => strtoupper($ext ?: '-'),
             'is_image'              => $isImage,
+            'is_video'              => $isVideo,
+            'video_mime'            => $videoMime,
             'is_inline_pdf'         => $isInlinePdf,
             'folder_name'           => $document->folder?->name ?? 'Ana Dizin',
             'department_name'       => $document->relatedDepartment?->name ?? '-',

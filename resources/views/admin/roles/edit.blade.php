@@ -150,6 +150,7 @@
                                 'document.manage_all' => 'Tüm Belgeleri Yönetme',
                                 'document.manage_versions' => 'Versiyonları Yönetebilir',
                                 'document.manage_attachments' => 'Ek Belgeleri Yönetebilir',
+                                'document.view_financial_summary' => 'Finansal Özet Görüntüleme (Döviz Toplamları)',
                                 'notify.global' => 'Global Bildirim Gönderme',
                                 'task.view_all' => 'Tüm Görevleri Görebilir',
                                 'task.create' => 'Görev Başlatabilir',

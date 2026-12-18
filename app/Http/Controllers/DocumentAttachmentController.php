@@ -37,23 +37,24 @@ class DocumentAttachmentController extends Controller
         Gate::authorize('manageAttachment', [$document]);
 
         $fileValidator = $this->attachmentFileRule();
+        $maxKb = app(\App\Services\UploadFileSecurityService::class)->maxUploadCeilingKb();
 
         $request->validate([
             'files' => ['required_without:file', 'array', 'min:1', 'max:30'],
-            'files.*' => ['required', 'file', 'max:20480', $fileValidator],
+            'files.*' => ['required', 'file', 'max:' . $maxKb, $fileValidator],
             'titles' => ['nullable', 'array'],
             'titles.*' => ['nullable', 'string', 'max:255'],
             'descriptions' => ['nullable', 'array'],
             'descriptions.*' => ['nullable', 'string', 'max:1000'],
-            'file' => ['required_without:files', 'file', 'max:20480', $fileValidator],
+            'file' => ['required_without:files', 'file', 'max:' . $maxKb, $fileValidator],
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
         ], [
             'files.required_without' => 'Lütfen yüklemek için en az bir ek dosya seçin.',
             'files.max' => 'Tek seferde en fazla 30 adet ek belge yüklenebilir.',
-            'files.*.max' => 'Her ek belge boyutu maksimum 20 MB olabilir.',
+            'files.*.max' => 'Ek dosya boyutu izin verilen sınırı aşıyor (belgeler 20 MB, videolar 200 MB).',
             'file.required_without' => 'Lütfen yüklemek için bir dosya seçin.',
-            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.',
+            'file.max' => 'Ek dosya boyutu izin verilen sınırı aşıyor (belgeler 20 MB, videolar 200 MB).',
         ]);
 
         try {
@@ -117,15 +118,17 @@ class DocumentAttachmentController extends Controller
     {
         Gate::authorize('manageAttachment', [$attachment->document, $attachment]);
 
+        $maxKb = app(\App\Services\UploadFileSecurityService::class)->maxUploadCeilingKb();
+
         $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'version_number' => ['nullable', 'string', 'max:20', 'regex:/^[vV]?[0-9]+(\.[0-9]+)?$/'],
-            'file' => ['nullable', 'file', 'max:20480', $this->attachmentFileRule()],
+            'file' => ['nullable', 'file', 'max:' . $maxKb, $this->attachmentFileRule()],
         ], [
             'title.required' => 'Ek belge başlığı zorunludur.',
             'version_number.regex' => 'Versiyon numarası geçerli formatta olmalıdır (Örn: 1, 2, 1.1).',
-            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.',
+            'file.max' => 'Ek dosya boyutu izin verilen sınırı aşıyor.',
         ]);
 
         try {
@@ -148,23 +151,24 @@ class DocumentAttachmentController extends Controller
         Gate::authorize('manageAttachment', [$attachment->document, $attachment]);
 
         $fileValidator = $this->attachmentFileRule();
+        $maxKb = app(\App\Services\UploadFileSecurityService::class)->maxUploadCeilingKb();
 
         $request->validate([
             'files' => ['required_without:file', 'array', 'min:1', 'max:30'],
-            'files.*' => ['required', 'file', 'max:20480', $fileValidator],
+            'files.*' => ['required', 'file', 'max:' . $maxKb, $fileValidator],
             'version_numbers' => ['nullable', 'array'],
             'version_numbers.*' => ['nullable', 'string', 'max:20', 'regex:/^[vV]?[0-9]+(\.[0-9]+)?$/'],
             'revision_reasons' => ['nullable', 'array'],
             'revision_reasons.*' => ['nullable', 'string', 'max:1000'],
-            'file' => ['required_without:files', 'file', 'max:20480', $fileValidator],
+            'file' => ['required_without:files', 'file', 'max:' . $maxKb, $fileValidator],
             'revision_reason' => ['nullable', 'string', 'max:1000'],
         ], [
             'files.required_without' => 'Lütfen yüklemek için en az bir revizyon dosyası seçin.',
             'files.max' => 'Tek seferde en fazla 30 adet revizyon yüklenebilir.',
-            'files.*.max' => 'Her dosya boyutu maksimum 20 MB olabilir.',
+            'files.*.max' => 'Dosya boyutu izin verilen sınırı aşıyor.',
             'version_numbers.*.regex' => 'Revizyon numarası geçerli formatta olmalıdır (Örn: 2, 3, 1.1).',
             'file.required_without' => 'Lütfen yüklemek için bir dosya seçin.',
-            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.',
+            'file.max' => 'Ek dosya boyutu izin verilen sınırı aşıyor.',
         ]);
 
         try {
@@ -254,13 +258,15 @@ class DocumentAttachmentController extends Controller
     {
         Gate::authorize('manageAttachment', [$version->attachment->document, $version->attachment]);
 
+        $maxKb = app(\App\Services\UploadFileSecurityService::class)->maxUploadCeilingKb();
+
         $request->validate([
             'version_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9]+(\.[0-9]+)?$/'],
             'revision_reason' => ['nullable', 'string', 'max:1000'],
-            'file' => ['nullable', 'file', 'max:20480', $this->attachmentFileRule()],
+            'file' => ['nullable', 'file', 'max:' . $maxKb, $this->attachmentFileRule()],
         ], [
             'version_number.regex' => 'Versiyon numarası geçerli bir formatta olmalıdır (Örn: 1, 2, 1.1).',
-            'file.max' => 'Ek belge boyutu 20 MB sınırını aşamaz.',
+            'file.max' => 'Ek dosya boyutu izin verilen sınırı aşıyor.',
         ]);
 
         try {

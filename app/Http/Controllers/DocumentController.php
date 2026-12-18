@@ -121,7 +121,11 @@ class DocumentController extends Controller
         // 2. GELİŞMİŞ ARAMA, ALT KLASÖR FİLTRESİ, ÖZEL ALAN FİLTRESİ, SIRALAMA VE EAGER LOADING (N+1 Kalkanı)
         $filteredQuery = $this->buildFilteredDocumentsQuery($request, $user);
         $financialMetaService = app(\App\Services\FinancialMetadataService::class);
-        $financialSummary = $financialMetaService->computeFinancialSummary($filteredQuery);
+        $showFinancialSummary = ($documentTypeId || $folderId)
+            && \App\Services\FinancialMetadataService::userCanViewFinancialSummary($user);
+        $financialSummary = $showFinancialSummary
+            ? $financialMetaService->computeFinancialSummary($filteredQuery)
+            : null;
 
         $documents = $filteredQuery
             ->paginate(15)
@@ -185,9 +189,14 @@ class DocumentController extends Controller
         $user = Auth::user();
         $query = $this->buildFilteredDocumentsQuery($request, $user);
         $documentTypeId = $request->query('document_type_id') ? (int) $request->query('document_type_id') : null;
+        $folderId = $request->query('folder_id') ? (int) $request->query('folder_id') : null;
         $financialMetaService = app(\App\Services\FinancialMetadataService::class);
         $metaColumns = $financialMetaService->collectExportMetadataColumns($query, $documentTypeId);
-        $financialSummary = $financialMetaService->computeFinancialSummary($query);
+        $includeFinancialTotals = ($documentTypeId || $folderId)
+            && \App\Services\FinancialMetadataService::userCanViewFinancialSummary($user);
+        $financialSummary = $includeFinancialTotals
+            ? $financialMetaService->computeFinancialSummary($query)
+            : null;
 
         $statusLabels = [
             'draft'            => 'Taslak',
@@ -800,18 +809,32 @@ class DocumentController extends Controller
         }
 
         // Antet basılamayan PDF veya PDF Dışı Dosyalar
+        $uploadSecurity = app(\App\Services\UploadFileSecurityService::class);
+        $isVideoStream = $uploadSecurity->isVideoExtension((string) $extension) || str_starts_with((string) $mimeType, 'video/');
+        $streamMime = $isVideoStream
+            ? $uploadSecurity->resolveCanonicalVideoMime((string) $extension, (string) $mimeType)
+            : (string) $mimeType;
+
         if ($isDownload) {
             return response()->download($path, $cleanFilename, [
                 'X-Content-Type-Options' => 'nosniff',
-                'Content-Type' => $isHtmlFile ? 'application/octet-stream' : $mimeType,
+                'Content-Type' => $isHtmlFile ? 'application/octet-stream' : $streamMime,
             ]);
         }
 
-        return response()->file($path, [
-            'Content-Type' => $mimeType,
+        $inlineHeaders = [
+            'Content-Type' => $streamMime,
+            'Accept-Ranges' => 'bytes',
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => 'inline; filename="' . $cleanFilename . '"'
-        ]);
+            'Content-Disposition' => 'inline; filename="' . $cleanFilename . '"',
+        ];
+        if ($isVideoStream) {
+            // Video URL'si doğrudan yeni sekmede açılsa bile tarayıcıda herhangi bir betik/HTML çalışmasını kesin engelle
+            $inlineHeaders['Content-Security-Policy'] = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'";
+            $inlineHeaders['Cross-Origin-Resource-Policy'] = 'same-origin';
+        }
+
+        return response()->file($path, $inlineHeaders);
     }
 
     /**
@@ -1325,6 +1348,9 @@ class DocumentController extends Controller
     {
         Gate::authorize('updateVersion', [$document, $version]);
 
+        $uploadSecurity = app(\App\Services\UploadFileSecurityService::class);
+        $maxKb = $uploadSecurity->maxUploadCeilingKb();
+
         $request->validate([
             'version_number' => [
                 'nullable',
@@ -1336,12 +1362,12 @@ class DocumentController extends Controller
             'file' => [
                 'nullable',
                 'file',
-                'max:20480',
-                function ($attribute, $value, $fail) {
+                'max:' . $maxKb,
+                function ($attribute, $value, $fail) use ($uploadSecurity) {
                     if (!$value instanceof \Illuminate\Http\UploadedFile) {
                         return;
                     }
-                    $error = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);
+                    $error = $uploadSecurity->validateUploadedFile($value);
                     if ($error !== null) {
                         $fail($error);
                     }
@@ -1349,8 +1375,8 @@ class DocumentController extends Controller
             ],
         ], [
             'version_number.regex' => 'Versiyon numarası geçerli bir formatta olmalıdır (Örn: 1.0, 1.1, 2.0).',
-            'file.mimes' => 'Sisteme sadece PDF, Word, Excel, JPG, PNG, ZIP/RAR ve HTML eklenebilir.',
-            'file.max' => 'Yükleyeceğiniz dosya boyutu 20 MB sınırını aşamaz.',
+            'file.mimes' => 'Sisteme sadece izin verilen belge, görsel, video ve arşiv formatları eklenebilir.',
+            'file.max' => 'Yükleyeceğiniz dosya boyutu izin verilen sınırı aşıyor (belgeler 20 MB, videolar 200 MB).',
         ]);
 
         try {

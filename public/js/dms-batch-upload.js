@@ -16,7 +16,9 @@
                 docTypeFieldsBaseUrl: '/api/document-types',
                 csrfToken: document.querySelector('meta[name="csrf-token"]')?.content || '',
                 maxSingleFileSizeMB: 20,
-                allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html', 'xml', 'eml', 'msg'],
+                maxVideoFileSizeMB: 200,
+                videoExtensions: ['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv'],
+                allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip', 'rar', 'html', 'xml', 'eml', 'msg', 'mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv'],
                 maxConcurrentUploads: 2,
                 maxConcurrentPdfRenders: 2,
                 users: [],
@@ -553,11 +555,17 @@
                 const baseTitle = file.name.replace(/\.[^/.]+$/, '');
 
                 // İstemci Ön Doğrulaması (Format ve Boyut)
+                const isVideoExt = Array.isArray(this.config.videoExtensions) && this.config.videoExtensions.includes(ext);
+                const maxAllowedMB = isVideoExt
+                    ? (this.config.maxVideoFileSizeMB || 200)
+                    : (this.config.maxSingleFileSizeMB || 20);
                 let validationError = null;
                 if (!this.config.allowedExtensions.includes(ext)) {
                     validationError = `Geçersiz dosya uzantısı (.${ext}). İzin verilenler: ${this.config.allowedExtensions.join(', ')}`;
-                } else if (sizeMB > this.config.maxSingleFileSizeMB) {
-                    validationError = `Dosya boyutu (${sizeMB.toFixed(2)} MB) maksimum ${this.config.maxSingleFileSizeMB} MB sınırını aşıyor.`;
+                } else if (sizeMB > maxAllowedMB) {
+                    validationError = isVideoExt
+                        ? `Video boyutu (${sizeMB.toFixed(2)} MB) maksimum ${maxAllowedMB} MB sınırını aşıyor.`
+                        : `Dosya boyutu (${sizeMB.toFixed(2)} MB) maksimum ${maxAllowedMB} MB sınırını aşıyor.`;
                 } else if (file.size === 0) {
                     validationError = 'Dosya boş (0 Byte) olduğu için yüklenemez.';
                 }
@@ -627,6 +635,11 @@
 
         async computeSha256Hex(file) {
             if (!window.crypto || !window.crypto.subtle || !file || typeof file.arrayBuffer !== 'function') {
+                return null;
+            }
+            // Büyük video/medya dosyalarında (>50 MB) tarayıcı RAM pikini önlemek için istemci tarafı ön-hash atlanır;
+            // sunucu yükleme sırasında akış (streaming hash_file) ile mükerrer kontrolünü yine yapar.
+            if (file.size > 50 * 1024 * 1024) {
                 return null;
             }
             try {
@@ -802,7 +815,13 @@
                 html: { icon: 'code', color: '#0284c7', bg: '#e0f2fe' },
                 xml: { icon: 'file-code', color: '#0369a1', bg: '#e0f2fe' },
                 eml: { icon: 'mail', color: '#7c3aed', bg: '#ede9fe' },
-                msg: { icon: 'mail-open', color: '#6d28d9', bg: '#ede9fe' }
+                msg: { icon: 'mail-open', color: '#6d28d9', bg: '#ede9fe' },
+                mp4: { icon: 'film', color: '#e11d48', bg: '#ffe4e6' },
+                webm: { icon: 'film', color: '#e11d48', bg: '#ffe4e6' },
+                mov: { icon: 'film', color: '#e11d48', bg: '#ffe4e6' },
+                m4v: { icon: 'film', color: '#e11d48', bg: '#ffe4e6' },
+                avi: { icon: 'film', color: '#e11d48', bg: '#ffe4e6' },
+                mkv: { icon: 'film', color: '#e11d48', bg: '#ffe4e6' }
             };
             const cfg = map[ext] || { icon: 'file', color: '#475569', bg: '#e2e8f0' };
             return `<div style="width:56px; height:56px; border-radius:14px; background:${cfg.bg}; color:${cfg.color}; display:flex; align-items:center; justify-content:center;">

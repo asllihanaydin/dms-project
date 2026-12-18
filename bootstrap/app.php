@@ -28,8 +28,18 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // Sunucu Post_Max_Size sınırını aşan istekleri zarifçe geri çevir (413 Payload Too Large)
+        // Sunucu post_max_size sınırını aşan istekleri zarifçe geri çevir (413 Payload Too Large)
         $exceptions->render(function (\Illuminate\Http\Exceptions\PostTooLargeException $e, \Illuminate\Http\Request $request) {
-            return back()->withInput()->withErrors(['Hata' => 'Sunucu kapasitesini (40MB) aşan boyutta bir toplu yükleme denediniz. Lütfen dosyaları bölerek yükleyiniz.']);
+            $serverLimit = ini_get('post_max_size') ?: '40M';
+            $message = "Yüklemeye çalıştığınız dosya sunucu PHP üst sınırını ({$serverLimit}) aşıyor. Daha büyük dosyalar için sistem yöneticisiyle iletişime geçiniz veya dosyaları bölerek yükleyiniz.";
+
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $message,
+                ], 413);
+            }
+
+            return back()->withInput()->withErrors(['Hata' => $message]);
         });
     })->create();

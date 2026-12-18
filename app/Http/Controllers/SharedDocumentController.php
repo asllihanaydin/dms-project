@@ -182,10 +182,13 @@ class SharedDocumentController extends Controller
 
         $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm'], true);
         $isForceDownloadFormat = $isHtml || in_array(strtolower($extension), ['xml', 'eml', 'msg'], true);
+        $uploadSecurity = app(\App\Services\UploadFileSecurityService::class);
+        $isVideo = $uploadSecurity->isVideoExtension((string) $extension) || str_starts_with((string) $mimeType, 'video/');
+        $streamMime = $isVideo ? $uploadSecurity->resolveCanonicalVideoMime((string) $extension, (string) $mimeType) : (string) $mimeType;
         $udfParser = app(\App\Services\UdfParserService::class);
         $isUdf = $udfParser->isUdfFile($versionToDownload->file_path, $versionToDownload->original_file_name, $versionToDownload->mime_type);
         $isInlinePreviewRequest = $request->boolean('preview') && !$isForceDownloadFormat;
-        $isDownload = !$isInlinePreviewRequest && ($request->has('download') || $request->has('v') || $isForceDownloadFormat || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isUdf));
+        $isDownload = !$isInlinePreviewRequest && ($request->has('download') || $request->has('v') || $isForceDownloadFormat || (!str_contains((string) $mimeType, 'pdf') && !str_starts_with((string) $mimeType, 'image/') && !$isVideo && !$isUdf));
         $disposition = $isDownload ? 'attachment' : 'inline';
 
         // --- DIŞ PAYLAŞIM İNDİRME SAYACI & AUDIT LOGGING ---
@@ -305,16 +308,23 @@ class SharedDocumentController extends Controller
                 $downloadName,
                 [
                     'X-Content-Type-Options' => 'nosniff',
-                    'Content-Type' => $isHtml ? 'application/octet-stream' : $mimeType,
+                    'Content-Type' => $isHtml ? 'application/octet-stream' : $streamMime,
                 ]
             );
         }
 
-        return response()->file($path, [
-            'Content-Type' => $mimeType,
+        $inlineHeaders = [
+            'Content-Type' => $streamMime,
+            'Accept-Ranges' => 'bytes',
             'X-Content-Type-Options' => 'nosniff',
             'Content-Disposition' => 'inline; filename="' . $downloadName . '"',
-        ]);
+        ];
+        if ($isVideo) {
+            $inlineHeaders['Content-Security-Policy'] = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'";
+            $inlineHeaders['Cross-Origin-Resource-Policy'] = 'same-origin';
+        }
+
+        return response()->file($path, $inlineHeaders);
     }
 
     public function downloadAttachment(string $token, int $attachmentId, Request $request)

@@ -118,13 +118,15 @@ class TaskController extends Controller
      */
     public function updateStage(Request $request, \App\Models\Task $task): \Illuminate\Http\JsonResponse
     {
+        $maxKb = app(\App\Services\UploadFileSecurityService::class)->maxUploadCeilingKb();
+
         $validated = $request->validate([
             'current_stage_id' => 'required|exists:process_stages,id',
             'transition_note'  => 'nullable|string|max:500',
             'attachment'       => [
                 'nullable',
                 'file',
-                'max:20480',
+                'max:' . $maxKb,
                 function ($attribute, $value, $fail) {
                     if ($value instanceof \Illuminate\Http\UploadedFile) {
                         $err = app(\App\Services\UploadFileSecurityService::class)->validateUploadedFile($value);

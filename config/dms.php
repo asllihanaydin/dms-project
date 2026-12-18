@@ -19,6 +19,7 @@ return [
         'document.manage_attachments', // Ek belgeleri ve versiyonlarını yönetme
         'document.restore',           // Çöp kutusundan belge/klasör geri yükleme
         'document.force_delete',      // Çöp kutusundan kalıcı imha etme
+        'document.view_financial_summary', // Filtrelenen belgelerde döviz bazlı finansal özet görme
 
         // --- BPM (SÜREÇ/GÖREV) YETKİLERİ ---
         'task' => [
@@ -60,7 +61,9 @@ return [
     | Değerler Megabayt (MB) cinsindendir.
     */
     'uploads' => [
-        'max_single_file_size' => 20, // Tek bir dosyanın maksimum boyutu (MB)
+        'max_single_file_size' => (int) env('DMS_MAX_FILE_MB', 20),   // Standart tekil belge boyutu (MB)
+        'max_video_file_size'  => (int) env('DMS_MAX_VIDEO_MB', 200), // Video dosyası maksimum boyutu (MB)
+        'max_guest_video_file_size' => (int) env('DMS_MAX_GUEST_VIDEO_MB', 50), // Dış paydaş (misafir) portalı video sınırı (MB; 0 = dış portalda video kapalı)
         'max_batch_total_size' => 40, // Çoklu yüklemede toplam paket boyutu (MB)
         'allowed_extensions' => [
             'pdf',
@@ -86,6 +89,12 @@ return [
             'webp',
             'tif',
             'tiff',
+            'mp4',
+            'webm',
+            'mov',
+            'm4v',
+            'avi',
+            'mkv',
             'zip',
             'rar',
             '7z',
@@ -125,6 +134,7 @@ return [
         'document.manage_attachments' => ['icon' => '📎', 'color' => '#059669', 'label' => 'EK BELGE YÖNETİMİ'],
         'document.restore'            => ['icon' => '♻️', 'color' => '#16a34a', 'label' => 'ÇÖP KUTUSU GERİ YÜKLEME'],
         'document.force_delete'       => ['icon' => '🔥', 'color' => '#dc2626', 'label' => 'KALICI İMHA YETKİSİ'],
+        'document.view_financial_summary' => ['icon' => '💰', 'color' => '#047857', 'label' => 'FİNANSAL ÖZET GÖRÜNTÜLEME'],
 
         // SÜREÇ (BPM) YETKİLERİ
         'task.view_all'                       => ['icon' => '👁️', 'color' => '#6366f1', 'label' => 'TÜM SÜREÇLERİ GÖRME (GOD MODE)'],

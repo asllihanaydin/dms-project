@@ -216,7 +216,11 @@
                                 Dosyalarınızı buraya sürükleyip bırakın veya tıklayıp seçin
                             </div>
                             <div style="font-size: 0.79rem; color: #64748b; margin-top: 5px;">
-                                Maksimum dosya boyutu: <strong>{{ $maxSingleFileSizeMB }} MB</strong> •
+                                @if (($maxVideoFileSizeMB ?? 0) > 0)
+                                    Maksimum boyut: <strong>Belgeler {{ $maxSingleFileSizeMB }} MB</strong> / <strong>Videolar {{ $maxVideoFileSizeMB }} MB</strong> •
+                                @else
+                                    Maksimum dosya boyutu: <strong>{{ $maxSingleFileSizeMB }} MB</strong> •
+                                @endif
                                 Kalan yükleme hakkı: <strong>{{ $docRequest->remainingSlots() }} dosya</strong>
                             </div>
                             <input type="file" name="files[]" id="guestFileInput" multiple accept="{{ $acceptAttr }}" style="display: none;">

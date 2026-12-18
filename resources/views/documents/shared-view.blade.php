@@ -415,6 +415,18 @@
                     || str_ends_with($lowerPath, '.udf');
                 $isPdf = !$isUdf && str_contains($mimeType, 'pdf');
                 $isImage = !$isUdf && str_starts_with($mimeType, 'image/');
+                $sharedVideoExts = ['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv'];
+                $sharedVideoExt = '';
+                foreach ($sharedVideoExts as $svExt) {
+                    if (str_ends_with($lowerOrig, '.' . $svExt) || str_ends_with($lowerPath, '.' . $svExt)) {
+                        $sharedVideoExt = $svExt;
+                        break;
+                    }
+                }
+                $isVideo = !$isUdf && (str_starts_with($mimeType, 'video/') || $sharedVideoExt !== '');
+                $sharedVideoMime = $isVideo
+                    ? app(\App\Services\UploadFileSecurityService::class)->resolveCanonicalVideoMime($sharedVideoExt, $mimeType ?: 'video/mp4')
+                    : '';
                 $isWord = !$isUdf && (
                     str_contains($mimeType, 'word')
                     || str_contains($mimeType, 'officedocument.wordprocessingml')
@@ -441,6 +453,14 @@
                 <div style="height: 100%; display: flex; align-items: center; justify-content: center; overflow: auto;">
                     <img src="{{ route('shared.document.download', ['token' => $share->token]) }}" alt="Önizleme"
                         style="max-width: 90%; max-height: 90%; object-fit: contain;">
+                </div>
+            @elseif ($isVideo)
+                <div style="height: 100%; display: flex; align-items: center; justify-content: center; background: #0f172a; padding: 20px;">
+                    <video controls playsinline preload="metadata"
+                        style="width: 100%; max-height: 100%; border-radius: 8px; background: #000; outline: none;">
+                        <source src="{{ route('shared.document.download', ['token' => $share->token, 'preview' => 1]) }}" type="{{ $sharedVideoMime }}">
+                        Tarayıcınız bu video formatını doğrudan oynatamıyor.
+                    </video>
                 </div>
             @elseif ($isExcel)
                 <div id="shared-excel-wrapper" style="display: flex; flex-direction: column; height: 100%; background: #fff;">
