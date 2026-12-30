@@ -167,7 +167,11 @@ class TaskController extends Controller
                 [$extension] = app(\App\Services\UploadFileSecurityService::class)->resolveStoredExtensionAndMime($file);
                 $safeName = time() . '_' . \Illuminate\Support\Str::slug(pathinfo($originalName, PATHINFO_FILENAME)) . '.' . $extension;
 
-                $path = $file->storeAs("tasks/attachments/{$task->id}", $safeName, 'local');
+                $path = app(\App\Services\SecureStorageService::class)->storeUploadedFile(
+                    $file,
+                    "tasks/attachments/{$task->id}",
+                    $safeName
+                );
 
                 $attachment = \App\Models\TaskAttachment::create([
                     'task_id'          => $task->id,
@@ -388,12 +392,20 @@ class TaskController extends Controller
         // Vekalet sistemini tanıyan 'view' yetkisi buraya eklendi.
         $this->authorize('view', $task);
 
-        $filePath = storage_path('app/' . $attachment->file_path);
-
-        if (!file_exists($filePath)) {
-            abort(404, 'Dosya sunucuda bulunamadı veya silinmiş.');
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if ($secureStorage->exists($attachment->file_path)) {
+            $mime = $secureStorage->resolveMimeType($attachment->file_path, null, $attachment->file_name);
+            return $secureStorage->downloadResponse($attachment->file_path, $attachment->file_name, [
+                'Content-Type' => $mime,
+            ]);
         }
 
-        return response()->download($filePath, $attachment->file_name);
+        // Eski Laravel 10/11 dönemi storage/app/ altındaki legacy görev ekleri için geriye dönük yedek kontrol
+        $legacyPath = storage_path('app/' . ltrim((string) $attachment->file_path, '/\\'));
+        if (file_exists($legacyPath)) {
+            return response()->download($legacyPath, $attachment->file_name);
+        }
+
+        abort(404, 'Dosya sunucuda bulunamadı veya silinmiş.');
     }
 }

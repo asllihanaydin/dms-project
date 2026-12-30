@@ -163,6 +163,21 @@
                                             {{ $req->documentType->name }}
                                         </span>
                                     @endif
+                                    @if ($req->subjectUser)
+                                        <a href="{{ route('documents.index', ['subject_user_id' => $req->subjectUser->id]) }}"
+                                            style="background: #f5f3ff; color: #5b21b6; border: 1px solid #ddd6fe; padding: 2px 8px; border-radius: 999px; font-weight: 700; text-decoration: none;">
+                                            👤 {{ $req->subjectUser->name }}{{ $req->subjectUser->registration_no ? ' · ' . $req->subjectUser->registration_no : '' }}
+                                        </a>
+                                    @endif
+                                    @if ($req->require_kvkk_consent)
+                                        @php
+                                            $kvkkSubCount = $req->submissions->whereNotNull('kvkk_consented_at')->count();
+                                        @endphp
+                                        <span style="background: #ecfdf5; color: #047857; border: 1px solid #6ee7b7; padding: 2px 8px; border-radius: 999px; font-weight: 700;"
+                                            title="{{ $kvkkSubCount > 0 ? $kvkkSubCount . ' gönderimde 6698 KVKK onayı kayıtlı' : 'Yükleme öncesi 6698 KVKK aydınlatma onayı zorunlu' }}">
+                                            🛡️ {{ $kvkkSubCount > 0 ? __('KVKK Onaylı') . " ({$kvkkSubCount})" : __('KVKK Zorunlu') }}
+                                        </span>
+                                    @endif
                                 </div>
                                 @if (!empty($requestedList))
                                     <div style="margin-top: 6px; font-size: 0.74rem; color: #475569;">
@@ -380,6 +395,24 @@
                     </div>
                 </div>
 
+                <div style="margin-bottom: 14px;">
+                    <label style="display: block; font-size: 0.82rem; font-weight: 700; color: #334155; margin-bottom: 5px;">
+                        👤 {{ __('İlgili Personel / Özlük Sahibi (Mevcut Çalışan İçin — Opsiyonel)') }}
+                    </label>
+                    <select name="subject_user_id" class="form-control"
+                        style="width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;">
+                        <option value="">{{ __('-- Bağlı Personel Yok (Yeni Aday / Tedarikçi / Genel) --') }}</option>
+                        @foreach ($allEmployees ?? [] as $emp)
+                            <option value="{{ $emp->id }}" {{ (string) old('subject_user_id') === (string) $emp->id ? 'selected' : '' }}>
+                                {{ $emp->display_label }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">
+                        {{ __('Mevcut bir çalışandan eksik/yenilenen özlük veya sertifika belgesi istiyorsanız seçebilirsiniz; gelen tüm belgeler otomatik bu personelle eşleşir.') }}
+                    </div>
+                </div>
+
                 {{-- İSTENEN EVRAK LİSTESİ + HAZIR DEPARTMAN ŞABLON ÇİPLERİ --}}
                 <div style="background: #f8fafc; border: 1px dashed #93c5fd; border-radius: 10px; padding: 13px 15px; margin-bottom: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 5px;">
@@ -394,15 +427,19 @@
                         {{ __('İstediğiniz belgeleri her satıra bir belge gelecek şekilde yazarsanız karşı tarafın ekranında takip edilebilir bir evrak listesi (⬜ → ✅) görünür ve yüklenen dosyalar otomatik bu başlıklarla kaydedilir. Boş bırakırsanız karşı taraf istediği dosyaları serbestçe yükler.') }}
                     </p>
                     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px;">
-                        <span style="font-size: 0.73rem; font-weight: 700; color: #64748b;">{{ __('Hazır liste doldur:') }}</span>
+                        <span style="font-size: 0.73rem; font-weight: 700; color: #64748b;">{{ __('Hazır paket doldur:') }}</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #f5f3ff; border-color: #c4b5fd; color: #5b21b6; font-weight: 700;"
+                            onclick="applyRequestTemplate('hr_onboarding')">👥 {{ __('İK: İşe Giriş Özlük (Tam Paket)') }}</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #f5f3ff; border-color: #c4b5fd; color: #5b21b6; font-weight: 700;"
+                            onclick="applyRequestTemplate('hr_intern')">🎓 {{ __('İK: Stajyer Paketi') }}</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff7ed; border-color: #fdba74; color: #9a3412; font-weight: 700;"
+                            onclick="applyRequestTemplate('hr_subcontractor')">🦺 {{ __('İSG / Alt İşveren') }}</button>
                         <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
                             onclick="applyRequestTemplate('finance')">💰 {{ __('Finans / Cari Açılış') }}</button>
                         <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
                             onclick="applyRequestTemplate('trade')">🌍 {{ __('İhracat / Gümrük') }}</button>
                         <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
                             onclick="applyRequestTemplate('legal')">⚖️ {{ __('Hukuk / Dava') }}</button>
-                        <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; background: #fff;"
-                            onclick="applyRequestTemplate('hr')">👥 {{ __('İK / İşe Giriş') }}</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size: 0.72rem; background: #fff;"
                             onclick="clearRequestTemplate()">{{ __('Temizle') }}</button>
                     </div>
@@ -454,6 +491,26 @@
                         <input type="text" name="access_pin" id="reqCustomPin" maxlength="20"
                             placeholder="{{ __('Boş bırakılırsa 6 haneli otomatik üretilir') }}"
                             style="padding: 6px 10px; border: 1px solid #99f6e4; border-radius: 7px; font-size: 0.8rem; width: 255px; background: #fff;">
+                    </div>
+                </div>
+
+                {{-- 6698 SAYILI KVKK AYDINLATMA METNİ ONAYI --}}
+                <div style="background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 9px; padding: 12px 14px; margin-bottom: 14px;">
+                    <label style="display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.84rem; color: #5b21b6; cursor: pointer; margin: 0;">
+                        <input type="checkbox" name="require_kvkk_consent" id="reqRequireKvkk" value="1"
+                            {{ old('require_kvkk_consent') ? 'checked' : '' }}
+                            style="width: 17px; height: 17px; accent-color: #7c3aed;">
+                        🛡️ {{ __('Yükleme Öncesi 6698 Sayılı KVKK Aydınlatma Metni Onayı Zorunlu Olsun (İK & Özlük İçin Önerilen)') }}
+                    </label>
+                    <div id="reqKvkkTextWrap" style="margin-top: 10px; display: {{ old('require_kvkk_consent') ? 'block' : 'none' }};">
+                        <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #4c1d95; margin-bottom: 4px;">
+                            {{ __('Aday / Paydaş Ekranında Gösterilecek KVKK Aydınlatma Metni (İsterseniz Özelleştirebilirsiniz)') }}
+                        </label>
+                        <textarea name="kvkk_consent_text" id="reqKvkkTextarea" rows="4" class="form-control"
+                            style="width: 100%; padding: 8px 10px; border: 1px solid #c4b5fd; border-radius: 7px; font-size: 0.78rem; background: #fff; line-height: 1.45;">{{ old('kvkk_consent_text', $defaultKvkkText ?? '') }}</textarea>
+                        <div style="font-size: 0.71rem; color: #6d28d9; margin-top: 4px;">
+                            ✓ {{ __('Karşı taraf onay verdiğinde tarih/saat, IP adresi ve metnin SHA-256 sürüm kodu denetim kayıtlarına otomatik işlenir.') }}
+                        </div>
                     </div>
                 </div>
 
@@ -516,15 +573,65 @@
 
     window.applyRequestTemplate = function (kind) {
         const map = {
-            finance: ['Vergi Levhası', 'İmza Sirküleri', 'Ticaret Sicil Gazetesi', 'IBAN Teyit Yazısı'],
-            trade: ['Gümrük Beyannamesi (GÇB)', 'Konşimento (B/L) / CMR', 'Ticari Fatura', 'Çeki Listesi (Packing List)'],
-            legal: ['Vekaletname', 'Dava / Cevap Dilekçesi', 'Delil Listesi ve Ekleri', 'İhtarname / Tebligat'],
-            hr: ['Nüfus Kayıt Örneği', 'Adli Sicil Kaydı', 'İkametgah Belgesi', 'Diploma / Sağlık Raporu']
+            hr_onboarding: {
+                items: [
+                    'Nüfus Cüzdanı / Kimlik Fotokopisi',
+                    'Yerleşim Yeri (İkametgah) Belgesi',
+                    'Adli Sicil Kaydı (e-Devlet)',
+                    'Diploma / Mezuniyet Belgesi',
+                    'İşe Giriş Sağlık Raporu',
+                    'Askerlik Durum Belgesi',
+                    'SGK Hizmet Dökümü',
+                    'Biyometrik / Vesikalık Fotoğraf',
+                    'IBAN / Banka Hesap Bilgisi'
+                ],
+                kvkk: true,
+                note: 'Lütfen tüm işe giriş özlük evraklarınızı okunaklı PDF veya görsel formatında ilgili başlıkları seçerek yükleyiniz. (Adli sicil ve ikametgah belgeleri e-Devlet barkodlu olmalıdır.)'
+            },
+            hr_intern: {
+                items: [
+                    'Okul Zorunlu Staj Belgesi',
+                    'SGK İşe Giriş Bildirgesi (Okul)',
+                    'Kimlik Fotokopisi',
+                    'Sağlık Raporu',
+                    'Öğrenci Belgesi',
+                    'Vesikalık Fotoğraf'
+                ],
+                kvkk: true,
+                note: 'Lütfen staj başlangıç tarihinizden önce tüm staj evraklarınızı okunaklı şekilde yükleyiniz.'
+            },
+            hr_subcontractor: {
+                items: [
+                    'SGK İşe Giriş Bildirgesi',
+                    'İSG Temel Eğitim Sertifikası',
+                    'Periyodik Sağlık Muayene Raporu',
+                    'Mesleki Yeterlilik (MYK) Belgesi',
+                    'KKD Zimmet Tutanağı',
+                    'Kimlik Fotokopisi'
+                ],
+                kvkk: true,
+                note: 'Tesis girişinden önce alt işveren personelinizin güncel İSG ve SGK belgelerini eksiksiz yükleyiniz.'
+            },
+            finance: { items: ['Vergi Levhası', 'İmza Sirküleri', 'Ticaret Sicil Gazetesi', 'IBAN Teyit Yazısı'], kvkk: false },
+            trade: { items: ['Gümrük Beyannamesi (GÇB)', 'Konşimento (B/L) / CMR', 'Ticari Fatura', 'Çeki Listesi (Packing List)'], kvkk: false },
+            legal: { items: ['Vekaletname', 'Dava / Cevap Dilekçesi', 'Delil Listesi ve Ekleri', 'İhtarname / Tebligat'], kvkk: false }
         };
+        const tpl = map[kind];
         const ta = document.getElementById('reqItemsTextarea');
-        if (ta && map[kind]) {
-            ta.value = map[kind].join('\n');
+        if (ta && tpl) {
+            ta.value = tpl.items.join('\n');
             updateReqItemsCountHint();
+
+            const kvkkCb = document.getElementById('reqRequireKvkk');
+            const kvkkWrap = document.getElementById('reqKvkkTextWrap');
+            if (kvkkCb && kvkkWrap && tpl.kvkk) {
+                kvkkCb.checked = true;
+                kvkkWrap.style.display = 'block';
+            }
+            const noteEl = document.querySelector('#createRequestModal textarea[name="note"]');
+            if (noteEl && tpl.note && noteEl.value.trim() === '') {
+                noteEl.value = tpl.note;
+            }
         }
     };
 
@@ -601,6 +708,14 @@
             usePin.addEventListener('change', function () {
                 customPin.disabled = !this.checked;
                 customPin.style.opacity = this.checked ? '1' : '0.5';
+            });
+        }
+
+        const kvkkCb = document.getElementById('reqRequireKvkk');
+        const kvkkWrap = document.getElementById('reqKvkkTextWrap');
+        if (kvkkCb && kvkkWrap) {
+            kvkkCb.addEventListener('change', function () {
+                kvkkWrap.style.display = this.checked ? 'block' : 'none';
             });
         }
 

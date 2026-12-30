@@ -156,7 +156,7 @@ class GuestDocumentRequestController extends Controller
         $maxKb = max($maxMb, $maxGuestVideoMb) * 1024;
         $maxPerSubmit = $docReq->max_files > 0 ? min(10, $remaining) : 10;
 
-        $validated = $request->validate([
+        $validationRules = [
             'files' => ['required', 'array', 'min:1', 'max:' . $maxPerSubmit],
             'files.*' => [
                 'required',
@@ -175,13 +175,23 @@ class GuestDocumentRequestController extends Controller
             'requested_item_label' => ['nullable', 'string', 'max:255'],
             'uploader_name' => ['nullable', 'string', 'max:255'],
             'uploader_note' => ['nullable', 'string', 'max:1000'],
-        ], [
+        ];
+
+        if ($docReq->require_kvkk_consent) {
+            $validationRules['kvkk_accepted'] = ['accepted'];
+        }
+
+        $validated = $request->validate($validationRules, [
             'files.required' => 'Lütfen yüklemek için en az bir dosya seçiniz.',
             'files.max' => "Tek seferde en fazla {$maxPerSubmit} dosya yükleyebilirsiniz.",
             'files.*.max' => $maxGuestVideoMb > 0
                 ? "Dosya boyutu sınırı aşıldı (belgeler maks. {$maxMb} MB, videolar maks. {$maxGuestVideoMb} MB)."
                 : "Dosya boyutu maksimum {$maxMb} MB sınırını aşamaz.",
+            'kvkk_accepted.accepted' => 'Belge yükleyebilmek için 6698 Sayılı KVKK Aydınlatma Metnini okuyup onaylamanız zorunludur.',
         ]);
+
+        $kvkkConsentedAt = $docReq->require_kvkk_consent ? now() : null;
+        $kvkkConsentVersion = $docReq->require_kvkk_consent ? $docReq->kvkk_consent_version_hash : null;
 
         $itemLabel = trim((string) ($validated['requested_item_label'] ?? '')) ?: null;
         $uploaderName = trim((string) ($validated['uploader_name'] ?? '')) ?: ($docReq->recipient_name ?: $docReq->recipient_email);
@@ -197,6 +207,8 @@ class GuestDocumentRequestController extends Controller
             $itemLabel,
             $uploaderName,
             $uploaderNote,
+            $kvkkConsentedAt,
+            $kvkkConsentVersion,
             $request,
             &$createdDocs,
             &$uploadedFileNames
@@ -232,6 +244,8 @@ class GuestDocumentRequestController extends Controller
                     'dis_gonderen_eposta' => $lockedReq->recipient_email,
                     'dis_gonderen_not' => $uploaderNote,
                     'dis_yukleme_ip' => $request->ip(),
+                    'kvkk_onay_tarihi' => $kvkkConsentedAt?->format('d.m.Y H:i:s'),
+                    'kvkk_metin_kodu' => $kvkkConsentVersion,
                     'iso_origin' => 'external',
                     'iso_external_source' => $senderShort ?: $lockedReq->recipient_email,
                 ], static fn($v) => $v !== null && $v !== '');
@@ -243,6 +257,7 @@ class GuestDocumentRequestController extends Controller
                     'document_number' => $docNumber,
                     'document_type_id' => $lockedReq->document_type_id,
                     'related_department_id' => $lockedReq->related_department_id,
+                    'subject_user_id' => $lockedReq->subject_user_id,
                     'privacy_level' => $lockedReq->privacy_level ?: 'confidential',
                     'metadata' => $meta,
                     'created_by' => $lockedReq->created_by,
@@ -269,6 +284,8 @@ class GuestDocumentRequestController extends Controller
                     'original_file_name' => $origName,
                     'uploader_name' => $uploaderName,
                     'uploader_note' => $uploaderNote,
+                    'kvkk_consented_at' => $kvkkConsentedAt,
+                    'kvkk_consent_version' => $kvkkConsentVersion,
                     'ip_address' => $request->ip(),
                     'user_agent' => Str::limit((string) $request->userAgent(), 490, ''),
                 ]);
@@ -284,6 +301,9 @@ class GuestDocumentRequestController extends Controller
                         'requested_item_label' => $itemLabel,
                         'uploader_name' => $uploaderName,
                         'recipient_email' => $lockedReq->recipient_email,
+                        'subject_user_id' => $lockedReq->subject_user_id,
+                        'kvkk_consented_at' => $kvkkConsentedAt?->format('d.m.Y H:i:s'),
+                        'kvkk_consent_version' => $kvkkConsentVersion,
                     ],
                     'ip_address' => $request->ip(),
                     'user_agent' => $request->userAgent(),

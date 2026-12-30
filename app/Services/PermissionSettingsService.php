@@ -255,16 +255,24 @@ class PermissionSettingsService
     private function processCustomFields(?array $customFields): array
     {
         $fields = [];
+        $allowedTypes = ['text', 'number', 'date', 'textarea', 'select', 'user'];
         if ($customFields) {
             foreach ($customFields as $field) {
                 if (!empty($field['label']) && !empty($field['name'])) {
-                    $fields[] = [
-                        'label' => $field['label'],
-                        'name' => Str::slug($field['name'], '_'),
-                        'type' => $field['type'] ?? 'text',
-                        'placeholder' => $field['placeholder'] ?? '',
-                        'required' => isset($field['required']) ? true : false,
+                    $type = in_array($field['type'] ?? 'text', $allowedTypes, true) ? $field['type'] : 'text';
+                    $item = [
+                        'label' => trim((string) $field['label']),
+                        'name' => Str::slug((string) $field['name'], '_'),
+                        'type' => $type,
+                        'placeholder' => trim((string) ($field['placeholder'] ?? '')),
+                        'required' => !empty($field['required']),
                     ];
+                    if ($type === 'select') {
+                        $rawOpts = $field['options'] ?? ($field['options_text'] ?? '');
+                        $parsed = is_array($rawOpts) ? $rawOpts : (preg_split('/[\r\n,;]+/', (string) $rawOpts) ?: []);
+                        $item['options'] = array_values(array_unique(array_filter(array_map('trim', $parsed), static fn ($v) => $v !== '')));
+                    }
+                    $fields[] = $item;
                 }
             }
         }

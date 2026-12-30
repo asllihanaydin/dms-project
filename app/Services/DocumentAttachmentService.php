@@ -102,7 +102,7 @@ class DocumentAttachmentService
             });
         } catch (Exception $e) {
             foreach ($storedPaths as $orphanPath) {
-                Storage::disk('local')->delete($orphanPath);
+                app(SecureStorageService::class)->delete($orphanPath);
             }
             throw $e;
         }
@@ -174,7 +174,7 @@ class DocumentAttachmentService
 
                     $fileName = Str::uuid() . '.' . $safeExt;
                     $directory = 'secure_documents/attachments/' . date('Y/m');
-                    $savedPath = $file->storeAs($directory, $fileName, 'local');
+                    $savedPath = app(SecureStorageService::class)->storeUploadedFile($file, $directory, $fileName);
 
                     if (!$savedPath) {
                         throw new Exception('Yeni ek dosyası sunucuya yazılırken hata oluştu.');
@@ -324,7 +324,7 @@ class DocumentAttachmentService
             });
         } catch (Exception $e) {
             foreach ($storedPaths as $orphanPath) {
-                Storage::disk('local')->delete($orphanPath);
+                app(SecureStorageService::class)->delete($orphanPath);
             }
             throw $e;
         }
@@ -383,7 +383,7 @@ class DocumentAttachmentService
                 $safeExt = $file->extension() ?: strtolower($file->getClientOriginalExtension());
                 $fileName = Str::uuid() . '.' . $safeExt;
                 $directory = 'secure_documents/attachments/' . date('Y/m');
-                $savedPath = $file->storeAs($directory, $fileName, 'local');
+                $savedPath = app(SecureStorageService::class)->storeUploadedFile($file, $directory, $fileName);
 
                 if (!$savedPath) {
                     throw new Exception("Yeni ek dosyası sunucuya yazılırken hata oluştu.");
@@ -484,13 +484,15 @@ class DocumentAttachmentService
             ? $attachment->versions()->findOrFail($requestedVersionId)
             : $attachment->currentVersion;
 
-        if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+        $secureStorage = app(SecureStorageService::class);
+        if (!$version || !$secureStorage->exists($version->file_path)) {
             throw new Exception("Fiziksel dosya sunucuda bulunamadı veya taşınmış.");
         }
 
         return [
             'path' => $version->file_path,
-            'name' => $version->original_name
+            'name' => $version->original_name,
+            'mime_type' => $secureStorage->resolveMimeType($version->file_path, $version->mime_type, $version->original_name),
         ];
     }
 
@@ -510,7 +512,7 @@ class DocumentAttachmentService
 
         $fileName = Str::uuid() . '.' . $safeExt;
         $directory = 'secure_documents/attachments/' . date('Y/m');
-        $savedPath = $file->storeAs($directory, $fileName, 'local');
+        $savedPath = app(SecureStorageService::class)->storeUploadedFile($file, $directory, $fileName);
 
         if (!$savedPath) {
             throw new Exception("Dosya sunucuya yazılırken hata oluştu.");

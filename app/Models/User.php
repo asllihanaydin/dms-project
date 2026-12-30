@@ -50,6 +50,37 @@ class User extends Authenticatable
     {
         return $this->hasMany(DocumentApproval::class);
     }
+
+    /**
+     * Bu personele (özlük sahibi olarak) bağlı dokümanlar
+     */
+    public function subjectDocuments(): HasMany
+    {
+        return $this->hasMany(Document::class, 'subject_user_id');
+    }
+
+    /**
+     * Bu personele atanan veya onayladığı Tebliğ / Okudum-Anladım kayıtları
+     */
+    public function acknowledgments(): HasMany
+    {
+        return $this->hasMany(DocumentAcknowledgment::class);
+    }
+
+    /**
+     * İK / Personel seçicileri ve raporları için standart görünen etiket: "Ad Soyad · Sicil: 1042 (Departman)"
+     */
+    public function getDisplayLabelAttribute(): string
+    {
+        $label = (string) $this->name;
+        if (!empty($this->registration_no)) {
+            $label .= ' · Sicil: ' . $this->registration_no;
+        }
+        if ($this->relationLoaded('department') && $this->department) {
+            $label .= ' (' . $this->department->name . ')';
+        }
+        return $label;
+    }
     // Benim başkalarına verdiğim vekaletler
     public function givenDelegations()
     {

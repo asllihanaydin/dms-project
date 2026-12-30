@@ -90,6 +90,18 @@
                     </select>
                 </div>
 
+                <div>
+                    <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
+                        👤 {{ __('İlgili Personel / Özlük Sahibi (Opsiyonel)') }}
+                    </label>
+                    <select id="drawerSubjectUserId" class="form-control" style="width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.85rem;">
+                        <option value="">{{ __('-- Personel Bağlı Değil --') }}</option>
+                        @foreach ($allEmployees ?? [] as $emp)
+                            <option value="{{ $emp->id }}">{{ $emp->display_label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
                 {{-- DOKÜMAN TİPİNE ÖZEL DİNAMİK METADATA ALANLARI --}}
                 <div id="drawerCustomFieldsBox" style="display: none; padding: 12px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px;"></div>
             </div>

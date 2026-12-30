@@ -56,6 +56,8 @@ class DashboardController extends Controller
         // Servisten verileri çekiyoruz (Tüm belge sorguları authorizedForUser kapsamındadır)
         $pendingApprovals = $this->dashboardService->getPendingApprovals($allIdsToCheck);
         $pendingPhysicalReceipts = $this->dashboardService->getPendingPhysicalReceipts($user->id);
+        $pendingAcknowledgments = $this->dashboardService->getPendingAcknowledgments($user->id, 8);
+        $totalPendingAcknowledgments = $this->dashboardService->getPendingAcknowledgmentsCount($user->id);
         $lockedDocuments = $this->dashboardService->getLockedDocuments($user->id);
         $authorizedLockedDocuments = $this->dashboardService->getAuthorizedLockedDocuments($user);
         $recentUploads = $this->dashboardService->getRecentUploads($user->id);
@@ -71,7 +73,10 @@ class DashboardController extends Controller
             // Görevler
             'displayPendingApprovals' => $pendingApprovals->take(6),
             'displayPhysicalReceipts' => $pendingPhysicalReceipts->take(5),
-            'totalPendingTasks' => $pendingApprovals->count() + $pendingPhysicalReceipts->count(),
+            'totalApprovalPhysicalTasks' => $pendingApprovals->count() + $pendingPhysicalReceipts->count(),
+            'pendingAcknowledgments' => $pendingAcknowledgments,
+            'totalPendingAcknowledgments' => $totalPendingAcknowledgments,
+            'totalPendingTasks' => $pendingApprovals->count() + $pendingPhysicalReceipts->count() + $totalPendingAcknowledgments,
 
             // Listeler (Faz 4 Kurumsal Yönetim Widget'ları)
             'myLockedDocuments' => $lockedDocuments->take(5),

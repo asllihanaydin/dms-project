@@ -199,8 +199,9 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/trash/{type}/{id}/restore', [\App\Http\Controllers\TrashController::class, 'restore'])->name('trash.restore');
     Route::delete('/trash/{type}/{id}/force', [\App\Http\Controllers\TrashController::class, 'forceDelete'])->name('trash.force-delete');
 
-    // --- API DİNAMİK FORM ALANLARI & GLOBAL HIZLI ARAMA (CTRL+K) ---
+    // --- API DİNAMİK FORM ALANLARI, PERSONEL ARAMA & GLOBAL HIZLI ARAMA (CTRL+K) ---
     Route::get('/api/document-types/{id}/fields', [DocumentController::class, 'getCustomFields'])->name('api.document-types.fields');
+    Route::get('/api/employees/search', [DocumentController::class, 'searchEmployees'])->name('api.employees.search')->middleware('throttle:60,1');
     Route::get('/api/quick-search', [\App\Http\Controllers\QuickSearchController::class, 'search'])->name('api.quick-search');
 
     // --- RAPORLAR ---
@@ -301,6 +302,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/{document}/iso10013-review-confirm', [\App\Http\Controllers\Iso10013Controller::class, 'confirmReviewedNoChange'])->name('iso10013.review-confirm')->middleware('sensitive');
         Route::post('/{document}/acknowledge', [\App\Http\Controllers\Iso10013Controller::class, 'acknowledgeDocument'])->name('acknowledge')->middleware('sensitive');
         Route::post('/{document}/acknowledge-remind', [\App\Http\Controllers\Iso10013Controller::class, 'remindUnacknowledged'])->name('acknowledge.remind')->middleware('sensitive');
+        Route::post('/{document}/acknowledgment-campaign', [\App\Http\Controllers\Iso10013Controller::class, 'saveAcknowledgmentCampaign'])->name('acknowledge.campaign')->middleware('sensitive');
+        Route::get('/{document}/acknowledgment-report', [\App\Http\Controllers\Iso10013Controller::class, 'exportAcknowledgmentReport'])->name('acknowledge.report')->middleware('sensitive');
 
         // Versiyon Yönetimi (Update / Delete / ISO 9001 Rollback)
         Route::put('/{document}/versions/{version}', [DocumentController::class, 'updateVersion'])->name('versions.update');

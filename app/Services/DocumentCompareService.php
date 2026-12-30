@@ -34,65 +34,71 @@ class DocumentCompareService
         $oldVersion->loadMissing('createdBy');
         $newVersion->loadMissing('createdBy');
 
-        // 1. Fiziksel dosya yollarını al
-        $oldFilePath = Storage::disk('local')->path($oldVersion->file_path);
-        $newFilePath = Storage::disk('local')->path($newVersion->file_path);
-
-        if (!file_exists($oldFilePath) || !file_exists($newFilePath)) {
+        // 1. Fiziksel dosya varlığını doğrula ve şifreliyse geçici çözülmüş yollarla kıyasla
+        $secureStorage = app(SecureStorageService::class);
+        if (!$secureStorage->exists($oldVersion->file_path) || !$secureStorage->exists($newVersion->file_path)) {
             throw new Exception('Karşılaştırılacak fiziksel dosyalardan biri veya ikisi bulunamadı.');
         }
 
-        // 2. Dosya uzantılarını tespit et (Farklı formatlar arasında da metin diff desteklenir: örn. DOCX ↔ PDF)
-        $oldExt = $this->resolveExtension($oldFilePath, $oldVersion);
-        $newExt = $this->resolveExtension($newFilePath, $newVersion);
-        $isCrossFormat = $oldExt !== $newExt;
+        return $secureStorage->withDecryptedTempFiles([
+            'old' => $oldVersion->file_path,
+            'new' => $newVersion->file_path,
+        ], function (array $paths) use ($document, $oldVersion, $newVersion): array {
+            $oldFilePath = $paths['old'];
+            $newFilePath = $paths['new'];
 
-        // 3. Metinleri çıkar (PDF, DOCX/Tablo, XLSX, CSV, UYAP UDF, TXT, HTML vb.)
-        $oldRawText = $this->extractText($oldFilePath, $oldExt);
-        $newRawText = $this->extractText($newFilePath, $newExt);
+            // 2. Dosya uzantılarını tespit et (Farklı formatlar arasında da metin diff desteklenir: örn. DOCX ↔ PDF)
+            $oldExt = $this->resolveExtension($oldFilePath, $oldVersion);
+            $newExt = $this->resolveExtension($newFilePath, $newVersion);
+            $isCrossFormat = $oldExt !== $newExt;
 
-        // 4. Metinleri karşılaştırma için akıllı şekilde normalize et
-        $oldText = $this->normalizeExtractedText($oldRawText, $oldExt);
-        $newText = $this->normalizeExtractedText($newRawText, $newExt);
+            // 3. Metinleri çıkar (PDF, DOCX/Tablo, XLSX, CSV, UYAP UDF, TXT, HTML vb.)
+            $oldRawText = $this->extractText($oldFilePath, $oldExt);
+            $newRawText = $this->extractText($newFilePath, $newExt);
 
-        $oldTextExtracted = trim($oldText) !== '';
-        $newTextExtracted = trim($newText) !== '';
-        $isTextIdentical = ($oldText === $newText) && ($oldTextExtracted || $newTextExtracted);
+            // 4. Metinleri karşılaştırma için akıllı şekilde normalize et
+            $oldText = $this->normalizeExtractedText($oldRawText, $oldExt);
+            $newText = $this->normalizeExtractedText($newRawText, $newExt);
 
-        // 5. Hem "Sadece Değişiklikler (3 satır bağlam)" hem "Tüm Metin" Unified Diff üret
-        $oldLabel = $this->buildDiffLabel($oldVersion, 'Eski_Versiyon');
-        $newLabel = $this->buildDiffLabel($newVersion, 'Guncel_Versiyon');
+            $oldTextExtracted = trim($oldText) !== '';
+            $newTextExtracted = trim($newText) !== '';
+            $isTextIdentical = ($oldText === $newText) && ($oldTextExtracted || $newTextExtracted);
 
-        $changesDiff = '';
-        $allDiff = '';
+            // 5. Hem "Sadece Değişiklikler (3 satır bağlam)" hem "Tüm Metin" Unified Diff üret
+            $oldLabel = $this->buildDiffLabel($oldVersion, 'Eski_Versiyon');
+            $newLabel = $this->buildDiffLabel($newVersion, 'Guncel_Versiyon');
 
-        if (($oldTextExtracted || $newTextExtracted) && !$isTextIdentical) {
-            $changesDiff = $this->generateUnifiedDiff($oldText, $newText, 3, $oldLabel, $newLabel);
-            $allDiff = $this->generateUnifiedDiff($oldText, $newText, Differ::CONTEXT_ALL, $oldLabel, $newLabel);
-        }
+            $changesDiff = '';
+            $allDiff = '';
 
-        // 6. İstatistikleri hesapla
-        $stats = $this->computeStats($oldText, $newText, $changesDiff, $oldTextExtracted, $newTextExtracted, $isTextIdentical, $isCrossFormat);
+            if (($oldTextExtracted || $newTextExtracted) && !$isTextIdentical) {
+                $changesDiff = $this->generateUnifiedDiff($oldText, $newText, 3, $oldLabel, $newLabel);
+                $allDiff = $this->generateUnifiedDiff($oldText, $newText, Differ::CONTEXT_ALL, $oldLabel, $newLabel);
+            }
 
-        // 7. Görsel Mod uygunluk ve URL bilgileri
-        $visualDiff = $this->buildVisualDiffPayload($document, $oldVersion, $newVersion, $oldExt, $newExt);
+            // 6. İstatistikleri hesapla
+            $stats = $this->computeStats($oldText, $newText, $changesDiff, $oldTextExtracted, $newTextExtracted, $isTextIdentical, $isCrossFormat);
 
-        return [
-            'success' => true,
-            'extension' => $oldExt,
-            'old_extension' => $oldExt,
-            'new_extension' => $newExt,
-            'is_cross_format' => $isCrossFormat,
-            'text_diff' => $changesDiff !== '' ? $changesDiff : $allDiff,
-            'text_diff_changes' => $changesDiff,
-            'text_diff_all' => $allDiff,
-            'stats' => $stats,
-            'versions' => [
-                'old' => $this->formatVersionMeta($oldVersion, $oldExt),
-                'new' => $this->formatVersionMeta($newVersion, $newExt),
-            ],
-            'visual_diff' => $visualDiff,
-        ];
+            // 7. Görsel Mod uygunluk ve URL bilgileri
+            $visualDiff = $this->buildVisualDiffPayload($document, $oldVersion, $newVersion, $oldExt, $newExt);
+
+            return [
+                'success' => true,
+                'extension' => $oldExt,
+                'old_extension' => $oldExt,
+                'new_extension' => $newExt,
+                'is_cross_format' => $isCrossFormat,
+                'text_diff' => $changesDiff !== '' ? $changesDiff : $allDiff,
+                'text_diff_changes' => $changesDiff,
+                'text_diff_all' => $allDiff,
+                'stats' => $stats,
+                'versions' => [
+                    'old' => $this->formatVersionMeta($oldVersion, $oldExt),
+                    'new' => $this->formatVersionMeta($newVersion, $newExt),
+                ],
+                'visual_diff' => $visualDiff,
+            ];
+        });
     }
 
     /**

@@ -236,7 +236,12 @@ class DocumentAttachmentController extends Controller
             $versionId = $request->query('v');
             $fileData = $this->attachmentService->downloadAttachment($attachment, $versionId);
 
-            return Storage::disk('local')->download($fileData['path'], $fileData['name']);
+            return app(\App\Services\SecureStorageService::class)->downloadResponse(
+                $fileData['path'],
+                $fileData['name'],
+                ['Content-Type' => $fileData['mime_type'] ?? 'application/octet-stream'],
+                $request
+            );
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }

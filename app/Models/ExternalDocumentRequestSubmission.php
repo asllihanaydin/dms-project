@@ -14,8 +14,14 @@ class ExternalDocumentRequestSubmission extends Model
         'original_file_name',
         'uploader_name',
         'uploader_note',
+        'kvkk_consented_at',
+        'kvkk_consent_version',
         'ip_address',
         'user_agent',
+    ];
+
+    protected $casts = [
+        'kvkk_consented_at' => 'datetime',
     ];
 
     public function request(): BelongsTo

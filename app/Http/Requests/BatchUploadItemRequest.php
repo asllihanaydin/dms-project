@@ -64,6 +64,7 @@ class BatchUploadItemRequest extends FormRequest
             'folder_id' => [$mode === 'new' ? 'required' : 'nullable', 'integer', 'exists:folders,id'],
             'document_type_id' => [$mode === 'new' ? 'required' : 'nullable', 'integer', 'exists:document_types,id'],
             'related_department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'subject_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'privacy_level' => [$mode === 'new' ? 'required' : 'nullable', 'string', Rule::in($privacyLevels)],
             'is_indefinite' => ['nullable', 'boolean'],
             'review_at' => ['nullable', 'date'],
@@ -120,6 +121,17 @@ class BatchUploadItemRequest extends FormRequest
                                 break;
                             case 'date':
                                 $fieldRules[] = 'date';
+                                break;
+                            case 'user':
+                                $fieldRules[] = 'integer';
+                                $fieldRules[] = 'exists:users,id';
+                                break;
+                            case 'select':
+                                $fieldRules[] = 'string';
+                                $fieldRules[] = 'max:255';
+                                if (!empty($field['options']) && is_array($field['options'])) {
+                                    $fieldRules[] = Rule::in($field['options']);
+                                }
                                 break;
                             default:
                                 $fieldRules[] = 'string';

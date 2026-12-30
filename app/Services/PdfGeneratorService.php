@@ -18,19 +18,40 @@ class PdfGeneratorService
      */
     public function generateHtmlDocument(string $title, array $metadata, array $fieldSpecifications): string
     {
-        // Label haritasını çıkar (Örn: 'vardiya' => 'Çalışma Vardiyası')
+        // Label ve tip haritasını çıkar (Örn: 'vardiya' => 'Çalışma Vardiyası')
         $labels = [];
+        $types = [];
         foreach ($fieldSpecifications as $spec) {
             if (isset($spec['name'], $spec['label'])) {
                 $labels[$spec['name']] = $spec['label'];
+                $types[$spec['name']] = strtolower((string) ($spec['type'] ?? 'text'));
             }
         }
+
+        // 'user' tipindeki personel alanlarının ID'lerini tek sorguda isim/sicil bilgisine dönüştür
+        $userIdsToResolve = [];
+        foreach ($metadata as $k => $v) {
+            if (($types[$k] ?? '') === 'user' && is_numeric($v)) {
+                $userIdsToResolve[] = (int) $v;
+            }
+        }
+        $resolvedUsers = !empty($userIdsToResolve)
+            ? \App\Models\User::withTrashed()->with('department:id,name')->whereIn('id', array_unique($userIdsToResolve))->get()->keyBy('id')
+            : collect();
 
         // HTML İçerik Gövdesini İnşa Et
         $htmlRows = '';
         foreach ($metadata as $key => $value) {
-            $displayLabel = $labels[$key] ?? ucfirst(str_replace('_', ' ', $key));
-            $displayValue = is_array($value) ? json_encode($value, JSON_UNESCAPED_UNICODE) : htmlspecialchars((string)$value);
+            $displayLabel = htmlspecialchars((string) ($labels[$key] ?? ucfirst(str_replace('_', ' ', (string) $key))));
+            if (($types[$key] ?? '') === 'user' && is_numeric($value)) {
+                $u = $resolvedUsers->get((int) $value);
+                $rawText = $u ? $u->display_label : ('Kullanıcı #' . $value);
+                $displayValue = htmlspecialchars($rawText);
+            } else {
+                $displayValue = is_array($value)
+                    ? htmlspecialchars(json_encode($value, JSON_UNESCAPED_UNICODE))
+                    : nl2br(htmlspecialchars((string) $value));
+            }
             
             $htmlRows .= "
                 <tr>

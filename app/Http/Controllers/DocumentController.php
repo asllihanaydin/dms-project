@@ -98,6 +98,7 @@ class DocumentController extends Controller
         $status = $request->query('status');
         $privacy = $request->query('privacy');
         $departmentId = $request->query('department_id');
+        $subjectUserId = $request->query('subject_user_id');
         $folderId = $request->query('folder_id');
         $includeSubfolders = !$request->has('include_subfolders') || $request->boolean('include_subfolders');
         $documentTypeId = $request->query('document_type_id');
@@ -142,6 +143,18 @@ class DocumentController extends Controller
         }
 
         $departments = Department::orderBy('name')->get();
+        $allEmployees = User::with('department:id,name')
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->get(['id', 'name', 'registration_no', 'department_id', 'is_active']);
+        $employeesForJs = $allEmployees->map(fn (User $u) => [
+            'id' => $u->id,
+            'name' => $u->name,
+            'registration_no' => $u->registration_no,
+            'department' => $u->department?->name,
+            'is_active' => (bool) $u->is_active,
+            'label' => $u->display_label . (!$u->is_active ? ' [Pasif]' : ''),
+        ])->values()->all();
         $flatFolders = $this->folderService->getFlatFolderList();
         $documentTypes = DocumentType::where('is_active', true)->orderBy('name')->get();
         $docTypeFieldsMap = $documentTypes
@@ -160,6 +173,7 @@ class DocumentController extends Controller
             'status',
             'privacy',
             'departmentId',
+            'subjectUserId',
             'folderId',
             'includeSubfolders',
             'documentTypeId',
@@ -172,6 +186,8 @@ class DocumentController extends Controller
             'stats',
             'privacyLevels',
             'departments',
+            'allEmployees',
+            'employeesForJs',
             'flatFolders',
             'documentTypes',
             'docTypeFieldsMap',
@@ -223,7 +239,7 @@ class DocumentController extends Controller
             'auditable_id'   => 0,
             'new_values'     => [
                 'filters' => array_filter($request->only([
-                    'q', 'status', 'privacy', 'department_id', 'folder_id',
+                    'q', 'status', 'privacy', 'department_id', 'subject_user_id', 'folder_id',
                     'include_subfolders', 'document_type_id', 'tag_id',
                     'is_locked', 'review_due', 'start_date', 'end_date', 'sort',
                     'meta', 'meta_min', 'meta_max',
@@ -249,6 +265,7 @@ class DocumentController extends Controller
                 'Doküman Tipi',
                 'Klasör',
                 'İlgili Departman',
+                'İlgili Personel (Özlük)',
                 'Aktif Sürüm',
                 'Statü',
                 'Gizlilik',
@@ -267,7 +284,42 @@ class DocumentController extends Controller
 
             $metaKeys = array_keys($metaColumns);
 
-            $query->chunk(300, function ($docs) use ($out, $statusLabels, $privacyLabels, $metaKeys) {
+            // 'user' tipindeki dinamik alanlar için tip haritası ve personel önbelleği
+            $userFieldKeysByType = [];
+            DocumentType::whereNotNull('custom_fields')->get(['id', 'custom_fields'])->each(function ($dt) use (&$userFieldKeysByType) {
+                if (!is_array($dt->custom_fields)) {
+                    return;
+                }
+                foreach ($dt->custom_fields as $f) {
+                    if (strtolower((string) ($f['type'] ?? '')) === 'user' && !empty($f['name'])) {
+                        $userFieldKeysByType[$dt->id][(string) $f['name']] = true;
+                    }
+                }
+            });
+            $userLabelCache = [];
+
+            $query->chunk(300, function ($docs) use ($out, $statusLabels, $privacyLabels, $metaKeys, $userFieldKeysByType, &$userLabelCache) {
+                // Chunk içindeki 'user' custom field ID'lerini tek sorguda çöz
+                $missingUserIds = [];
+                foreach ($docs as $doc) {
+                    $uMap = $userFieldKeysByType[$doc->document_type_id] ?? [];
+                    $docMeta = is_array($doc->metadata) ? $doc->metadata : [];
+                    foreach ($uMap as $uKey => $_) {
+                        $raw = $docMeta[$uKey] ?? null;
+                        if (is_numeric($raw) && !isset($userLabelCache[(int) $raw])) {
+                            $missingUserIds[] = (int) $raw;
+                        }
+                    }
+                }
+                if (!empty($missingUserIds)) {
+                    User::withTrashed()->with('department:id,name')
+                        ->whereIn('id', array_unique($missingUserIds))
+                        ->get(['id', 'name', 'registration_no', 'department_id'])
+                        ->each(function (User $u) use (&$userLabelCache) {
+                            $userLabelCache[$u->id] = $u->display_label;
+                        });
+                }
+
                 foreach ($docs as $doc) {
                     $statusText = $statusLabels[$doc->status] ?? strtoupper((string) $doc->status);
                     $privacyText = $privacyLabels[$doc->privacy_level] ?? strtoupper((string) $doc->privacy_level);
@@ -275,6 +327,7 @@ class DocumentController extends Controller
                     $lockText = $doc->is_locked
                         ? ('Kilitli (' . ($doc->lockedBy?->name ?? 'Bilinmiyor') . ')')
                         : 'Açık';
+                    $subjectLabel = $doc->subjectUser ? $doc->subjectUser->display_label : '-';
 
                     $row = [
                         $doc->document_number,
@@ -282,6 +335,7 @@ class DocumentController extends Controller
                         $doc->documentType?->name ?? '-',
                         $doc->folder?->name ?? '-',
                         $doc->relatedDepartment?->name ?? '-',
+                        $subjectLabel,
                         $doc->currentVersion ? ('v' . $doc->currentVersion->version_number) : '-',
                         $statusText,
                         $privacyText,
@@ -295,9 +349,12 @@ class DocumentController extends Controller
                     ];
 
                     $docMeta = is_array($doc->metadata) ? $doc->metadata : [];
+                    $uMap = $userFieldKeysByType[$doc->document_type_id] ?? [];
                     foreach ($metaKeys as $mKey) {
                         $mVal = $docMeta[$mKey] ?? null;
-                        if (is_array($mVal)) {
+                        if (isset($uMap[$mKey]) && is_numeric($mVal)) {
+                            $row[] = $userLabelCache[(int) $mVal] ?? ('Kullanıcı #' . $mVal);
+                        } elseif (is_array($mVal)) {
                             $row[] = implode(', ', array_map('strval', $mVal));
                         } elseif ($mVal === null || $mVal === '') {
                             $row[] = '-';
@@ -339,6 +396,7 @@ class DocumentController extends Controller
         $status = $request->query('status');
         $privacy = $request->query('privacy');
         $departmentId = $request->query('department_id');
+        $subjectUserId = $request->query('subject_user_id');
         $folderId = $request->query('folder_id');
         $includeSubfolders = !$request->has('include_subfolders') || $request->boolean('include_subfolders');
         $documentTypeId = $request->query('document_type_id');
@@ -354,6 +412,7 @@ class DocumentController extends Controller
             'currentVersion.createdBy',
             'documentType',
             'relatedDepartment',
+            'subjectUser.department',
             'tags',
             'lockedBy',
         ])
@@ -374,6 +433,7 @@ class DocumentController extends Controller
                 }
             })
             ->when($departmentId, fn($q) => $q->where('related_department_id', (int) $departmentId))
+            ->when($subjectUserId, fn($q) => $q->where('subject_user_id', (int) $subjectUserId))
             ->when($folderId, function ($q) use ($folderId, $includeSubfolders) {
                 $targetFolderId = (int) $folderId;
                 if ($includeSubfolders) {
@@ -419,6 +479,7 @@ class DocumentController extends Controller
             'tags',
             'documentType',
             'relatedDepartment',
+            'subjectUser.department',
             'lockedBy',
             'outgoingRelations.targetDocument.currentVersion',
             'incomingRelations.sourceDocument.currentVersion',
@@ -473,15 +534,20 @@ class DocumentController extends Controller
         $currentVerForUdf = $document->currentVersion;
         if ($currentVerForUdf) {
             $udfParser = app(\App\Services\UdfParserService::class);
-            if ($udfParser->isUdfFile($currentVerForUdf->file_path, $currentVerForUdf->original_file_name, $currentVerForUdf->mime_type)) {
-                $udfFullPath = Storage::disk('local')->path($currentVerForUdf->file_path);
-                if (file_exists($udfFullPath)) {
-                    $parsedUdf = $udfParser->parse($udfFullPath);
-                    $udfInfo = [
-                        'is_signed' => (bool) ($parsedUdf['is_signed'] ?? false),
-                        'metadata' => (array) ($parsedUdf['metadata'] ?? []),
-                    ];
-                }
+            $secureStorage = app(\App\Services\SecureStorageService::class);
+            if (
+                $udfParser->isUdfFile($currentVerForUdf->file_path, $currentVerForUdf->original_file_name, $currentVerForUdf->mime_type)
+                && $secureStorage->exists($currentVerForUdf->file_path)
+            ) {
+                $parsedUdf = $secureStorage->withDecryptedTempFile(
+                    $currentVerForUdf->file_path,
+                    fn (string $udfFullPath) => $udfParser->parse($udfFullPath),
+                    'udf'
+                );
+                $udfInfo = [
+                    'is_signed' => (bool) ($parsedUdf['is_signed'] ?? false),
+                    'metadata' => (array) ($parsedUdf['metadata'] ?? []),
+                ];
             }
         }
 
@@ -493,7 +559,15 @@ class DocumentController extends Controller
                 (string) ($document->currentVersion->file_path ?? '')
             )
             : false;
-        $ackSummary = \App\Http\Controllers\Iso10013Controller::buildAcknowledgmentSummary($document, Auth::user());
+        $ackSummary = app(\App\Services\DocumentAcknowledgmentService::class)->buildSummary($document, Auth::user());
+        $canManageAck = $user->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür'])
+            || $user->can('update', $document)
+            || $isOwner;
+        $ackDepartments = $canManageAck ? Department::orderBy('name')->get(['id', 'name']) : collect();
+        $ackUserGroups = $canManageAck ? \App\Models\UserGroup::where('is_active', true)->withCount('members')->orderBy('name')->get(['id', 'name']) : collect();
+        $ackEmployees = $canManageAck
+            ? User::with('department:id,name')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'registration_no', 'department_id'])
+            : collect();
         $approvalTemplates = app(\App\Services\ApprovalWorkflowTemplateService::class)->getSelectableTemplates(
             Auth::user(),
             $document->related_department_id ? (int) $document->related_department_id : null,
@@ -519,6 +593,10 @@ class DocumentController extends Controller
             'headerMeta',
             'supportsControlledPdf',
             'ackSummary',
+            'canManageAck',
+            'ackDepartments',
+            'ackUserGroups',
+            'ackEmployees',
             'approvalTemplates'
         ));
     }
@@ -542,6 +620,11 @@ class DocumentController extends Controller
             ->where('id', '!=', Auth::id())
             ->orderBy('name')
             ->get();
+
+        $allEmployees = User::with('department:id,name')
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'registration_no', 'department_id']);
 
         /** @var User $user */
         $user = Auth::user();
@@ -570,7 +653,49 @@ class DocumentController extends Controller
             $user->department_id ? (int) $user->department_id : null
         );
 
-        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'departments', 'canSelectAnyDepartment', 'documentTypes', 'notifiableSuperiors', 'isoStandards', 'approvalTemplates'));
+        return view('documents.create', compact('flatFolders', 'privacyLevels', 'tags', 'users', 'allEmployees', 'departments', 'canSelectAnyDepartment', 'documentTypes', 'notifiableSuperiors', 'isoStandards', 'approvalTemplates'));
+    }
+
+    /**
+     * AJAX Personel Arama API'si (İlgili Personel & Dinamik 'user' Form Alanları İçin)
+     */
+    public function searchEmployees(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $includePassive = $request->boolean('include_passive');
+        /** @var User $actor */
+        $actor = Auth::user();
+        $canSearchByTc = $actor && ($actor->hasAnyRole(['Super Admin', 'Admin']) || $actor->can('user.manage'));
+
+        $users = User::with('department:id,name')
+            ->when(!$includePassive, fn ($q) => $q->where('is_active', true))
+            ->when($search !== '', function ($q) use ($search, $canSearchByTc) {
+                $like = '%' . $search . '%';
+                $q->where(function ($sq) use ($like, $canSearchByTc) {
+                    $sq->where('name', 'like', $like)
+                        ->orWhere('registration_no', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhereHas('department', fn ($dq) => $dq->where('name', 'like', $like));
+                    if ($canSearchByTc) {
+                        $sq->orWhere('tc_no', 'like', $like);
+                    }
+                });
+            })
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->limit(25)
+            ->get(['id', 'name', 'registration_no', 'department_id', 'is_active']);
+
+        return response()->json([
+            'items' => $users->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'registration_no' => $u->registration_no,
+                'department' => $u->department?->name,
+                'is_active' => (bool) $u->is_active,
+                'label' => $u->display_label . (!$u->is_active ? ' [Pasif]' : ''),
+            ])->values(),
+        ]);
     }
 
     /**
@@ -662,14 +787,15 @@ class DocumentController extends Controller
             }
         }
 
-        if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if (!$version || !$secureStorage->exists($version->file_path)) {
             abort(404, 'Dosya sistemde bulunamadı. Veritabanı ve klasör uyuşmuyor.');
         }
 
-        $path = Storage::disk('local')->path($version->file_path);
-        $extension = pathinfo($path, PATHINFO_EXTENSION);
+        $relativePath = (string) $version->file_path;
+        $extension = pathinfo($relativePath, PATHINFO_EXTENSION);
         $cleanFilename = $document->document_number . '_v' . $version->version_number . '_' . Str::slug($document->title) . '.' . $extension;
-        $mimeType = Storage::disk('local')->mimeType($version->file_path);
+        $mimeType = $secureStorage->resolveMimeType($relativePath, $version->mime_type, $version->original_file_name);
 
         $isHtmlFile = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm']);
         $isForceDownloadFormat = $isHtmlFile || in_array(strtolower($extension), ['xml', 'eml', 'msg'], true);
@@ -701,15 +827,19 @@ class DocumentController extends Controller
             // Orijinal .udf (e-imzası bozulmamış) indirme istendiyse
             if ($isDownload && $requestedFormat !== 'pdf') {
                 $udfFilename = preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.udf';
-                return response()->download($path, $udfFilename, [
+                return $secureStorage->downloadResponse($relativePath, $udfFilename, [
                     'X-Content-Type-Options' => 'nosniff',
                     'Content-Type' => \App\Services\UdfParserService::MIME_TYPE,
-                ]);
+                ], $request);
             }
 
             // Tarayıcı içi önizleme (inline) veya ?format=pdf indirmesi: .udf -> temiz A4 PDF
             try {
-                $udfPdfBinary = $udfParser->renderAsPdf($path, $document);
+                $udfPdfBinary = $secureStorage->withDecryptedTempFile(
+                    $relativePath,
+                    fn (string $decryptedUdfPath) => $udfParser->renderAsPdf($decryptedUdfPath, $document),
+                    'udf'
+                );
                 $pdfFilename = preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.pdf';
 
                 if ($document->privacy_level === 'strictly_confidential') {
@@ -731,9 +861,10 @@ class DocumentController extends Controller
                     ->header('Content-Disposition', $disposition . '; filename="' . $pdfFilename . '"');
             } catch (Exception $e) {
                 Log::error('UYAP UDF Önizleme Hatası: ' . $e->getMessage(), ['document_id' => $document->id]);
-                return response()->download($path, preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.udf', [
+                return $secureStorage->downloadResponse($relativePath, preg_replace('/\.[^.]+$/', '', $cleanFilename) . '.udf', [
                     'X-Content-Type-Options' => 'nosniff',
-                ]);
+                    'Content-Type' => \App\Services\UdfParserService::MIME_TYPE,
+                ], $request);
             }
         }
 
@@ -744,7 +875,7 @@ class DocumentController extends Controller
         $effectiveMimeType = $mimeType;
         $effectiveFilename = $cleanFilename;
 
-        if ($requestedFormat === 'controlled_pdf' && $this->stamperService->supportsControlledPdf($mimeType, $path)) {
+        if ($requestedFormat === 'controlled_pdf' && $this->stamperService->supportsControlledPdf($mimeType, $relativePath)) {
             try {
                 $document->setRelation('currentVersion', $version);
                 $stampedPdfBinary = $this->stamperService->renderControlledPdf($document);
@@ -773,15 +904,17 @@ class DocumentController extends Controller
                 try {
                     $watermarkText = sprintf("Erişim: %s - IP: %s - Tarih: %s", Auth::user()->name, $request->ip(), now()->format('d.m.Y H:i'));
 
-                    $sourceForWatermark = $path;
                     if ($stampedPdfBinary !== null) {
                         $tmpStampedPath = tempnam(sys_get_temp_dir(), 'dms_stamp_');
                         file_put_contents($tmpStampedPath, $stampedPdfBinary);
-                        $sourceForWatermark = $tmpStampedPath;
+                        $watermarkedContent = $watermarkService->applyWatermark($tmpStampedPath, $effectiveMimeType, $watermarkText);
+                    } else {
+                        $watermarkedContent = $secureStorage->withDecryptedTempFile(
+                            $relativePath,
+                            fn (string $decryptedPath) => $watermarkService->applyWatermark($decryptedPath, $effectiveMimeType, $watermarkText),
+                            $extension
+                        );
                     }
-
-                    // Servis dosyayı RAM'de işler ve binary döner (Antetli PDF üzerine DLP filigranı basılır)
-                    $watermarkedContent = $watermarkService->applyWatermark($sourceForWatermark, $effectiveMimeType, $watermarkText);
 
                     return response($watermarkedContent)
                         ->header('Content-Type', $isHtmlFile && $stampedPdfBinary === null ? 'application/octet-stream' : $effectiveMimeType)
@@ -816,17 +949,16 @@ class DocumentController extends Controller
             : (string) $mimeType;
 
         if ($isDownload) {
-            return response()->download($path, $cleanFilename, [
+            return $secureStorage->downloadResponse($relativePath, $cleanFilename, [
                 'X-Content-Type-Options' => 'nosniff',
                 'Content-Type' => $isHtmlFile ? 'application/octet-stream' : $streamMime,
-            ]);
+            ], $request);
         }
 
         $inlineHeaders = [
             'Content-Type' => $streamMime,
             'Accept-Ranges' => 'bytes',
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => 'inline; filename="' . $cleanFilename . '"',
         ];
         if ($isVideoStream) {
             // Video URL'si doğrudan yeni sekmede açılsa bile tarayıcıda herhangi bir betik/HTML çalışmasını kesin engelle
@@ -834,7 +966,7 @@ class DocumentController extends Controller
             $inlineHeaders['Cross-Origin-Resource-Policy'] = 'same-origin';
         }
 
-        return response()->file($path, $inlineHeaders);
+        return $secureStorage->streamResponse($relativePath, $request, $inlineHeaders, false, $cleanFilename);
     }
 
     /**
@@ -861,6 +993,24 @@ class DocumentController extends Controller
             : collect();
         $documentTypes = DocumentType::where('is_active', true)
             ->orderBy('name')->get();
+        $allEmployees = User::with('department:id,name')
+            ->where(function ($q) use ($document) {
+                $q->where('is_active', true);
+                if ($document->subject_user_id) {
+                    $q->orWhere('id', $document->subject_user_id);
+                }
+            })
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->get(['id', 'name', 'registration_no', 'department_id', 'is_active']);
+        $employeesForJs = $allEmployees->map(fn (User $u) => [
+            'id' => $u->id,
+            'name' => $u->name,
+            'registration_no' => $u->registration_no,
+            'department' => $u->department?->name,
+            'is_active' => (bool) $u->is_active,
+            'label' => $u->display_label . (!$u->is_active ? ' [Pasif]' : ''),
+        ])->values()->all();
 
         $isoCatalog = app(\App\Services\IsoStandardCatalogService::class);
         $isoStandards = array_values(array_filter(
@@ -880,6 +1030,8 @@ class DocumentController extends Controller
             'departments',
             'canSelectAnyDepartment',
             'documentTypes',
+            'allEmployees',
+            'employeesForJs',
             'isoStandards',
             'autoMatchedIsoIds'
         ));
@@ -899,6 +1051,7 @@ class DocumentController extends Controller
             'folder_id' => 'required|exists:folders,id',
             'document_type_id' => 'required|exists:document_types,id',
             'related_department_id' => 'nullable|integer|exists:departments,id',
+            'subject_user_id' => 'nullable|integer|exists:users,id',
             'privacy_level' => 'required|string',
             'department_retention_years' => 'nullable|integer|min:0',
             'archive_retention_years' => 'nullable|integer|min:0',
@@ -970,6 +1123,7 @@ class DocumentController extends Controller
                     'folder_id' => $validated['folder_id'],
                     'document_number' => $newDocumentNumber,
                     'document_type_id' => $validated['document_type_id'],
+                    'subject_user_id' => !empty($validated['subject_user_id']) ? (int) $validated['subject_user_id'] : null,
                     'privacy_level' => $validated['privacy_level'],
                     'department_retention_years' => isset($validated['department_retention_years']) && $validated['department_retention_years'] !== '' ? (int) $validated['department_retention_years'] : 0,
                     'archive_retention_years' => isset($validated['archive_retention_years']) && $validated['archive_retention_years'] !== '' ? (int) $validated['archive_retention_years'] : 0,

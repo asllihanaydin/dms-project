@@ -106,55 +106,57 @@ class DocumentStamperService
             return null;
         }
 
-        $filePath = Storage::disk('local')->path($version->file_path);
-        if (!file_exists($filePath)) {
+        $secureStorage = app(SecureStorageService::class);
+        if (!$secureStorage->exists($version->file_path)) {
             return null;
         }
 
-        if ($ext === 'docx' || str_contains($mime, 'wordprocessingml')) {
-            $zip = new ZipArchive();
-            if ($zip->open($filePath) === true) {
-                try {
-                    $appXml = $zip->getFromName('docProps/app.xml');
-                    if ($appXml !== false && preg_match('/<Pages>(\d+)<\/Pages>/i', $appXml, $m) && (int) $m[1] > 0) {
-                        return (int) $m[1];
+        return $secureStorage->withDecryptedTempFile($version->file_path, function (string $filePath) use ($ext, $mime): ?int {
+            if ($ext === 'docx' || str_contains($mime, 'wordprocessingml')) {
+                $zip = new ZipArchive();
+                if ($zip->open($filePath) === true) {
+                    try {
+                        $appXml = $zip->getFromName('docProps/app.xml');
+                        if ($appXml !== false && preg_match('/<Pages>(\d+)<\/Pages>/i', $appXml, $m) && (int) $m[1] > 0) {
+                            return (int) $m[1];
+                        }
+                        $docXml = $zip->getFromName('word/document.xml');
+                        if ($docXml !== false) {
+                            $plainLen = mb_strlen(trim(strip_tags($docXml)), 'UTF-8');
+                            return max(1, (int) ceil($plainLen / 2600));
+                        }
+                    } finally {
+                        $zip->close();
                     }
-                    $docXml = $zip->getFromName('word/document.xml');
-                    if ($docXml !== false) {
-                        $plainLen = mb_strlen(trim(strip_tags($docXml)), 'UTF-8');
-                        return max(1, (int) ceil($plainLen / 2600));
-                    }
-                } finally {
-                    $zip->close();
                 }
+                return 1;
             }
-            return 1;
-        }
 
-        if ($ext === 'xlsx' || str_contains($mime, 'spreadsheetml')) {
-            $zip = new ZipArchive();
-            if ($zip->open($filePath) === true) {
-                try {
-                    $totalA4Pages = 0;
-                    $sheetIdx = 1;
-                    while (($sheetXml = $zip->getFromName("xl/worksheets/sheet{$sheetIdx}.xml")) !== false) {
-                        $rowMatches = preg_match_all('/<row\b/i', $sheetXml);
-                        $rowsInSheet = max(1, (int) $rowMatches);
-                        // A4 Yatay (Landscape) sayfada ortalama 26 tablo satırı
-                        $totalA4Pages += max(1, (int) ceil($rowsInSheet / 26));
-                        $sheetIdx++;
+            if ($ext === 'xlsx' || str_contains($mime, 'spreadsheetml')) {
+                $zip = new ZipArchive();
+                if ($zip->open($filePath) === true) {
+                    try {
+                        $totalA4Pages = 0;
+                        $sheetIdx = 1;
+                        while (($sheetXml = $zip->getFromName("xl/worksheets/sheet{$sheetIdx}.xml")) !== false) {
+                            $rowMatches = preg_match_all('/<row\b/i', $sheetXml);
+                            $rowsInSheet = max(1, (int) $rowMatches);
+                            // A4 Yatay (Landscape) sayfada ortalama 26 tablo satırı
+                            $totalA4Pages += max(1, (int) ceil($rowsInSheet / 26));
+                            $sheetIdx++;
+                        }
+                        if ($totalA4Pages > 0) {
+                            return $totalA4Pages;
+                        }
+                    } finally {
+                        $zip->close();
                     }
-                    if ($totalA4Pages > 0) {
-                        return $totalA4Pages;
-                    }
-                } finally {
-                    $zip->close();
                 }
+                return 1;
             }
-            return 1;
-        }
 
-        return null;
+            return null;
+        }, $ext);
     }
 
     /**
@@ -187,13 +189,13 @@ class DocumentStamperService
             throw new \Exception('Bu belgeye ait fiziksel bir dosya bulunamadı.');
         }
 
-        $filePath = Storage::disk('local')->path($version->file_path);
-        if (!file_exists($filePath)) {
+        $secureStorage = app(SecureStorageService::class);
+        if (!$secureStorage->exists($version->file_path)) {
             throw new \Exception('Fiziksel dosya diskte bulunamadı.');
         }
 
         $mime = strtolower((string) ($version->mime_type ?? ''));
-        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $ext = strtolower(pathinfo((string) $version->file_path, PATHINFO_EXTENSION));
         if ($ext === '' && !empty($version->original_file_name)) {
             $ext = strtolower(pathinfo((string) $version->original_file_name, PATHINFO_EXTENSION));
         }
@@ -204,32 +206,34 @@ class DocumentStamperService
 
         $meta = $this->getHeaderMetadata($document);
 
-        if (str_starts_with($mime, 'image/') || in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
-            return $this->renderImageAsControlledPdf($filePath, $document, $meta);
-        }
+        return $secureStorage->withDecryptedTempFile($version->file_path, function (string $filePath) use ($mime, $ext, $document, $meta): string {
+            if (str_starts_with($mime, 'image/') || in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
+                return $this->renderImageAsControlledPdf($filePath, $document, $meta);
+            }
 
-        if ($ext === 'docx' || str_contains($mime, 'wordprocessingml')) {
-            $bodyHtml = $this->convertDocxToHtml($filePath);
-            return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'P');
-        }
+            if ($ext === 'docx' || str_contains($mime, 'wordprocessingml')) {
+                $bodyHtml = $this->convertDocxToHtml($filePath);
+                return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'P');
+            }
 
-        if ($ext === 'xlsx' || str_contains($mime, 'spreadsheetml')) {
-            $bodyHtml = $this->convertXlsxToHtml($filePath);
-            return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'L');
-        }
+            if ($ext === 'xlsx' || str_contains($mime, 'spreadsheetml')) {
+                $bodyHtml = $this->convertXlsxToHtml($filePath);
+                return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'L');
+            }
 
-        if ($ext === 'csv' || $mime === 'text/csv') {
-            $bodyHtml = $this->convertCsvToHtml($filePath);
-            return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'L');
-        }
+            if ($ext === 'csv' || $mime === 'text/csv') {
+                $bodyHtml = $this->convertCsvToHtml($filePath);
+                return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'L');
+            }
 
-        if ($ext === 'txt' || $mime === 'text/plain') {
-            $raw = (string) (@file_get_contents($filePath) ?: '');
-            $bodyHtml = '<pre style="font-family: DejaVu Sans, sans-serif; font-size: 9pt; white-space: pre-wrap; line-height: 1.5;">' . e($raw) . '</pre>';
-            return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'P');
-        }
+            if ($ext === 'txt' || $mime === 'text/plain') {
+                $raw = (string) (@file_get_contents($filePath) ?: '');
+                $bodyHtml = '<pre style="font-family: DejaVu Sans, sans-serif; font-size: 9pt; white-space: pre-wrap; line-height: 1.5;">' . e($raw) . '</pre>';
+                return $this->renderHtmlWithCorporateHeaderPdf($bodyHtml, $document, $meta, 'P');
+            }
 
-        throw new \Exception('Bu dosya formatı için otomatik antetli PDF dönüştürme desteklenmiyor (' . strtoupper($ext ?: $mime) . ').');
+            throw new \Exception('Bu dosya formatı için otomatik antetli PDF dönüştürme desteklenmiyor (' . strtoupper($ext ?: $mime) . ').');
+        }, $ext);
     }
 
     /**
@@ -243,79 +247,80 @@ class DocumentStamperService
             throw new \Exception('Bu belgeye ait fiziksel bir dosya bulunamadı.');
         }
 
-        $filePath = Storage::disk('local')->path($version->file_path);
-
-        if (!file_exists($filePath)) {
+        $secureStorage = app(SecureStorageService::class);
+        if (!$secureStorage->exists($version->file_path)) {
             throw new \Exception('Fiziksel PDF dosyası diskte bulunamadı.');
         }
 
-        $stampState = $this->detectStampState($filePath);
+        return $secureStorage->withDecryptedTempFile($version->file_path, function (string $filePath) use ($document): string {
+            $stampState = $this->detectStampState($filePath);
 
-        // Harici bir araçla hazırlanmış ve kendi ISO antetini içeren PDF'e dokunma
-        if ($stampState === 'external_header') {
-            $rawContent = file_get_contents($filePath);
-            if ($rawContent !== false) {
-                return $rawContent;
-            }
-        }
-
-        $replaceExistingDmsStamp = ($stampState === 'dms_stamped');
-        $meta = $this->getHeaderMetadata($document);
-
-        $pdf = new Fpdi();
-        $pdf->setPrintHeader(false);
-        $pdf->setPrintFooter(false);
-        $pdf->SetAutoPageBreak(false, 0);
-        $pdf->SetCreator('KOKSAN DMS');
-        $pdf->SetKeywords(self::STAMP_MARKER);
-
-        $pageCount = $pdf->setSourceFile($filePath);
-
-        for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
-            $templateId = $pdf->importPage($pageNo);
-            $size = $pdf->getTemplateSize($templateId);
-
-            $srcW = (float) $size['width'];
-            $srcH = (float) $size['height'];
-            $orientation = ($srcW > $srcH) ? 'L' : 'P';
-
-            // Tüm sayfaları standart A4 (210x297mm Dikey veya 297x210mm Yatay) boyutuna normalize et
-            $pdf->AddPage($orientation, 'A4');
-            $pageW = (float) $pdf->getPageWidth();
-            $pageH = (float) $pdf->getPageHeight();
-
-            $isAlreadyA4 = abs($srcW - $pageW) <= 4.0 && abs($srcH - $pageH) <= 4.0;
-
-            if ($replaceExistingDmsStamp && $isAlreadyA4) {
-                $pdf->useTemplate($templateId, 0, 0, $pageW, $pageH);
-                $pdf->SetAlpha(1);
-                $pdf->Rect(0, 0, $pageW, 30.5, 'F', [], [255, 255, 255]);
-                $pdf->Rect(0, $pageH - 9.5, $pageW, 9.5, 'F', [], [255, 255, 255]);
-            } else {
-                // Kaynak sayfayı (A4, Letter, A3 vb.) oranını bozmadan A4 antet ve altbilgi arasına sığdır
-                $availW = $pageW - 18.0;
-                $availH = $pageH - 41.5; // üst antet (30.5mm) + altbilgi (11mm)
-                $scale = min($availW / max(1.0, $srcW), $availH / max(1.0, $srcH));
-                $newW = $srcW * $scale;
-                $newH = $srcH * $scale;
-
-                $xOffset = ($pageW - $newW) / 2.0;
-                $yOffset = 30.5 + max(0.0, ($availH - $newH) / 2.0);
-
-                $pdf->useTemplate($templateId, $xOffset, $yOffset, $newW, $newH);
+            // Harici bir araçla hazırlanmış ve kendi ISO antetini içeren PDF'e dokunma
+            if ($stampState === 'external_header') {
+                $rawContent = file_get_contents($filePath);
+                if ($rawContent !== false) {
+                    return $rawContent;
+                }
             }
 
-            // 1. KÖKSAN Kurumsal ISO Antet Tablosu + Kontrol Şeridi
-            $this->drawCorporateHeaderTcpdf($pdf, $meta, $pageNo, $pageCount, $pageW);
+            $replaceExistingDmsStamp = ($stampState === 'dms_stamped');
+            $meta = $this->getHeaderMetadata($document);
 
-            // 2. ISO 10013:2021 Altbilgi Şeridi
-            $this->drawIso10013Footer($pdf, $document, $pageW, $pageH, $meta);
+            $pdf = new Fpdi();
+            $pdf->setPrintHeader(false);
+            $pdf->setPrintFooter(false);
+            $pdf->SetAutoPageBreak(false, 0);
+            $pdf->SetCreator('KOKSAN DMS');
+            $pdf->SetKeywords(self::STAMP_MARKER);
 
-            // 3. Diyagonal Durum Damgası (yalnızca taslak/onay bekleyen/arşiv/reddedilmiş belgelerde)
-            $this->drawIso10013StatusWatermark($pdf, $document, $pageW, $pageH);
-        }
+            $pageCount = $pdf->setSourceFile($filePath);
 
-        return $pdf->Output('', 'S');
+            for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                $templateId = $pdf->importPage($pageNo);
+                $size = $pdf->getTemplateSize($templateId);
+
+                $srcW = (float) $size['width'];
+                $srcH = (float) $size['height'];
+                $orientation = ($srcW > $srcH) ? 'L' : 'P';
+
+                // Tüm sayfaları standart A4 (210x297mm Dikey veya 297x210mm Yatay) boyutuna normalize et
+                $pdf->AddPage($orientation, 'A4');
+                $pageW = (float) $pdf->getPageWidth();
+                $pageH = (float) $pdf->getPageHeight();
+
+                $isAlreadyA4 = abs($srcW - $pageW) <= 4.0 && abs($srcH - $pageH) <= 4.0;
+
+                if ($replaceExistingDmsStamp && $isAlreadyA4) {
+                    $pdf->useTemplate($templateId, 0, 0, $pageW, $pageH);
+                    $pdf->SetAlpha(1);
+                    $pdf->Rect(0, 0, $pageW, 30.5, 'F', [], [255, 255, 255]);
+                    $pdf->Rect(0, $pageH - 9.5, $pageW, 9.5, 'F', [], [255, 255, 255]);
+                } else {
+                    // Kaynak sayfayı (A4, Letter, A3 vb.) oranını bozmadan A4 antet ve altbilgi arasına sığdır
+                    $availW = $pageW - 18.0;
+                    $availH = $pageH - 41.5; // üst antet (30.5mm) + altbilgi (11mm)
+                    $scale = min($availW / max(1.0, $srcW), $availH / max(1.0, $srcH));
+                    $newW = $srcW * $scale;
+                    $newH = $srcH * $scale;
+
+                    $xOffset = ($pageW - $newW) / 2.0;
+                    $yOffset = 30.5 + max(0.0, ($availH - $newH) / 2.0);
+
+                    $pdf->useTemplate($templateId, $xOffset, $yOffset, $newW, $newH);
+                }
+
+                // 1. KÖKSAN Kurumsal ISO Antet Tablosu + Kontrol Şeridi
+                $this->drawCorporateHeaderTcpdf($pdf, $meta, $pageNo, $pageCount, $pageW);
+
+                // 2. ISO 10013:2021 Altbilgi Şeridi
+                $this->drawIso10013Footer($pdf, $document, $pageW, $pageH, $meta);
+
+                // 3. Diyagonal Durum Damgası (yalnızca taslak/onay bekleyen/arşiv/reddedilmiş belgelerde)
+                $this->drawIso10013StatusWatermark($pdf, $document, $pageW, $pageH);
+            }
+
+            return $pdf->Output('', 'S');
+        }, 'pdf');
     }
 
     /**

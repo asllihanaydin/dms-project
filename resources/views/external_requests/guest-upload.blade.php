@@ -237,9 +237,29 @@
                             <div>
                                 <label class="field-label">Açıklama / Not (Opsiyonel)</label>
                                 <input type="text" name="uploader_note" value="{{ old('uploader_note') }}"
-                                    class="field-input" placeholder="Örn: 2026 güncel imza sirküleri ektedir.">
+                                    class="field-input" placeholder="Örn: 2026 güncel sağlık raporu ektedir.">
                             </div>
                         </div>
+
+                        @if ($docRequest->require_kvkk_consent)
+                            <div style="background: #f5f3ff; border: 1.5px solid #c4b5fd; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+                                    <span style="font-size: 0.82rem; font-weight: 800; color: #5b21b6; display: inline-flex; align-items: center; gap: 6px;">
+                                        🛡️ 6698 Sayılı KVKK Aydınlatma Metni ve Veri İşleme Onayı
+                                    </span>
+                                    <span style="font-size: 0.7rem; font-weight: 700; color: #6d28d9; background: #ede9fe; padding: 2px 8px; border-radius: 999px;">
+                                        {{ $docRequest->kvkk_consent_version_hash }}
+                                    </span>
+                                </div>
+                                <div style="max-height: 135px; overflow-y: auto; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 10px 12px; font-size: 0.78rem; color: #334155; line-height: 1.55; white-space: pre-line; margin-bottom: 10px;">{{ $docRequest->effective_kvkk_text }}</div>
+                                <label style="display: flex; align-items: flex-start; gap: 9px; font-size: 0.82rem; font-weight: 700; color: #4c1d95; cursor: pointer; line-height: 1.4;">
+                                    <input type="checkbox" name="kvkk_accepted" id="guestKvkkAccepted" value="1"
+                                        {{ old('kvkk_accepted') ? 'checked' : '' }} required
+                                        style="width: 18px; height: 18px; margin-top: 2px; flex-shrink: 0; accent-color: #7c3aed;">
+                                    <span>Yukarıdaki 6698 Sayılı KVKK Aydınlatma Metnini okudum, anladım; yüklediğim belgelerde yer alan kişisel verilerimin (ve varsa özel nitelikli kişisel verilerimin) ilgili süreç kapsamında işlenmesini ve arşivlenmesini onaylıyorum.</span>
+                                </label>
+                            </div>
+                        @endif
 
                         <button type="submit" class="submit-btn" id="guestSubmitBtn">
                             <i data-lucide="send" style="width: 18px; height: 18px;"></i>
@@ -269,6 +289,9 @@
                                         {{ $sub->created_at?->format('d.m.Y H:i') }}
                                         @if ($sub->uploader_name)
                                             • {{ $sub->uploader_name }}
+                                        @endif
+                                        @if ($sub->kvkk_consented_at)
+                                            • <span style="color: #6d28d9; font-weight: 700;">🛡️ KVKK Onaylı ({{ $sub->kvkk_consent_version }})</span>
                                         @endif
                                     </div>
                                 </div>
@@ -347,6 +370,13 @@
                 if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
                     e.preventDefault();
                     alert('Lütfen yüklemek için en az bir dosya seçiniz.');
+                    return;
+                }
+                const kvkkCb = document.getElementById('guestKvkkAccepted');
+                if (kvkkCb && !kvkkCb.checked) {
+                    e.preventDefault();
+                    alert('Belge yükleyebilmek için lütfen 6698 Sayılı KVKK Aydınlatma Metnini onaylayınız.');
+                    kvkkCb.focus();
                     return;
                 }
                 submitBtn.disabled = true;

@@ -188,6 +188,7 @@ class DocumentService
                 'document_number' => $data['document_number'],
                 'document_type_id' => $data['document_type_id'],
                 'related_department_id' => $data['related_department_id'] ?? null,
+                'subject_user_id' => !empty($data['subject_user_id']) ? (int) $data['subject_user_id'] : null,
                 'department_retention_years' => isset($data['department_retention_years']) && $data['department_retention_years'] !== '' ? (int) $data['department_retention_years'] : 0,
                 'archive_retention_years' => isset($data['archive_retention_years']) && $data['archive_retention_years'] !== '' ? (int) $data['archive_retention_years'] : 0,
                 'metadata' => $metadata,
@@ -211,7 +212,7 @@ class DocumentService
             $fileName = Str::uuid() . '.' . $storedExt;
             $directory = 'secure_documents/' . date('Y/m');
 
-            $savedPath = $file->storeAs($directory, $fileName, 'local');
+            $savedPath = app(SecureStorageService::class)->storeUploadedFile($file, $directory, $fileName);
 
             if (!$savedPath) {
                 throw new Exception("Dosya sunucuya yazılırken kritik bir hata oluştu.");
@@ -232,7 +233,7 @@ class DocumentService
                 ]);
             } catch (Exception $e) {
                 // Hata durumunda yetim dosyayı (orphan file) temizle
-                Storage::disk('local')->delete($savedPath);
+                app(SecureStorageService::class)->delete($savedPath);
                 throw $e;
             }
             ProcessDocumentOcr::dispatch($document)->afterCommit();
@@ -260,7 +261,7 @@ class DocumentService
         }
 
         // 2. Fiziksel Dosya Kontrolü
-        if (!Storage::disk('local')->exists($currentVersion->file_path)) {
+        if (!app(SecureStorageService::class)->exists($currentVersion->file_path)) {
             throw new Exception("Fiziksel dosya sunucuda bulunamadı veya taşınmış.");
         }
 
@@ -366,7 +367,7 @@ class DocumentService
             [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
             $fileHash = $this->computeFileHash($file);
             $fileName = Str::uuid() . '.' . $storedExt;
-            $filePath = $file->storeAs('secure_documents', $fileName, 'local');
+            $filePath = app(SecureStorageService::class)->storeUploadedFile($file, 'secure_documents', $fileName);
 
             $newVersion = $document->versions()->create([
                 'version_number' => $newVersionNumber,
@@ -551,7 +552,7 @@ class DocumentService
                     [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
                     $fileHash = $this->computeFileHash($file);
                     $fileName = Str::uuid() . '.' . $storedExt;
-                    $filePath = $file->storeAs('secure_documents', $fileName, 'local');
+                    $filePath = app(SecureStorageService::class)->storeUploadedFile($file, 'secure_documents', $fileName);
 
                     if (!$filePath) {
                         throw new Exception("'{$file->getClientOriginalName()}' dosyası diske yazılırken hata oluştu.");
@@ -623,7 +624,7 @@ class DocumentService
             });
         } catch (Exception $e) {
             foreach ($storedPaths as $orphanPath) {
-                Storage::disk('local')->delete($orphanPath);
+                app(SecureStorageService::class)->delete($orphanPath);
             }
             throw $e;
         }
@@ -1151,9 +1152,10 @@ class DocumentService
             // 1. EĞER YENİ DOSYA YÜKLENMİŞSE (Fiziksel Dosya Güncellemesi)
             if ($file) {
                 [$storedExt, $storedMime] = $this->resolveStoredExtensionAndMime($file);
+                $fileHash = $this->computeFileHash($file);
                 $fileName = Str::uuid() . '.' . $storedExt;
                 $directory = 'secure_documents/' . date('Y/m');
-                $filePath = $file->storeAs($directory, $fileName, 'local');
+                $filePath = app(SecureStorageService::class)->storeUploadedFile($file, $directory, $fileName);
 
                 if (!$filePath) {
                     throw new Exception("Yeni dosya sunucuya yazılırken kritik bir hata oluştu.");
@@ -1163,6 +1165,7 @@ class DocumentService
                 $newValues['original_file_name'] = $file->getClientOriginalName();
                 $newValues['mime_type'] = $storedMime;
                 $newValues['file_size'] = $file->getSize();
+                $newValues['file_hash'] = $fileHash;
             }
 
             // 2. Veritabanını Güncelle
@@ -1352,7 +1355,7 @@ class DocumentService
                 $fileHash = $this->computeFileHash($file);
                 $fileName = Str::uuid() . '.' . $storedExt;
                 $directory = 'secure_documents/' . date('Y/m');
-                $filePath = $file->storeAs($directory, $fileName, 'local');
+                $filePath = app(SecureStorageService::class)->storeUploadedFile($file, $directory, $fileName);
 
                 if (!$filePath) {
                     throw new Exception('Revizyon dosyası diske yazılırken hata oluştu.');
@@ -1382,6 +1385,9 @@ class DocumentService
                 }
                 if (!empty($data['document_type_id']) && (int) $data['document_type_id'] !== (int) $document->document_type_id) {
                     $docUpdates['document_type_id'] = (int) $data['document_type_id'];
+                }
+                if (array_key_exists('subject_user_id', $data) && !empty($data['subject_user_id'])) {
+                    $docUpdates['subject_user_id'] = (int) $data['subject_user_id'];
                 }
                 if (array_key_exists('expire_at', $data) || !empty($data['is_indefinite'])) {
                     $docUpdates['expire_at'] = !empty($data['is_indefinite']) ? null : ($data['expire_at'] ?: $document->expire_at);
@@ -1579,7 +1585,9 @@ class DocumentService
             throw new Exception('Seçilen versiyon zaten belgenin aktif sürümüdür.');
         }
 
-        if (!Storage::disk('local')->exists($sourceVersion->file_path)) {
+        $secureStorage = app(SecureStorageService::class);
+
+        if (!$secureStorage->exists($sourceVersion->file_path)) {
             throw new Exception('Geri dönülecek versiyona ait fiziksel dosya diskte bulunamadı.');
         }
 
@@ -1595,6 +1603,7 @@ class DocumentService
             $userId,
             $ip,
             $userAgent,
+            $secureStorage,
             &$promotedVersion
         ) {
             $currentActive = $document->currentVersion;
@@ -1605,7 +1614,7 @@ class DocumentService
             $extension = pathinfo($sourceVersion->file_path, PATHINFO_EXTENSION) ?: 'pdf';
             $newFilePath = 'secure_documents/' . date('Y/m') . '/' . Str::uuid() . '.' . $extension;
 
-            if (!Storage::disk('local')->copy($sourceVersion->file_path, $newFilePath)) {
+            if (!$secureStorage->copy($sourceVersion->file_path, $newFilePath)) {
                 throw new Exception('Fiziksel dosya kopyalanırken sunucu hatası oluştu.');
             }
 
@@ -1623,7 +1632,7 @@ class DocumentService
                 'file_path' => $newFilePath,
                 'mime_type' => $sourceVersion->mime_type,
                 'file_size' => $sourceVersion->file_size,
-                'file_hash' => $sourceVersion->file_hash ?: $this->computeFileHash(Storage::disk('local')->path($newFilePath)),
+                'file_hash' => $sourceVersion->file_hash ?: $secureStorage->computePlainHash($newFilePath),
                 'created_by' => $userId,
                 'is_current' => true,
                 'revision_reason' => $formattedReason,

@@ -90,18 +90,83 @@
         </div>
     @endif
 
+    {{-- ONAY / TEBLİĞ BEKLEYEN BELGELERİM (İK / İSG / ISO DAĞITIM KUTUSU) --}}
+    @if (!empty($totalPendingAcknowledgments) && $totalPendingAcknowledgments > 0)
+        <div class="widget-card mb-20" style="border: 1px solid #c4b5fd; border-left: 5px solid #7c3aed; border-radius: 14px; overflow: hidden; margin-bottom: 24px; background: #fff;">
+            <div class="widget-header" style="background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%); border-bottom: 1px solid #e2e8f0; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                <h3 style="margin: 0; font-size: 1rem; color: #5b21b6; display: flex; align-items: center; gap: 8px; font-weight: 800;">
+                    <i data-lucide="clipboard-check" style="width: 20px; color: #7c3aed;"></i>
+                    {{ __('Onay / Tebliğ Bekleyen Belgelerim (Okudum–Anladım)') }}
+                </h3>
+                <span class="pulse-badge" style="background: #7c3aed;">
+                    {{ $totalPendingAcknowledgments }} {{ __('Belge Bekliyor') }}
+                </span>
+            </div>
+            <div style="padding: 14px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; background: #faf5ff;">
+                @foreach ($pendingAcknowledgments as $ack)
+                    @php
+                        $ackDoc = $ack->document;
+                        if (!$ackDoc) continue;
+                        $isAckOverdue = $ack->isOverdue();
+                        $dueStr = $ack->due_date ? $ack->due_date->format('d.m.Y') : null;
+                    @endphp
+                    <a href="{{ route('documents.show', $ackDoc->id) }}"
+                        style="display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: 10px; background: #fff; border: 1px solid {{ $isAckOverdue ? '#fca5a5' : '#ddd6fe' }}; border-left: 4px solid {{ $isAckOverdue ? '#dc2626' : '#7c3aed' }}; text-decoration: none; color: inherit; transition: transform 0.15s, box-shadow 0.15s;"
+                        onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 16px rgba(124,58,237,0.12)';"
+                        onmouseout="this.style.transform='none'; this.style.boxShadow='none';">
+                        <div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;">
+                                <span style="font-size: 0.74rem; font-weight: 800; color: #1e40af;">
+                                    {{ $ackDoc->document_number }} · v{{ $ackDoc->currentVersion?->version_number ?? '1.0' }}
+                                </span>
+                                @if ($isAckOverdue)
+                                    <span style="font-size: 0.68rem; font-weight: 800; background: #fee2e2; color: #991b1b; padding: 2px 7px; border-radius: 999px;">
+                                        ⚠️ {{ __('GECİKTİ') }} ({{ $dueStr }})
+                                    </span>
+                                @elseif ($dueStr)
+                                    <span style="font-size: 0.68rem; font-weight: 700; background: #fef3c7; color: #92400e; padding: 2px 7px; border-radius: 999px;">
+                                        📅 {{ __('Son:') }} {{ $dueStr }}
+                                    </span>
+                                @else
+                                    <span style="font-size: 0.68rem; font-weight: 700; background: #ede9fe; color: #5b21b6; padding: 2px 7px; border-radius: 999px;">
+                                        📌 {{ __('Tebliğ') }}
+                                    </span>
+                                @endif
+                            </div>
+                            <div style="font-weight: 700; font-size: 0.88rem; color: #0f172a; line-height: 1.35;">
+                                {{ \Illuminate\Support\Str::limit($ackDoc->title, 70) }}
+                            </div>
+                            @if ($ack->campaign?->note)
+                                <div style="font-size: 0.75rem; color: #475569; margin-top: 4px;">
+                                    {{ \Illuminate\Support\Str::limit($ack->campaign->note, 90) }}
+                                </div>
+                            @endif
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.74rem; padding-top: 6px; border-top: 1px solid #f1f5f9;">
+                            <span style="color: #64748b;">
+                                {{ $ack->assignedBy ? __('Gönderen:') . ' ' . $ack->assignedBy->name : ($ackDoc->documentType?->name ?? '') }}
+                            </span>
+                            <span style="font-weight: 700; color: #7c3aed;">{{ __('Aç ve Onayla →') }}</span>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <div class="dashboard-grid">
 
         {{-- 1. BEKLEYEN ONAY / KONTROL İŞLEMLERİ (Kontrol Eden / Onaylayan Rol Etiketiyle) --}}
+        @php $approvalPhysCount = $totalApprovalPhysicalTasks ?? ($displayPendingApprovals->count() + $displayPhysicalReceipts->count()); @endphp
         <div class="widget-card urgent-widget">
             <div class="widget-header" style="gap: 8px;">
                 <h3 style="color: var(--danger-color);">
                     <i data-lucide="alert-circle" style="width: 20px; margin-right: 8px;"></i> {{ __('Bekleyen Onay & Kontrol İşlemleri') }}
                 </h3>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                    @if ($totalPendingTasks > 0)
+                    @if ($approvalPhysCount > 0)
                         <span class="pulse-badge" style="background: var(--danger-color);">
-                            {{ $totalPendingTasks }} {{ __('Görev') }}
+                            {{ $approvalPhysCount }} {{ __('Görev') }}
                         </span>
                     @endif
                     <a href="{{ route('approvals.index') }}" class="btn btn-sm btn-outline-secondary"
@@ -109,7 +174,7 @@
                 </div>
             </div>
             <div class="widget-body" style="background: #f8fafc; display: flex; flex-direction: column;">
-                @if ($totalPendingTasks == 0)
+                @if ($approvalPhysCount == 0)
                     <div class="empty-state">
                         <i data-lucide="check-circle-2"
                             style="color: var(--success-color); width: 48px; height: 48px; margin: 0 auto 10px; opacity: 1;"></i>
@@ -163,12 +228,12 @@
                         @endforeach
                     </ul>
 
-                    @if ($totalPendingTasks > $displayPendingApprovals->count() + $displayPhysicalReceipts->count())
+                    @if ($approvalPhysCount > $displayPendingApprovals->count() + $displayPhysicalReceipts->count())
                         <div
                             style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--border-color); text-align: center;">
                             <a href="{{ route('approvals.index') }}"
                                 class="btn btn-sm btn-outline-danger" style="background: #fff; width: 100%; padding: 8px;">
-                                {{ __('Tüm Bekleyen Görevleri Onay Merkezinde Gör (:count)', ['count' => $totalPendingTasks]) }}
+                                {{ __('Tüm Bekleyen Görevleri Onay Merkezinde Gör (:count)', ['count' => $approvalPhysCount]) }}
                             </a>
                         </div>
                     @endif

@@ -77,6 +77,7 @@ class ExternalDocumentRequestController extends Controller
             ->with([
                 'folder:id,name',
                 'documentType:id,name',
+                'subjectUser:id,name,registration_no',
                 'creator:id,name',
                 'revokedBy:id,name',
                 'submissions.document:id,document_number,title,status',
@@ -104,6 +105,11 @@ class ExternalDocumentRequestController extends Controller
 
         $flatFolders = $this->folderService->getFlatFolderList();
         $documentTypes = DocumentType::where('is_active', true)->visibleToUser($user)->orderBy('name')->get();
+        $allEmployees = User::with('department:id,name')
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'registration_no', 'department_id']);
+        $defaultKvkkText = ExternalDocumentRequest::DEFAULT_KVKK_TEXT;
         $privacyLevels = SystemSetting::getByKey('privacy_levels', [
             'public' => 'Herkese Açık',
             'confidential' => 'Departmana Özel',
@@ -117,6 +123,8 @@ class ExternalDocumentRequestController extends Controller
             'status',
             'flatFolders',
             'documentTypes',
+            'allEmployees',
+            'defaultKvkkText',
             'privacyLevels',
             'preselectFolderId',
             'openCreateModal',
@@ -142,10 +150,13 @@ class ExternalDocumentRequestController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'folder_id' => ['required', 'integer', 'exists:folders,id'],
             'document_type_id' => ['nullable', 'integer', 'exists:document_types,id'],
+            'subject_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'privacy_level' => ['required', 'string', Rule::in($privacyKeys)],
             'recipient_name' => ['nullable', 'string', 'max:255'],
             'recipient_email' => ['required', 'email', 'max:255'],
             'note' => ['nullable', 'string', 'max:2000'],
+            'require_kvkk_consent' => ['nullable', 'boolean'],
+            'kvkk_consent_text' => ['nullable', 'string', 'max:6000'],
             'requested_items_text' => ['nullable', 'string', 'max:3000'],
             'expires_at' => ['nullable', 'date', 'after:now'],
             'max_files' => ['nullable', 'integer', 'min:1', 'max:100'],
@@ -192,16 +203,22 @@ class ExternalDocumentRequestController extends Controller
             ? \Carbon\Carbon::parse($validated['expires_at'])->endOfDay()
             : now()->addDays(7);
 
+        $requireKvkk = $request->boolean('require_kvkk_consent');
+        $kvkkText = trim((string) ($validated['kvkk_consent_text'] ?? ''));
+
         $docReq = ExternalDocumentRequest::create([
             'token' => Str::random(64),
             'title' => trim($validated['title']),
             'folder_id' => $folder->id,
             'document_type_id' => !empty($validated['document_type_id']) ? (int) $validated['document_type_id'] : null,
             'related_department_id' => $user->department_id,
+            'subject_user_id' => !empty($validated['subject_user_id']) ? (int) $validated['subject_user_id'] : null,
             'privacy_level' => $validated['privacy_level'],
             'recipient_name' => trim((string) ($validated['recipient_name'] ?? '')) ?: null,
             'recipient_email' => strtolower(trim($validated['recipient_email'])),
             'note' => trim((string) ($validated['note'] ?? '')) ?: null,
+            'require_kvkk_consent' => $requireKvkk,
+            'kvkk_consent_text' => $requireKvkk ? ($kvkkText !== '' ? $kvkkText : ExternalDocumentRequest::DEFAULT_KVKK_TEXT) : null,
             'requested_items' => !empty($requestedItems) ? $requestedItems : null,
             'access_pin' => $plainPin !== null ? Hash::make($plainPin) : null,
             'access_pin_encrypted' => $plainPin !== null ? Crypt::encryptString($plainPin) : null,
@@ -220,6 +237,8 @@ class ExternalDocumentRequestController extends Controller
                 'request_id' => $docReq->id,
                 'title' => $docReq->title,
                 'recipient_email' => $docReq->recipient_email,
+                'subject_user_id' => $docReq->subject_user_id,
+                'require_kvkk_consent' => (bool) $docReq->require_kvkk_consent,
                 'has_pin' => $plainPin !== null,
                 'max_files' => $docReq->max_files,
                 'expires_at' => $docReq->expires_at?->toDateTimeString(),

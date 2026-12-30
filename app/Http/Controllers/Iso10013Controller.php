@@ -613,11 +613,15 @@ class Iso10013Controller extends Controller
     }
 
     /**
-     * ISO Dağıtım Onayı — "Okudum, Anladım ve Kabul Ediyorum" kaydı.
+     * ISO / İK Dağıtım ve Tebliğ Onayı — "Okudum, Anladım ve Kabul Ediyorum" kaydı.
      */
     public function acknowledgeDocument(Request $request, Document $document): RedirectResponse
     {
         Gate::authorize('view', $document);
+
+        $validated = $request->validate([
+            'acknowledgment_note' => ['nullable', 'string', 'max:500'],
+        ]);
 
         /** @var User $user */
         $user = Auth::user();
@@ -626,40 +630,88 @@ class Iso10013Controller extends Controller
             return back()->with('error', 'Bu belge için aktif bir sürüm bulunamadı.');
         }
 
-        $already = AuditLog::where('event', 'document_acknowledged')
-            ->where('auditable_type', Document::class)
-            ->where('auditable_id', $document->id)
-            ->where('user_id', $user->id)
-            ->get()
-            ->contains(static fn ($log) => (int) ($log->new_values['version_id'] ?? 0) === (int) $currentVer->id);
-
-        if (!$already) {
-            AuditLog::create([
-                'user_id'        => $user->id,
-                'event'          => 'document_acknowledged',
-                'auditable_type' => Document::class,
-                'auditable_id'   => $document->id,
-                'new_values'     => [
-                    'version_id'      => $currentVer->id,
-                    'version_number'  => $currentVer->version_number,
-                    'acknowledged_at' => now()->format('d.m.Y H:i:s'),
-                ],
-                'ip_address'     => $request->ip(),
-                'user_agent'     => $request->userAgent(),
-            ]);
-
-            DocumentReadLog::firstOrCreate(
-                ['document_id' => $document->id, 'user_id' => $user->id],
-                ['duration_seconds' => 1, 'ip_address' => $request->ip()]
-            );
-        }
+        app(\App\Services\DocumentAcknowledgmentService::class)->acknowledge(
+            $document,
+            $user,
+            $validated['acknowledgment_note'] ?? null,
+            (string) $request->ip(),
+            $request->userAgent()
+        );
 
         return redirect()->route('documents.show', $document->id)
             ->with('success', "v{$currentVer->version_number} sürümü için \"Okudum, Anladım\" onayınız denetim kaydına işlendi.");
     }
 
     /**
-     * Güncel sürümü henüz onaylamayan departman personeline toplu hatırlatma bildirimi gönderir.
+     * Belge için çoklu hedef kitleli Tebliğ / Okudum-Anladım kampanyası tanımlar veya günceller.
+     */
+    public function saveAcknowledgmentCampaign(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('view', $document);
+
+        /** @var User $sender */
+        $sender = Auth::user();
+        $isAllowed = $sender->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür'])
+            || $sender->can('update', $document)
+            || ($document->currentVersion && (int) $document->currentVersion->created_by === (int) $sender->id);
+
+        if (!$isAllowed) {
+            abort(403, 'Tebliğ / Okudum-Anladım hedef kitlesi tanımlama yetkiniz bulunmuyor.');
+        }
+
+        if (!in_array($document->status, ['published', 'approved'], true)) {
+            return back()->with('error', 'Tebliğ ve Okudum/Anladım dağıtımı yalnızca onaylanmış veya yayındaki belgelerde başlatılabilir.');
+        }
+
+        $validated = $request->validate([
+            'title'               => ['nullable', 'string', 'max:255'],
+            'all_company'         => ['nullable', 'boolean'],
+            'department_ids'      => ['nullable', 'array'],
+            'department_ids.*'    => ['integer', 'exists:departments,id'],
+            'group_ids'           => ['nullable', 'array'],
+            'group_ids.*'         => ['integer', 'exists:user_groups,id'],
+            'user_ids'            => ['nullable', 'array'],
+            'user_ids.*'          => ['integer', 'exists:users,id'],
+            'due_date'            => ['nullable', 'date'],
+            'auto_remind_days'    => ['nullable', 'integer', 'min:0', 'max:60'],
+            'escalate_to_manager' => ['nullable', 'boolean'],
+            'note'                => ['nullable', 'string', 'max:1500'],
+            'send_notification'   => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $result = app(\App\Services\DocumentAcknowledgmentService::class)->saveCampaign(
+                $document,
+                [
+                    'title'               => $validated['title'] ?? null,
+                    'all_company'         => $request->boolean('all_company'),
+                    'department_ids'      => $validated['department_ids'] ?? [],
+                    'group_ids'           => $validated['group_ids'] ?? [],
+                    'user_ids'            => $validated['user_ids'] ?? [],
+                    'due_date'            => $validated['due_date'] ?? null,
+                    'auto_remind_days'    => $validated['auto_remind_days'] ?? null,
+                    'escalate_to_manager' => $request->boolean('escalate_to_manager'),
+                    'note'                => $validated['note'] ?? null,
+                    'send_notification'   => $request->boolean('send_notification', true),
+                ],
+                $sender,
+                (string) $request->ip(),
+                $request->userAgent()
+            );
+
+            $msg = "Tebliğ / Okudum-Anladım hedef kitlesi kaydedildi ({$result['total_targets']} personel).";
+            if ($result['notified_count'] > 0) {
+                $msg .= " {$result['notified_count']} personele anında bildirim gönderildi.";
+            }
+
+            return redirect()->route('documents.show', $document->id)->with('success', $msg);
+        } catch (\Throwable $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Güncel sürümü henüz onaylamayan hedef personele toplu hatırlatma bildirimi gönderir.
      */
     public function remindUnacknowledged(Request $request, Document $document): RedirectResponse
     {
@@ -675,93 +727,125 @@ class Iso10013Controller extends Controller
             abort(403, 'Hatırlatma gönderme yetkiniz bulunmuyor.');
         }
 
-        $summary = self::buildAcknowledgmentSummary($document, $sender);
-        $unreadUsers = $summary['unacknowledged_users'];
+        $sentCount = app(\App\Services\DocumentAcknowledgmentService::class)->remindPending(
+            $document,
+            $sender,
+            (string) $request->ip(),
+            $request->userAgent()
+        );
 
-        if ($unreadUsers->isEmpty()) {
-            return back()->with('success', 'Hedef departmandaki tüm aktif personel güncel sürümü zaten onaylamış.');
+        if ($sentCount === 0) {
+            return back()->with('success', 'Hedef kitledeki tüm aktif personel güncel sürümü zaten onaylamış.');
         }
 
         $verNo = (string) ($document->currentVersion?->version_number ?? '1.0');
-        foreach ($unreadUsers as $targetUser) {
-            $targetUser->notify(new DocumentAcknowledgeReminderNotification($document, $verNo, $sender->name));
-        }
+        return redirect()->route('documents.show', $document->id)
+            ->with('success', "Güncel v{$verNo} sürümünü henüz onaylamayan {$sentCount} personele hatırlatma bildirimi gönderildi.");
+    }
+
+    /**
+     * Resmi Tebliğ–Tebellüğ / Okudum-Anladım Kanıt Raporu (PDF veya Excel/CSV).
+     */
+    public function exportAcknowledgmentReport(Request $request, Document $document)
+    {
+        Gate::authorize('view', $document);
+
+        /** @var User $user */
+        $user = Auth::user();
+        $format = strtolower((string) $request->query('format', 'pdf'));
+        $ackService = app(\App\Services\DocumentAcknowledgmentService::class);
+        $safeCode = preg_replace('/[^A-Za-z0-9._-]+/', '_', (string) $document->document_number) ?: ('doc_' . $document->id);
 
         AuditLog::create([
-            'user_id'        => $sender->id,
-            'event'          => 'acknowledgment_reminder_sent',
+            'user_id'        => $user->id,
+            'event'          => 'acknowledgment_report_exported',
             'auditable_type' => Document::class,
             'auditable_id'   => $document->id,
-            'new_values'     => [
-                'version'         => 'v' . $verNo,
-                'recipient_count' => $unreadUsers->count(),
-            ],
+            'new_values'     => ['format' => $format],
             'ip_address'     => $request->ip(),
             'user_agent'     => $request->userAgent(),
         ]);
 
-        return redirect()->route('documents.show', $document->id)
-            ->with('success', "Güncel v{$verNo} sürümünü henüz onaylamayan {$unreadUsers->count()} personele hatırlatma bildirimi gönderildi.");
+        if ($format === 'csv') {
+            $summary = $ackService->buildSummary($document, $user);
+            $fileName = "Teblig_Kanit_{$safeCode}_" . now()->format('Ymd_His') . '.csv';
+
+            return response()->streamDownload(function () use ($document, $summary) {
+                $out = fopen('php://output', 'w');
+                if ($out === false) {
+                    return;
+                }
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, [
+                    'Doküman Kodu',
+                    'Doküman Başlığı',
+                    'Sürüm',
+                    'Durum',
+                    'Personel Ad Soyad',
+                    'Sicil No',
+                    'Departman',
+                    'Onay / Atama Tarihi',
+                    'IP Adresi',
+                    'Hatırlatma Sayısı',
+                    'Not / Beyan',
+                ], ';');
+
+                foreach ($summary['acknowledged_entries'] as $entry) {
+                    $u = $entry->user;
+                    fputcsv($out, [
+                        $document->document_number,
+                        $document->title,
+                        'v' . $summary['version_number'],
+                        'ONAYLANDI',
+                        $u?->name ?? ('Kullanıcı #' . $entry->user_id),
+                        $u?->registration_no ?? '-',
+                        $u?->department?->name ?? '-',
+                        $entry->created_at?->format('d.m.Y H:i:s') ?? '-',
+                        $entry->ip_address ?? '-',
+                        0,
+                        $entry->note ?: 'Okudum, anladım ve kabul ediyorum.',
+                    ], ';');
+                }
+
+                foreach ($summary['unacknowledged_users'] as $pu) {
+                    fputcsv($out, [
+                        $document->document_number,
+                        $document->title,
+                        'v' . $summary['version_number'],
+                        !empty($pu->is_overdue) ? 'GECİKTİ' : 'BEKLİYOR',
+                        $pu->name,
+                        $pu->registration_no ?? '-',
+                        $pu->department_name ?? '-',
+                        $pu->assigned_at ? Carbon::parse($pu->assigned_at)->format('d.m.Y H:i') : '-',
+                        '-',
+                        (int) ($pu->reminder_count ?? 0),
+                        '-',
+                    ], ';');
+                }
+
+                fclose($out);
+            }, $fileName, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+            ]);
+        }
+
+        $pdfBinary = $ackService->buildProofPdfBinary($document, $user);
+        $fileName = "Teblig_Kanit_Raporu_{$safeCode}_" . now()->format('Ymd_His') . '.pdf';
+
+        return response($pdfBinary, 200, [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
+        ]);
     }
 
     /**
-     * Bir belgenin aktif sürümü için Okudum/Anladım dağılım özetini hesaplar (0 migration, AuditLog tabanlı).
+     * Geriye dönük uyumluluk sarmalayıcısı: DocumentAcknowledgmentService::buildSummary'ye devreder.
      *
      * @return array<string, mixed>
      */
     public static function buildAcknowledgmentSummary(Document $document, User $currentUser): array
     {
-        $currentVer = $document->currentVersion;
-        if (!$currentVer) {
-            return [
-                'version_number'        => '1.0',
-                'user_acknowledged'     => false,
-                'user_acknowledged_at'  => null,
-                'acknowledged_entries'  => collect(),
-                'unacknowledged_users'  => collect(),
-                'target_total'          => 0,
-                'acknowledged_count'    => 0,
-                'rate'                  => 0,
-            ];
-        }
-
-        $ackLogs = AuditLog::with('user:id,name,email,department_id')
-            ->where('event', 'document_acknowledged')
-            ->where('auditable_type', Document::class)
-            ->where('auditable_id', $document->id)
-            ->orderByDesc('created_at')
-            ->get()
-            ->filter(static fn ($log) => (int) ($log->new_values['version_id'] ?? 0) === (int) $currentVer->id)
-            ->unique('user_id')
-            ->values();
-
-        $ackUserIds = $ackLogs->pluck('user_id')->map(fn ($id) => (int) $id)->all();
-        $myLog = $ackLogs->firstWhere('user_id', $currentUser->id);
-
-        $targetUsers = collect();
-        if ($document->related_department_id) {
-            $targetUsers = User::where('department_id', $document->related_department_id)
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get(['id', 'name', 'email']);
-        }
-
-        $unacknowledged = $targetUsers->filter(static fn ($u) => !in_array((int) $u->id, $ackUserIds, true))->values();
-        $targetTotal = $targetUsers->count();
-        $deptAckCount = $targetUsers->count() - $unacknowledged->count();
-        $rate = $targetTotal > 0 ? (int) round(($deptAckCount / $targetTotal) * 100) : ($ackLogs->count() > 0 ? 100 : 0);
-
-        return [
-            'version_number'        => (string) $currentVer->version_number,
-            'user_acknowledged'     => $myLog !== null,
-            'user_acknowledged_at'  => $myLog?->created_at?->format('d.m.Y H:i'),
-            'acknowledged_entries'  => $ackLogs,
-            'unacknowledged_users'  => $unacknowledged,
-            'target_total'          => $targetTotal,
-            'acknowledged_count'    => $ackLogs->count(),
-            'dept_acknowledged'     => $deptAckCount,
-            'rate'                  => $rate,
-        ];
+        return app(\App\Services\DocumentAcknowledgmentService::class)->buildSummary($document, $currentUser);
     }
 
     /**

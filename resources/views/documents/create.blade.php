@@ -67,6 +67,15 @@
         $batchUsersList = $users->map(function ($u) {
             return ['id' => $u->id, 'name' => $u->name];
         })->values();
+        $batchEmployeesList = ($allEmployees ?? collect())->map(function ($u) {
+            return [
+                'id' => $u->id,
+                'name' => $u->name,
+                'registration_no' => $u->registration_no,
+                'department' => $u->department?->name,
+                'label' => $u->display_label,
+            ];
+        })->values();
         $batchDocTypesList = $documentTypes->values();
     @endphp
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -97,6 +106,7 @@
                 maxConcurrentUploads: 2,
                 maxConcurrentPdfRenders: 2,
                 users: @json($batchUsersList),
+                employees: @json($batchEmployeesList),
                 docTypes: @json($batchDocTypesList),
                 flatFolders: @json($flatFolders),
                 privacyLevels: @json($privacyLevels),
@@ -127,7 +137,12 @@
             const btnAddSmartCard = document.getElementById('btnAddSmartFormCard');
             const smartCardsContainer = document.getElementById('smartFormCardsContainer');
             const allDocTypes = @json($batchDocTypesList);
+            const allSmartEmployees = @json($batchEmployeesList);
             let smartCardIndex = 0;
+
+            function escapeSmartHtml(v) {
+                return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
 
             if (btnAddSmartCard && smartCardsContainer) {
                 btnAddSmartCard.addEventListener('click', function () {
@@ -135,8 +150,12 @@
                     let typeOptions = '<option value="">-- Form Şablonu Seçin --</option>';
                     allDocTypes.forEach(t => {
                         if (t.is_form_based) {
-                            typeOptions += `<option value="${t.id}" data-req-exp="${t.requires_expiration_date ? '1' : '0'}">${t.name}</option>`;
+                            typeOptions += `<option value="${t.id}" data-req-exp="${t.requires_expiration_date ? '1' : '0'}">${escapeSmartHtml(t.name)}</option>`;
                         }
+                    });
+                    let empOptions = '<option value="">-- Personel Bağlama (Opsiyonel) --</option>';
+                    allSmartEmployees.forEach(emp => {
+                        empOptions += `<option value="${emp.id}">${escapeSmartHtml(emp.label)}</option>`;
                     });
 
                     const cardEl = document.createElement('div');
@@ -144,7 +163,7 @@
                     cardEl.style.cssText = 'border:1px solid var(--border-color); border-left:5px solid #8b5cf6; border-radius:10px; padding:18px; background:#fff; position:relative;';
                     cardEl.innerHTML = `
                         <button type="button" class="btn btn-sm btn-outline-danger btn-remove-smart-card" style="position:absolute; top:14px; right:14px;">&times;</button>
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px;">
+                        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin-top:8px;">
                             <div>
                                 <label style="font-size:0.84rem; font-weight:600; display:block; margin-bottom:5px;">Belge Başlığı *</label>
                                 <input type="text" name="documents[${idx}][title]" class="form-control" required value="Form Belgesi ${idx + 1}" style="width:100%; padding:9px; border:1px solid var(--border-color); border-radius:6px;">
@@ -153,6 +172,12 @@
                                 <label style="font-size:0.84rem; font-weight:600; display:block; margin-bottom:5px;">Form Tipi *</label>
                                 <select name="documents[${idx}][document_type_id]" class="form-control smart-type-select" data-idx="${idx}" required style="width:100%; padding:9px; border:1px solid var(--border-color); border-radius:6px;">
                                     ${typeOptions}
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-size:0.84rem; font-weight:600; display:block; margin-bottom:5px;">👤 İlgili Personel (Opsiyonel)</label>
+                                <select name="documents[${idx}][subject_user_id]" class="form-control" style="width:100%; padding:9px; border:1px solid var(--border-color); border-radius:6px;">
+                                    ${empOptions}
                                 </select>
                             </div>
                         </div>
@@ -183,11 +208,28 @@
                                 }
                                 let html = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">';
                                 fields.forEach(f => {
-                                    const fType = (f.type === 'integer' ? 'number' : (f.type || 'text'));
-                                    const stepAttr = fType === 'number' ? ' step="any"' : '';
+                                    const fType = String(f.type || 'text').toLowerCase();
+                                    const reqAttr = f.required ? 'required' : '';
+                                    let inputHtml = '';
+                                    if (fType === 'textarea') {
+                                        inputHtml = `<textarea name="documents[${idx}][metadata][${escapeSmartHtml(f.name)}]" rows="2" class="form-control" ${reqAttr} placeholder="${escapeSmartHtml(f.placeholder || '')}" style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px;"></textarea>`;
+                                    } else if (fType === 'select') {
+                                        const opts = Array.isArray(f.options) ? f.options : [];
+                                        let optHtml = '<option value="">-- Seçiniz --</option>';
+                                        opts.forEach(o => { optHtml += `<option value="${escapeSmartHtml(o)}">${escapeSmartHtml(o)}</option>`; });
+                                        inputHtml = `<select name="documents[${idx}][metadata][${escapeSmartHtml(f.name)}]" class="form-control" ${reqAttr} style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px; background:#fff;">${optHtml}</select>`;
+                                    } else if (fType === 'user') {
+                                        let uOptHtml = '<option value="">-- Personel Seçiniz --</option>';
+                                        allSmartEmployees.forEach(emp => { uOptHtml += `<option value="${emp.id}">${escapeSmartHtml(emp.label)}</option>`; });
+                                        inputHtml = `<select name="documents[${idx}][metadata][${escapeSmartHtml(f.name)}]" class="form-control" ${reqAttr} style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px; background:#fff;">${uOptHtml}</select>`;
+                                    } else {
+                                        const htmlType = (fType === 'integer' ? 'number' : fType);
+                                        const stepAttr = htmlType === 'number' ? ' step="any"' : '';
+                                        inputHtml = `<input type="${escapeSmartHtml(htmlType)}"${stepAttr} name="documents[${idx}][metadata][${escapeSmartHtml(f.name)}]" class="form-control" ${reqAttr} placeholder="${escapeSmartHtml(f.placeholder || '')}" style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px;">`;
+                                    }
                                     html += `<div>
-                                        <label style="font-size:0.8rem; font-weight:600;">${f.label} ${f.required ? '<span class="text-danger">*</span>' : ''}</label>
-                                        <input type="${fType}"${stepAttr} name="documents[${idx}][metadata][${f.name}]" class="form-control" ${f.required ? 'required' : ''} style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:5px;">
+                                        <label style="font-size:0.8rem; font-weight:600; display:block; margin-bottom:4px;">${escapeSmartHtml(f.label)} ${f.required ? '<span class="text-danger">*</span>' : ''}</label>
+                                        ${inputHtml}
                                     </div>`;
                                 });
                                 box.innerHTML = html + '</div>';

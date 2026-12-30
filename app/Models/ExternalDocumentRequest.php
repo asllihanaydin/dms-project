@@ -10,16 +10,21 @@ use Illuminate\Support\Facades\Hash;
 
 class ExternalDocumentRequest extends Model
 {
+    public const DEFAULT_KVKK_TEXT = "6698 SAYILI KİŞİSEL VERİLERİN KORUNMASI KANUNU (KVKK) AYDINLATMA METNİ\n\nKÖKSAN tarafından yürütülen işe alım, özlük dosyası oluşturma, iş sağlığı ve güvenliği, sözleşme ve yasal yükümlülüklerin yerine getirilmesi süreçleri kapsamında; bu portal üzerinden paylaşacağınız kimlik, iletişim, eğitim, mesleki deneyim ve varsa özel nitelikli kişisel verileriniz (sağlık raporu, adli sicil kaydı vb.) 6698 sayılı KVKK'nın 5. ve 6. maddelerinde belirtilen hukuki sebeplerle sınırlı ve ölçülü olarak işlenecek, yalnızca yetkili birimlerin erişimine açık güvenli dijital arşivde yasal saklama süreleri boyunca muhafaza edilecektir.\n\nKVKK'nın 11. maddesi kapsamındaki haklarınıza ilişkin taleplerinizi KÖKSAN İnsan Kaynakları / KVKK İrtibat Birimine iletebilirsiniz.";
+
     protected $fillable = [
         'token',
         'title',
         'folder_id',
         'document_type_id',
         'related_department_id',
+        'subject_user_id',
         'privacy_level',
         'recipient_name',
         'recipient_email',
         'note',
+        'require_kvkk_consent',
+        'kvkk_consent_text',
         'requested_items',
         'access_pin',
         'access_pin_encrypted',
@@ -41,6 +46,7 @@ class ExternalDocumentRequest extends Model
 
     protected $casts = [
         'requested_items' => 'array',
+        'require_kvkk_consent' => 'boolean',
         'max_files' => 'integer',
         'uploaded_count' => 'integer',
         'expires_at' => 'datetime',
@@ -61,6 +67,22 @@ class ExternalDocumentRequest extends Model
     public function relatedDepartment(): BelongsTo
     {
         return $this->belongsTo(Department::class, 'related_department_id');
+    }
+
+    public function subjectUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'subject_user_id');
+    }
+
+    public function getEffectiveKvkkTextAttribute(): string
+    {
+        $custom = trim((string) ($this->kvkk_consent_text ?? ''));
+        return $custom !== '' ? $custom : self::DEFAULT_KVKK_TEXT;
+    }
+
+    public function getKvkkConsentVersionHashAttribute(): string
+    {
+        return 'KVKK-' . strtoupper(substr(hash('sha256', $this->effective_kvkk_text), 0, 12));
     }
 
     public function creator(): BelongsTo

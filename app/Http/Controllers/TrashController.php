@@ -438,10 +438,9 @@ class TrashController extends Controller
         });
 
         // Transaction başarıyla tamamlandıktan sonra fiziksel dosyaları diskten temizle
+        $secureStorage = app(\App\Services\SecureStorageService::class);
         foreach (array_unique($filePathsToDelete) as $path) {
-            if (Storage::disk('local')->exists($path)) {
-                Storage::disk('local')->delete($path);
-            }
+            $secureStorage->delete($path);
         }
 
         return [

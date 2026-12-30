@@ -22,6 +22,7 @@
                 maxConcurrentUploads: 2,
                 maxConcurrentPdfRenders: 2,
                 users: [],
+                employees: [],
                 docTypes: [],
                 flatFolders: {},
                 privacyLevels: {}
@@ -36,6 +37,7 @@
             this.customFieldsCache = {};
             this.drawerTomSelect = null;
             this.bulkTagsTomSelect = null;
+            this.bulkSubjectUserTomSelect = null;
             this.bulkApprovers = [];
 
             this.init();
@@ -174,6 +176,7 @@
             this.bulkDepartmentId = document.getElementById('bulkDepartmentId');
             this.bulkCustomFieldsBox = document.getElementById('bulkCustomFieldsBox');
             this.bulkPrivacyLevel = document.getElementById('bulkPrivacyLevel');
+            this.bulkSubjectUserId = document.getElementById('bulkSubjectUserId');
             this.bulkRevisionReason = document.getElementById('bulkRevisionReason');
             this.bulkExpireAt = document.getElementById('bulkExpireAt');
             this.bulkIsIndefinite = document.getElementById('bulkIsIndefinite');
@@ -206,6 +209,7 @@
             this.drawerDocumentTypeId = document.getElementById('drawerDocumentTypeId');
             this.drawerDepartmentId = document.getElementById('drawerDepartmentId');
             this.drawerPrivacyLevel = document.getElementById('drawerPrivacyLevel');
+            this.drawerSubjectUserId = document.getElementById('drawerSubjectUserId');
             this.drawerCustomFieldsBox = document.getElementById('drawerCustomFieldsBox');
             this.drawerExpireAt = document.getElementById('drawerExpireAt');
             this.drawerIsIndefinite = document.getElementById('drawerIsIndefinite');
@@ -228,6 +232,17 @@
                     plugins: ['remove_button'],
                     create: true,
                     placeholder: 'Etiket seçin veya yeni yazın...'
+                });
+            }
+
+            if (this.bulkSubjectUserId) {
+                const self = this;
+                this.bulkSubjectUserTomSelect = new TomSelect(this.bulkSubjectUserId, {
+                    allowEmptyOption: true,
+                    placeholder: 'Personel adı veya sicil no ara...',
+                    onChange: function () {
+                        self.applyBulkSettingsToCards(false);
+                    }
                 });
             }
 
@@ -388,6 +403,7 @@
                 this.bulkFolderId,
                 this.bulkDepartmentId,
                 this.bulkPrivacyLevel,
+                this.bulkSubjectUserId,
                 this.bulkExpireAt,
                 this.bulkReviewAt,
                 this.bulkDeptRetention,
@@ -484,6 +500,9 @@
                 documentTypeId: this.bulkDocumentTypeId?.value || '',
                 departmentId: this.bulkDepartmentId?.value || '',
                 privacyLevel: this.bulkPrivacyLevel?.value || 'confidential',
+                subjectUserId: this.bulkSubjectUserTomSelect
+                    ? String(this.bulkSubjectUserTomSelect.getValue() || '')
+                    : (this.bulkSubjectUserId?.value || ''),
                 revisionType: revTypeRadio ? revTypeRadio.value : 'minor',
                 revisionReason: this.bulkRevisionReason?.value.trim() || '',
                 isIndefinite: this.bulkIsIndefinite ? this.bulkIsIndefinite.checked : true,
@@ -523,15 +542,32 @@
             }
             let html = '<div style="font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:6px;">Doküman Tipine Özel Ortak Alanlar (Opsiyonel)</div>';
             fields.forEach(f => {
-                const bulkType = (f.type === 'textarea' ? 'text' : (f.type === 'integer' ? 'number' : (f.type || 'text')));
-                const stepAttr = bulkType === 'number' ? ' step="any"' : '';
-                html += `<div style="margin-bottom:6px;">
-                    <label style="font-size:0.75rem; font-weight:600; display:block; margin-bottom:2px;">${this.escapeHtml(f.label)}</label>
-                    <input type="${this.escapeHtml(bulkType)}"${stepAttr}
+                const fType = String(f.type || 'text').toLowerCase();
+                let controlHtml = '';
+                if (fType === 'select') {
+                    let opts = '<option value="">-- Seçiniz --</option>';
+                    (Array.isArray(f.options) ? f.options : []).forEach(o => {
+                        opts += `<option value="${this.escapeHtml(o)}">${this.escapeHtml(o)}</option>`;
+                    });
+                    controlHtml = `<select class="form-control bulk-custom-meta-input" data-meta-name="${this.escapeHtml(f.name)}" style="width:100%; padding:6px 8px; font-size:0.8rem; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">${opts}</select>`;
+                } else if (fType === 'user') {
+                    let uOpts = '<option value="">-- Personel Seçiniz --</option>';
+                    (this.config.employees || []).forEach(emp => {
+                        uOpts += `<option value="${this.escapeHtml(emp.id)}">${this.escapeHtml(emp.label || emp.name)}</option>`;
+                    });
+                    controlHtml = `<select class="form-control bulk-custom-meta-input" data-meta-name="${this.escapeHtml(f.name)}" style="width:100%; padding:6px 8px; font-size:0.8rem; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">${uOpts}</select>`;
+                } else {
+                    const bulkType = (fType === 'textarea' ? 'text' : (fType === 'integer' ? 'number' : fType));
+                    const stepAttr = bulkType === 'number' ? ' step="any"' : '';
+                    controlHtml = `<input type="${this.escapeHtml(bulkType)}"${stepAttr}
                         class="form-control bulk-custom-meta-input"
                         data-meta-name="${this.escapeHtml(f.name)}"
                         placeholder="${this.escapeHtml(f.placeholder || '')}"
-                        style="width:100%; padding:6px 8px; font-size:0.8rem; border:1px solid #cbd5e1; border-radius:6px;">
+                        style="width:100%; padding:6px 8px; font-size:0.8rem; border:1px solid #cbd5e1; border-radius:6px;">`;
+                }
+                html += `<div style="margin-bottom:6px;">
+                    <label style="font-size:0.75rem; font-weight:600; display:block; margin-bottom:2px;">${this.escapeHtml(f.label)}</label>
+                    ${controlHtml}
                 </div>`;
             });
             this.bulkCustomFieldsBox.innerHTML = html;
@@ -586,10 +622,12 @@
                     documentTypeId: defaults.documentTypeId || singleDocTypeId,
                     departmentId: defaults.departmentId,
                     privacyLevel: defaults.privacyLevel,
+                    subjectUserId: defaults.subjectUserId,
                     customizedFolder: false,
                     customizedDocumentType: false,
                     customizedDepartment: false,
                     customizedPrivacy: false,
+                    customizedSubjectUser: false,
                     revisionType: 'minor',
                     customizedRevisionType: false,
                     revisionReason: '',
@@ -881,6 +919,30 @@
                                 placeholder="${this.escapeHtml(f.placeholder || '')}"
                                 ${isDisabled ? 'disabled' : ''}
                                 style="width:100%; padding:5px 7px; font-size:0.76rem; color:#0f172a; background:#fff; border:1px solid ${fieldBorder}; border-radius:5px; font-family:inherit; resize:vertical;">${this.escapeHtml(String(fieldVal))}</textarea>`;
+                        } else if (fieldType === 'select') {
+                            let sOpts = '<option value="">-- Seçiniz --</option>';
+                            (Array.isArray(f.options) ? f.options : []).forEach(o => {
+                                const sel = String(o) === String(fieldVal) ? ' selected' : '';
+                                sOpts += `<option value="${this.escapeHtml(o)}"${sel}>${this.escapeHtml(o)}</option>`;
+                            });
+                            controlHtml = `<select class="dms-card-custom-field-input"
+                                data-id="${it.clientId}"
+                                data-meta-name="${this.escapeHtml(f.name)}"
+                                data-required="${isReq ? '1' : '0'}"
+                                ${isDisabled ? 'disabled' : ''}
+                                style="width:100%; padding:5px 7px; font-size:0.76rem; color:#0f172a; background:#fff; border:1px solid ${fieldBorder}; border-radius:5px;">${sOpts}</select>`;
+                        } else if (fieldType === 'user') {
+                            let uOpts = '<option value="">-- Personel Seçiniz --</option>';
+                            (this.config.employees || []).forEach(emp => {
+                                const sel = String(emp.id) === String(fieldVal) ? ' selected' : '';
+                                uOpts += `<option value="${this.escapeHtml(emp.id)}"${sel}>${this.escapeHtml(emp.label || emp.name)}</option>`;
+                            });
+                            controlHtml = `<select class="dms-card-custom-field-input"
+                                data-id="${it.clientId}"
+                                data-meta-name="${this.escapeHtml(f.name)}"
+                                data-required="${isReq ? '1' : '0'}"
+                                ${isDisabled ? 'disabled' : ''}
+                                style="width:100%; padding:5px 7px; font-size:0.76rem; color:#0f172a; background:#fff; border:1px solid ${fieldBorder}; border-radius:5px;">${uOpts}</select>`;
                         } else {
                             const inputType = ['number', 'date', 'email', 'tel'].includes(fieldType)
                                 ? fieldType
@@ -1004,10 +1066,20 @@
                        </div>`
                     : '';
 
+                const subjectEmp = item.subjectUserId
+                    ? (this.config.employees || []).find(e => String(e.id) === String(item.subjectUserId))
+                    : null;
+                const subjectEmpHtml = subjectEmp
+                    ? `<div style="font-size:0.72rem; color:#6d28d9; font-weight:700; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${this.escapeHtml(subjectEmp.label || subjectEmp.name)}">
+                           👤 ${this.escapeHtml(subjectEmp.label || subjectEmp.name)}
+                       </div>`
+                    : '';
+
                 modeBannerHtml = `<div class="dms-mode-banner banner-new">
                     <div style="font-size:0.74rem; color:#1e40af; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                         📁 ${this.escapeHtml(folderLabel)}
                     </div>
+                    ${subjectEmpHtml}
                     ${duplicateBannerHtml}
                     ${buildDocTypeSelectHtml(item)}
                     <div style="display:flex; gap:6px; margin-top:6px;">
@@ -1151,6 +1223,23 @@
         }
 
         onCardContainerChange(e) {
+            if (e.target.classList.contains('dms-card-custom-field-input')) {
+                const clientId = e.target.getAttribute('data-id');
+                const metaName = e.target.getAttribute('data-meta-name');
+                const isReq = e.target.getAttribute('data-required') === '1';
+                const item = this.getItemById(clientId);
+                if (item && metaName) {
+                    if (!item.metadata || typeof item.metadata !== 'object') {
+                        item.metadata = {};
+                    }
+                    item.metadata[metaName] = e.target.value;
+                    if (isReq) {
+                        e.target.style.borderColor = String(e.target.value || '').trim() === '' ? '#fca5a5' : '#cbd5e1';
+                    }
+                }
+                return;
+            }
+
             if (e.target.classList.contains('dms-card-doctype-select')) {
                 const clientId = e.target.getAttribute('data-id');
                 const item = this.getItemById(clientId);
@@ -1294,6 +1383,9 @@
                 if (defaults.privacyLevel && !item.customizedPrivacy) {
                     item.privacyLevel = defaults.privacyLevel;
                 }
+                if (!item.customizedSubjectUser) {
+                    item.subjectUserId = defaults.subjectUserId || '';
+                }
                 if (!item.customizedRevisionType) {
                     item.revisionType = defaults.revisionType;
                 }
@@ -1405,6 +1497,12 @@
                 this.drawerDepartmentId.value = item.departmentId || this.bulkDepartmentId?.value || '';
             }
             this.drawerPrivacyLevel.value = item.privacyLevel || this.bulkPrivacyLevel?.value || 'confidential';
+            if (this.drawerSubjectUserId) {
+                const bulkSubVal = this.bulkSubjectUserTomSelect
+                    ? String(this.bulkSubjectUserTomSelect.getValue() || '')
+                    : (this.bulkSubjectUserId?.value || '');
+                this.drawerSubjectUserId.value = item.subjectUserId || bulkSubVal || '';
+            }
             this.drawerIsIndefinite.checked = Boolean(item.isIndefinite);
             this.drawerExpireAt.disabled = Boolean(item.isIndefinite);
             this.drawerExpireAt.value = item.isIndefinite ? '' : (item.expireAt || '');
@@ -1535,6 +1633,24 @@
                         rows="2"
                         placeholder="${this.escapeHtml(f.placeholder || '')}"
                         style="width:100%; padding:7px 9px; font-size:0.82rem; border:1px solid #cbd5e1; border-radius:6px; font-family:inherit;">${this.escapeHtml(String(val))}</textarea>`;
+                } else if (fieldType === 'select') {
+                    let sOpts = '<option value="">-- Seçiniz --</option>';
+                    (Array.isArray(f.options) ? f.options : []).forEach(o => {
+                        const sel = String(o) === String(val) ? ' selected' : '';
+                        sOpts += `<option value="${this.escapeHtml(o)}"${sel}>${this.escapeHtml(o)}</option>`;
+                    });
+                    controlHtml = `<select class="form-control drawer-custom-meta-input"
+                        data-meta-name="${this.escapeHtml(f.name)}"
+                        style="width:100%; padding:7px 9px; font-size:0.82rem; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">${sOpts}</select>`;
+                } else if (fieldType === 'user') {
+                    let uOpts = '<option value="">-- Personel Seçiniz --</option>';
+                    (this.config.employees || []).forEach(emp => {
+                        const sel = String(emp.id) === String(val) ? ' selected' : '';
+                        uOpts += `<option value="${this.escapeHtml(emp.id)}"${sel}>${this.escapeHtml(emp.label || emp.name)}</option>`;
+                    });
+                    controlHtml = `<select class="form-control drawer-custom-meta-input"
+                        data-meta-name="${this.escapeHtml(f.name)}"
+                        style="width:100%; padding:7px 9px; font-size:0.82rem; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">${uOpts}</select>`;
                 } else {
                     const inputType = ['number', 'date', 'email', 'tel'].includes(fieldType)
                         ? fieldType
@@ -1600,6 +1716,15 @@
                 }
                 if (this.drawerPrivacyLevel.value !== (this.bulkPrivacyLevel?.value || 'confidential')) {
                     item.customizedPrivacy = true;
+                }
+                if (this.drawerSubjectUserId) {
+                    const bulkSubVal = this.bulkSubjectUserTomSelect
+                        ? String(this.bulkSubjectUserTomSelect.getValue() || '')
+                        : (this.bulkSubjectUserId?.value || '');
+                    if (this.drawerSubjectUserId.value !== bulkSubVal) {
+                        item.customizedSubjectUser = true;
+                    }
+                    item.subjectUserId = this.drawerSubjectUserId.value;
                 }
                 item.folderId = this.drawerFolderId.value;
                 item.documentTypeId = this.drawerDocumentTypeId.value;
@@ -1883,6 +2008,9 @@
                 formData.append('privacy_level', item.privacyLevel || 'confidential');
                 if (item.departmentId) {
                     formData.append('related_department_id', item.departmentId);
+                }
+                if (item.subjectUserId) {
+                    formData.append('subject_user_id', item.subjectUserId);
                 }
             }
 

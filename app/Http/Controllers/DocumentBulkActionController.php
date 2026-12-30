@@ -69,6 +69,7 @@ class DocumentBulkActionController extends Controller
             return back()->with('error', 'ZIP arşivi başlatılamadı.');
         }
 
+        $secureStorage = app(\App\Services\SecureStorageService::class);
         $user = Auth::user();
         $vaultUnlocked = $vaultService->isVaultUnlocked();
         $addedCount = 0;
@@ -76,6 +77,7 @@ class DocumentBulkActionController extends Controller
         $skippedUnauthorized = 0;
         $skippedMissing = 0;
         $usedNames = [];
+        $decryptedZipTemps = [];
 
         try {
             foreach ($documents as $document) {
@@ -95,14 +97,14 @@ class DocumentBulkActionController extends Controller
                     $version = $document->versions->sortByDesc('id')->first();
                 }
 
-                if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+                if (!$version || !$secureStorage->exists($version->file_path)) {
                     $skippedMissing++;
                     continue;
                 }
 
-                $physicalPath = Storage::disk('local')->path($version->file_path);
-                $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
-                $extension = pathinfo($physicalPath, PATHINFO_EXTENSION);
+                $relativePath = (string) $version->file_path;
+                $mimeType = $secureStorage->resolveMimeType($relativePath, $version->mime_type, $version->original_file_name);
+                $extension = pathinfo($relativePath, PATHINFO_EXTENSION);
 
                 $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
                 if ($isUdf) {
@@ -150,13 +152,17 @@ class DocumentBulkActionController extends Controller
                                 $request->ip(),
                                 now()->format('d.m.Y H:i')
                             );
-                            $sourcePath = $physicalPath;
                             if ($binaryContent !== null) {
                                 $tmpPath = tempnam(sys_get_temp_dir(), 'dms_zip_dlp_');
                                 file_put_contents($tmpPath, $binaryContent);
-                                $sourcePath = $tmpPath;
+                                $binaryContent = $watermarkService->applyWatermark($tmpPath, $mimeType, $watermarkText);
+                            } else {
+                                $binaryContent = $secureStorage->withDecryptedTempFile(
+                                    $relativePath,
+                                    fn (string $decryptedPath) => $watermarkService->applyWatermark($decryptedPath, $mimeType, $watermarkText),
+                                    $extension
+                                );
                             }
-                            $binaryContent = $watermarkService->applyWatermark($sourcePath, $mimeType, $watermarkText);
                         } catch (Exception $e) {
                             Log::error('Toplu ZIP DLP Filigran Hatası (Dosya atlandı): ' . $e->getMessage(), ['document_id' => $document->id]);
                             $skippedUnauthorized++;
@@ -171,8 +177,13 @@ class DocumentBulkActionController extends Controller
 
                 if ($binaryContent !== null) {
                     $zip->addFromString($uniqueName, $binaryContent);
+                } elseif ($secureStorage->isEncrypted($relativePath)) {
+                    $decTemp = $secureStorage->resolveTempDirectory() . DIRECTORY_SEPARATOR . 'dms_bzip_' . bin2hex(random_bytes(10)) . ($extension ? ('.' . $extension) : '.tmp');
+                    $secureStorage->decryptToPath($relativePath, $decTemp);
+                    $decryptedZipTemps[] = $decTemp;
+                    $zip->addFile($decTemp, $uniqueName);
                 } else {
-                    $zip->addFile($physicalPath, $uniqueName);
+                    $zip->addFile($secureStorage->absolutePath($relativePath), $uniqueName);
                 }
 
                 AuditLog::create([
@@ -210,6 +221,11 @@ class DocumentBulkActionController extends Controller
             }
         } finally {
             $zip->close();
+            foreach ($decryptedZipTemps as $decTmp) {
+                if (is_file($decTmp)) {
+                    @unlink($decTmp);
+                }
+            }
         }
 
         if ($addedCount === 0) {
@@ -300,15 +316,25 @@ class DocumentBulkActionController extends Controller
                     $version = $document->versions->sortByDesc('id')->first();
                 }
 
-                if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+                $secureStorage = app(\App\Services\SecureStorageService::class);
+                if (!$version || !$secureStorage->exists($version->file_path)) {
                     continue;
                 }
 
-                $physicalPath = Storage::disk('local')->path($version->file_path);
-                $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
+                $relativePath = (string) $version->file_path;
+                $mimeType = $secureStorage->resolveMimeType($relativePath, $version->mime_type, $version->original_file_name);
                 $ext = strtolower(pathinfo((string) ($version->original_file_name ?: $version->file_path), PATHINFO_EXTENSION));
                 $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
                 $isImage = str_starts_with($mimeType, 'image/') || in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+
+                // Şifreli kaynak dosya ise işlem boyunca geçici çözülmüş kopya oluştur (finally bloğunda silinir)
+                if ($secureStorage->isEncrypted($relativePath)) {
+                    $physicalPath = $secureStorage->resolveTempDirectory() . DIRECTORY_SEPARATOR . 'dms_mrg_src_' . bin2hex(random_bytes(10)) . ($ext ? ('.' . $ext) : '.tmp');
+                    $secureStorage->decryptToPath($relativePath, $physicalPath);
+                    $tempFilesToClean[] = $physicalPath;
+                } else {
+                    $physicalPath = $secureStorage->absolutePath($relativePath);
+                }
 
                 $sourcePdfPath = null;
                 $docPdfBinary = null;

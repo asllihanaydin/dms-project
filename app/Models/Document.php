@@ -38,6 +38,7 @@ class Document extends Model
         'contract_duration',
         'system_article_no',
         'related_department_id',
+        'subject_user_id',
         'department_retention_years',
         'archive_retention_years',
         'metadata',
@@ -140,10 +141,20 @@ class Document extends Model
                 return $d->id === 1 || $d->hasAnyRole(['Super Admin', 'Admin']);
             });
 
-        $hasViewAll = $user->hasPermissionTo('document.view_all') ||
-            $delegators->contains(function (User $d) {
-                return $d->hasPermissionTo('document.view_all');
+        $hasViewAll = false;
+        try {
+            $hasViewAll = $user->hasPermissionTo('document.view_all');
+        } catch (\Throwable $e) {
+        }
+        if (!$hasViewAll && $delegators->isNotEmpty()) {
+            $hasViewAll = $delegators->contains(function (User $d) {
+                try {
+                    return $d->hasPermissionTo('document.view_all');
+                } catch (\Throwable $e) {
+                    return false;
+                }
             });
+        }
 
         if ($isAdmin || $hasViewAll) {
             return $query;
@@ -192,7 +203,7 @@ class Document extends Model
 
         $allDeptIds = array_values(array_unique(array_filter(array_map('intval', $allDeptIds))));
 
-        return $query->where(function ($q) use ($allUserIds, $allDeptIds, $allowedDocumentTypeNames, $allowedCustomPrivacyLevels) {
+        return $query->where(function ($q) use ($user, $allUserIds, $allDeptIds, $allowedDocumentTypeNames, $allowedCustomPrivacyLevels) {
 
             // KURAL A: DİREKT ERİŞİM HAKLARI (Taslak dahil her şeyi görür)
             $q->whereHas('versions', function ($versionQuery) use ($allUserIds) {
@@ -203,6 +214,13 @@ class Document extends Model
                 })
                 ->orWhereHas('specificUsers', function ($s) use ($allUserIds) {
                     $s->whereIn('users.id', $allUserIds); // Granular (VIP)
+                })
+                ->orWhere(function ($ackQ) use ($user) {
+                    // Tebliğ / Okudum-Anladım hedefi olarak atanmış aktif belgeler
+                    $ackQ->whereIn('status', ['published', 'approved'])
+                        ->whereHas('acknowledgments', function ($aq) use ($user) {
+                            $aq->where('user_id', $user->id);
+                        });
                 })
 
                 // KURAL B: YAYINLANMIŞ BELGELER İÇİN "DEPARTMAN İZOLASYONU" VE "GİZLİLİK/MATRİS" KESİŞİMİ (AND)
@@ -398,6 +416,11 @@ class Document extends Model
                 // Belgeyi yükleyen KİŞİNİN adında arama
                 ->orWhereHas('currentVersion.createdBy', function ($userQuery) use ($likeTerm) {
                     $userQuery->where('name', 'LIKE', $likeTerm);
+                })
+                // İlgili Personel (Özlük Sahibi) adı veya sicil numarasında arama
+                ->orWhereHas('subjectUser', function ($subjectQuery) use ($likeTerm) {
+                    $subjectQuery->where('name', 'LIKE', $likeTerm)
+                        ->orWhere('registration_no', 'LIKE', $likeTerm);
                 });
         });
     }
@@ -469,6 +492,30 @@ class Document extends Model
     public function relatedDepartment()
     {
         return $this->belongsTo(Department::class, 'related_department_id');
+    }
+
+    /**
+     * Belgenin ait olduğu ilgili personel / özlük sahibi (İK & Personel Modülü)
+     */
+    public function subjectUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'subject_user_id');
+    }
+
+    /**
+     * Belgeye ait Tebliğ / Okudum-Anladım dağıtım kampanyaları
+     */
+    public function acknowledgmentCampaigns(): HasMany
+    {
+        return $this->hasMany(DocumentAcknowledgmentCampaign::class);
+    }
+
+    /**
+     * Belgeye ait bireysel Okudum-Anladım / Tebellüğ kayıtları
+     */
+    public function acknowledgments(): HasMany
+    {
+        return $this->hasMany(DocumentAcknowledgment::class);
     }
     /**
      * Dinamik Statü Rengi Accessor'ı
@@ -577,8 +624,9 @@ class Document extends Model
 
         $mappedData = [];
         $customFieldsMap = [];
+        $customFieldTypes = [];
 
-        // Belge tipi ve form şablonu (custom_fields) varsa etiket haritasını çıkar
+        // Belge tipi ve form şablonu (custom_fields) varsa etiket ve tip haritasını çıkar
         if ($this->documentType && !empty($this->documentType->custom_fields)) {
             $fields = $this->documentType->custom_fields;
 
@@ -586,14 +634,38 @@ class Document extends Model
                 foreach ($fields as $field) {
                     if (isset($field['name'])) {
                         $customFieldsMap[$field['name']] = $field['label'] ?? $field['name'];
+                        $customFieldTypes[$field['name']] = strtolower((string) ($field['type'] ?? 'text'));
                     }
                 }
             }
         }
 
+        // 'user' tipindeki özel alanların kullanıcı ID'lerini tek sorguda çözümle (N+1 önlemi)
+        $userIdsToResolve = [];
+        foreach ($this->metadata as $key => $value) {
+            if (($customFieldTypes[$key] ?? '') === 'user' && is_numeric($value)) {
+                $userIdsToResolve[] = (int) $value;
+            }
+        }
+        $resolvedUsers = !empty($userIdsToResolve)
+            ? User::withTrashed()->with('department:id,name')->whereIn('id', array_unique($userIdsToResolve))->get()->keyBy('id')
+            : collect();
+
+        $internalKeys = ['iso_origin', 'iso_external_source', 'iso_standards', 'iso_standards_excluded'];
+
         // Değerleri haritadaki etiketlerle eşleştir (Eşleşmezse key'i düzgün formata çevir)
         foreach ($this->metadata as $key => $value) {
-            $displayValue = is_array($value) ? implode(', ', $value) : ($value ?: '-');
+            if (in_array((string) $key, $internalKeys, true)) {
+                continue;
+            }
+            $fieldType = $customFieldTypes[$key] ?? 'text';
+            if ($fieldType === 'user' && is_numeric($value)) {
+                /** @var User|null $resolvedUser */
+                $resolvedUser = $resolvedUsers->get((int) $value);
+                $displayValue = $resolvedUser ? $resolvedUser->display_label : ('Kullanıcı #' . $value);
+            } else {
+                $displayValue = is_array($value) ? implode(', ', $value) : ($value ?: '-');
+            }
             $displayLabel = $customFieldsMap[$key] ?? ucfirst(str_replace('_', ' ', $key));
 
             $mappedData[] = [

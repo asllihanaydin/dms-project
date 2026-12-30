@@ -57,77 +57,89 @@ class ProcessDocumentOcr implements ShouldQueue
             return;
         }
 
-        $physicalPath = Storage::disk('local')->path($version->file_path);
-        
-        if (!file_exists($physicalPath)) {
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if (!$secureStorage->exists($version->file_path)) {
             Log::warning("OCR İşlemi Başarısız: Dosya diskte bulunamadı. Belge ID: {$this->document->id}");
             return;
         }
 
         try {
-            $extractedText = '';
+            $extractedText = $secureStorage->withDecryptedTempFile(
+                $version->file_path,
+                function (string $physicalPath) use ($isUdf, $udfParser, $isDocx, $isOdt, $isRtf, $isXml, $isEml, $isTxt, $mimeType): string {
+                    if ($isUdf) {
+                        $parsedUdf = $udfParser->parse($physicalPath);
+                        $extractedText = $parsedUdf['text'] ?? '';
 
-            if ($isUdf) {
-                $parsedUdf = $udfParser->parse($physicalPath);
-                $extractedText = $parsedUdf['text'] ?? '';
-
-                // Tespit edilen UYAP hukuki üst verilerini (mahkeme, esas_no, karar_no) mevcut metadata'yı ezmeden kaydet
-                $existingMeta = is_array($this->document->metadata) ? $this->document->metadata : [];
-                $udfMeta = $parsedUdf['metadata'] ?? [];
-                if (!empty($parsedUdf['is_signed'])) {
-                    $udfMeta['uyap_e_imza'] = 'e-İmzalı UYAP Belgesi';
-                }
-
-                if (!empty($udfMeta)) {
-                    $mergedMeta = $existingMeta;
-                    foreach ($udfMeta as $k => $v) {
-                        if (!isset($mergedMeta[$k]) || $mergedMeta[$k] === '' || $mergedMeta[$k] === null) {
-                            $mergedMeta[$k] = $v;
+                        // Tespit edilen UYAP hukuki üst verilerini (mahkeme, esas_no, karar_no) mevcut metadata'yı ezmeden kaydet
+                        $existingMeta = is_array($this->document->metadata) ? $this->document->metadata : [];
+                        $udfMeta = $parsedUdf['metadata'] ?? [];
+                        if (!empty($parsedUdf['is_signed'])) {
+                            $udfMeta['uyap_e_imza'] = 'e-İmzalı UYAP Belgesi';
                         }
-                    }
-                    $this->document->updateQuietly(['metadata' => $mergedMeta]);
-                }
-            } elseif ($isDocx) {
-                $extractedText = $this->extractTextFromDocx($physicalPath);
-            } elseif ($isOdt) {
-                $extractedText = $this->extractTextFromOdt($physicalPath);
-            } elseif ($isRtf) {
-                $extractedText = $this->extractTextFromRtf($physicalPath);
-            } elseif ($isXml) {
-                $extractedText = $this->extractTextFromXml($physicalPath);
-            } elseif ($isEml) {
-                $extractedText = $this->extractTextFromEml($physicalPath);
-            } elseif ($isTxt) {
-                $extractedText = (string) @file_get_contents($physicalPath);
-            } elseif ($mimeType === 'application/pdf') {
-                
-                // ADIM 1: Önce İşletim Sistemi Bağımsız "Pure PHP" ile metni çıkarmayı dene
-                $pdfParser = new PdfParser();
-                $pdf = $pdfParser->parseFile($physicalPath);
-                $extractedText = $pdf->getText();
 
-                // ADIM 2: Eğer metin 50 karakterden kısaysa (muhtemelen taranmış/fotoğraf PDF'dir), OCR motorunu devreye sok
-                if (strlen(trim($extractedText)) < 50) {
-                    
-                    // Ortam Farkındalığı (Environment Aware): Imagick kurulu mu? (Canlı sunucu vs Lokal PC)
-                    if (class_exists('Imagick')) {
-                        $extractedText = $this->extractTextFromScannedPdf($physicalPath);
-                    } else {
-                        Log::info("Bilgi: Taranmış PDF tespit edildi ancak lokalde 'Imagick' eklentisi bulunmadığı için OCR es geçildi. (Belge ID: {$this->document->id})");
-                    }
-                }
+                        if (!empty($udfMeta)) {
+                            $mergedMeta = $existingMeta;
+                            foreach ($udfMeta as $k => $v) {
+                                if (!isset($mergedMeta[$k]) || $mergedMeta[$k] === '' || $mergedMeta[$k] === null) {
+                                    $mergedMeta[$k] = $v;
+                                }
+                            }
+                            $this->document->updateQuietly(['metadata' => $mergedMeta]);
+                        }
 
-            } else {
-                // JPG ve PNG dosyaları direkt Tesseract'a verilir
-                $extractedText = (new TesseractOCR($physicalPath))
-                    ->lang('tur', 'eng')
-                    ->run();
-            }
+                        return (string) $extractedText;
+                    }
+
+                    if ($isDocx) {
+                        return $this->extractTextFromDocx($physicalPath);
+                    }
+                    if ($isOdt) {
+                        return $this->extractTextFromOdt($physicalPath);
+                    }
+                    if ($isRtf) {
+                        return $this->extractTextFromRtf($physicalPath);
+                    }
+                    if ($isXml) {
+                        return $this->extractTextFromXml($physicalPath);
+                    }
+                    if ($isEml) {
+                        return $this->extractTextFromEml($physicalPath);
+                    }
+                    if ($isTxt) {
+                        return (string) @file_get_contents($physicalPath);
+                    }
+                    if ($mimeType === 'application/pdf') {
+                        // ADIM 1: Önce İşletim Sistemi Bağımsız "Pure PHP" ile metni çıkarmayı dene
+                        $pdfParser = new PdfParser();
+                        $pdf = $pdfParser->parseFile($physicalPath);
+                        $extractedText = $pdf->getText();
+
+                        // ADIM 2: Eğer metin 50 karakterden kısaysa (muhtemelen taranmış/fotoğraf PDF'dir), OCR motorunu devreye sok
+                        if (strlen(trim($extractedText)) < 50) {
+                            // Ortam Farkındalığı (Environment Aware): Imagick kurulu mu? (Canlı sunucu vs Lokal PC)
+                            if (class_exists('Imagick')) {
+                                $extractedText = $this->extractTextFromScannedPdf($physicalPath);
+                            } else {
+                                Log::info("Bilgi: Taranmış PDF tespit edildi ancak lokalde 'Imagick' eklentisi bulunmadığı için OCR es geçildi. (Belge ID: {$this->document->id})");
+                            }
+                        }
+
+                        return (string) $extractedText;
+                    }
+
+                    // JPG ve PNG dosyaları direkt Tesseract'a verilir
+                    return (string) (new TesseractOCR($physicalPath))
+                        ->lang('tur', 'eng')
+                        ->run();
+                },
+                $ext
+            );
 
             // Metni temizle ve veritabanına yaz
             if (!empty(trim($extractedText))) {
                 $cleanText = preg_replace('/\s+/', ' ', $extractedText);
-                
+
                 $this->document->updateQuietly([
                     'ocr_text' => trim($cleanText)
                 ]);

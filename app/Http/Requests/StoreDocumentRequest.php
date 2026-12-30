@@ -27,6 +27,7 @@ class StoreDocumentRequest extends FormRequest
 
             // --- KURUMSAL METADATA VE İMHA POLİTİKASI ---
             'related_department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'subject_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'system_article_no' => ['nullable', 'string', 'max:255'],
 
             // --- ETİKETLER ---
@@ -66,6 +67,7 @@ class StoreDocumentRequest extends FormRequest
             'documents' => ['required', 'array'],
             'documents.*.title' => ['required', 'string', 'max:255'],
             'documents.*.document_type_id' => ['required', 'exists:document_types,id'],
+            'documents.*.subject_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'documents.*.is_indefinite' => ['nullable'], // Checkbox değeri
             'documents.*.validity_description' => ['nullable', 'string', 'max:1000'], //Güvenlik için 1000 karakter sınırı var
             // KORUNAN KRİTİK İŞ MANTIĞI: Belge tipine göre dinamik tarih kontrolü yapan fonksiyon
@@ -132,6 +134,17 @@ class StoreDocumentRequest extends FormRequest
                                 break;
                             case 'boolean':
                                 $dynamicRules[] = 'boolean';
+                                break;
+                            case 'user':
+                                $dynamicRules[] = 'integer';
+                                $dynamicRules[] = 'exists:users,id';
+                                break;
+                            case 'select':
+                                $dynamicRules[] = 'string';
+                                $dynamicRules[] = 'max:255';
+                                if (!empty($field['options']) && is_array($field['options'])) {
+                                    $dynamicRules[] = Rule::in($field['options']);
+                                }
                                 break;
                             default:
                                 $dynamicRules[] = 'string';

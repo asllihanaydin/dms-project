@@ -710,6 +710,43 @@
             });
         });
 
+        // "Yeni Belge Yükle" bağlantılarında çift tıklamayı engelle (sayfa iki kez istenmesin)
+        (function initCreateDocClickGuard() {
+            const LOCK_MS = 5000; // Sayfa geçişi iptal edilirse bağlantı yeniden kullanılabilsin
+            let lockedLink = null;
+            let lockTimer = null;
+
+            function unlock() {
+                clearTimeout(lockTimer);
+                if (lockedLink) {
+                    lockedLink.style.opacity = '';
+                    lockedLink.style.cursor = '';
+                    lockedLink.removeAttribute('aria-disabled');
+                }
+                lockedLink = null;
+            }
+
+            document.addEventListener('click', function (e) {
+                const link = e.target.closest ? e.target.closest('a[href]') : null;
+                if (!link || !/\/documents\/create\/?$/.test(link.pathname)) return;
+                // Yeni sekmede açma (Ctrl/Shift/Cmd + tık) normal çalışmaya devam etsin
+                if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || link.target === '_blank') return;
+
+                if (lockedLink) {
+                    e.preventDefault();
+                    return;
+                }
+                lockedLink = link;
+                link.style.opacity = '0.6';
+                link.style.cursor = 'not-allowed';
+                link.setAttribute('aria-disabled', 'true');
+                lockTimer = setTimeout(unlock, LOCK_MS);
+            });
+
+            // Tarayıcının "Geri" tuşuyla dönüldüğünde kilit açık gelsin
+            window.addEventListener('pageshow', unlock);
+        })();
+
         // Hızlı Önizleme çekmecesi kapatma
         const qpOverlay = document.getElementById('dmsQuickPreviewOverlay');
         if (qpOverlay) qpOverlay.addEventListener('click', window.closeDocumentQuickPreview);

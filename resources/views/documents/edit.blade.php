@@ -150,6 +150,26 @@
                     </div>
                 </div>
 
+                {{-- İLGİLİ PERSONEL / ÖZLÜK SAHİBİ (İK & PERSONEL) --}}
+                <div class="form-grid" style="display: grid; grid-template-columns: 1fr; gap: 20px; margin-bottom: 24px;">
+                    <div class="form-group iso-focus-wrap" id="iso-target-subject_user_id">
+                        <label class="form-label" style="font-weight: 600;">👤 {{ __('İlgili Personel / Özlük Sahibi (Opsiyonel)') }}</label>
+                        <select name="subject_user_id" id="subjectUserEditSelect" class="form-control"
+                            style="width: 100%; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 6px;">
+                            <option value="">{{ __('-- Personel Bağlı Değil (Genel Kurumsal Belge) --') }}</option>
+                            @foreach ($allEmployees ?? [] as $emp)
+                                <option value="{{ $emp->id }}"
+                                    {{ (string) old('subject_user_id', $document->subject_user_id) === (string) $emp->id ? 'selected' : '' }}>
+                                    {{ $emp->display_label }}{{ !$emp->is_active ? ' [Pasif]' : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <small style="display: block; margin-top: 5px; color: #64748b; font-size: 0.75rem;">
+                            {{ __('Belge belirli bir çalışana aitse (sözleşme, sağlık raporu, zimmet, sertifika, tutanak vb.) ilgili personeli seçerek özlük dosyasıyla ilişkilendirebilirsiniz.') }}
+                        </small>
+                    </div>
+                </div>
+
                 <div id="dynamic-custom-fields-container"
                     style="display: none; padding: 20px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; margin-bottom: 25px;">
                 </div>
@@ -304,6 +324,7 @@
 
     <script>
         window.existingMetadata = {!! json_encode($document->metadata ?? []) !!};
+        window.dmsEmployees = @json($employeesForJs ?? []);
     </script>
 @endsection
 
@@ -348,13 +369,18 @@
         document.addEventListener('DOMContentLoaded', function() {
             lucide.createIcons();
 
-            // Etiketleri Vizyoner Yapıyoruz
+            // Etiketleri ve Personel Seçiciyi Select2 ile güçlendiriyoruz
             $(document).ready(function() {
                 $('#visionaryTagsEdit').select2({
                     placeholder: "{{ __('Etiketleri düzenleyin...') }}",
                     allowClear: true,
                     tags: true,
                     tokenSeparators: [',']
+                });
+                $('#subjectUserEditSelect').select2({
+                    placeholder: "{{ __('-- Personel Bağlı Değil --') }}",
+                    allowClear: true,
+                    width: '100%'
                 });
             });
 
@@ -426,10 +452,31 @@
                                     .replace(/>/g, '&gt;')
                                     .replace(/"/g, '&quot;');
                                 const fType = String(field.type || 'text').toLowerCase();
-                                const stepAttr = (fType === 'number' || fType === 'integer') ? ' step="any"' : '';
-                                const inputHtml = fType === 'textarea'
-                                    ? `<textarea name="metadata[${field.name}]" rows="2" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${field.required ? 'required' : ''}>${safeVal}</textarea>`
-                                    : `<input type="${fType === 'integer' ? 'number' : fType}"${stepAttr} name="metadata[${field.name}]" value="${safeVal}" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${field.required ? 'required' : ''}>`;
+                                const reqAttr = field.required ? 'required' : '';
+                                let inputHtml = '';
+                                if (fType === 'textarea') {
+                                    inputHtml = `<textarea name="metadata[${field.name}]" rows="2" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${reqAttr}>${safeVal}</textarea>`;
+                                } else if (fType === 'select') {
+                                    const opts = Array.isArray(field.options) ? field.options : [];
+                                    let optHtml = '<option value="">-- Seçiniz --</option>';
+                                    opts.forEach(o => {
+                                        const so = String(o).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                                        const sel = String(o) === String(rawVal) ? ' selected' : '';
+                                        optHtml += `<option value="${so}"${sel}>${so}</option>`;
+                                    });
+                                    inputHtml = `<select name="metadata[${field.name}]" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px; background:#fff;" ${reqAttr}>${optHtml}</select>`;
+                                } else if (fType === 'user') {
+                                    let uOptHtml = '<option value="">-- Personel Seçiniz --</option>';
+                                    (window.dmsEmployees || []).forEach(emp => {
+                                        const elabel = String(emp.label || emp.name).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                                        const sel = String(emp.id) === String(rawVal) ? ' selected' : '';
+                                        uOptHtml += `<option value="${emp.id}"${sel}>${elabel}</option>`;
+                                    });
+                                    inputHtml = `<select name="metadata[${field.name}]" class="form-control dms-edit-user-meta-select" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px; background:#fff;" ${reqAttr}>${uOptHtml}</select>`;
+                                } else {
+                                    const stepAttr = (fType === 'number' || fType === 'integer') ? ' step="any"' : '';
+                                    inputHtml = `<input type="${fType === 'integer' ? 'number' : fType}"${stepAttr} name="metadata[${field.name}]" value="${safeVal}" class="form-control" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:6px;" ${reqAttr}>`;
+                                }
                                 html += `<div class="form-group">
                                 <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:5px;">${field.label}</label>
                                 ${inputHtml}
@@ -437,6 +484,13 @@
                             });
                             html += '</div>';
                             fieldsContainer.innerHTML = html;
+                            if (window.jQuery && jQuery.fn.select2) {
+                                jQuery('.dms-edit-user-meta-select').select2({
+                                    placeholder: '-- Personel Seçiniz --',
+                                    allowClear: true,
+                                    width: '100%'
+                                });
+                            }
                         } else {
                             fieldsContainer.style.display = 'none';
                         }

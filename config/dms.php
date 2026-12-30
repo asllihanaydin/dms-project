@@ -108,6 +108,37 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Diskte Dosya Şifreleme (Encryption at Rest — AES-256-GCM)
+    |--------------------------------------------------------------------------
+    | Tüm dokümanlar, ek belgeler ve görev ekleri diske yazılırken parçalı
+    | (chunked) AES-256-GCM ile şifrelenir. Mevcut şifresiz (legacy) dosyalar
+    | magic header tespiti ile kesintisiz okunmaya devam eder.
+    */
+    'encryption' => [
+        // true: yeni yüklenen tüm belgeler diskte şifreli saklanır
+        'enabled' => filter_var(env('DMS_FILE_ENCRYPTION_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+
+        // Aktif anahtar sürüm kimliği (1..65535 — anahtar rotasyonunda artırılır)
+        'key_id' => max(1, min(65535, (int) env('DMS_FILE_ENCRYPTION_KEY_ID', 1))),
+
+        // 256-bit (32 bayt) anahtar (örn: "base64:..." — "php artisan dms:generate-encryption-key")
+        'key' => env('DMS_FILE_ENCRYPTION_KEY'),
+
+        // Anahtar rotasyonu için eski anahtarlar: JSON {"1":"base64:..."} veya "1:base64:...,2:base64:..."
+        'previous_keys' => env('DMS_FILE_ENCRYPTION_PREVIOUS_KEYS', ''),
+
+        // Parçalı şifreleme blok boyutu (varsayılan 1 MiB — büyük videolarda HTTP 206 Range + düşük RAM)
+        'chunk_size' => (int) env('DMS_FILE_ENCRYPTION_CHUNK_SIZE', 1024 * 1024),
+
+        // Şifresi çözülen geçici dosyalar için dizin (boş bırakılırsa Linux'ta otomatik /dev/shm/koksan_dms_tmp)
+        'temp_dir' => env('DMS_FILE_ENCRYPTION_TEMP_DIR'),
+
+        // Kullanılan Laravel filesystem diski
+        'disk' => env('DMS_STORAGE_DISK', 'local'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Audit Log (İz Sürme) Ayarları
     |--------------------------------------------------------------------------
     | Logların veritabanında ne kadar süre tutulacağını belirler.

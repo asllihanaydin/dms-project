@@ -136,6 +136,16 @@
                                     <span style="font-style: italic;">{{ __('Sistem') }}</span>
                                 @endif
                             </div>
+                            @if ($doc->subjectUser)
+                                <div style="margin-top: 4px;">
+                                    <a href="{{ route('documents.index', ['subject_user_id' => $doc->subjectUser->id]) }}"
+                                        title="{{ __('Bu personele ait tüm belgeleri listele') }}"
+                                        style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; font-weight: 700; color: #5b21b6; background: #f5f3ff; border: 1px solid #ddd6fe; padding: 1px 7px; border-radius: 999px; text-decoration: none;">
+                                        <i data-lucide="user-check" style="width: 11px; height: 11px;"></i>
+                                        <span>{{ $doc->subjectUser->name }}{{ $doc->subjectUser->registration_no ? ' · ' . $doc->subjectUser->registration_no : '' }}</span>
+                                    </a>
+                                </div>
+                            @endif
                         </td>
 
                         {{-- 2. DOKÜMAN TİPİ --}}

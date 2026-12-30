@@ -332,6 +332,19 @@
                         <input type="checkbox" id="reviewDueFilter" name="review_due" value="1" {{ request()->boolean('review_due') ? 'checked' : '' }}>
                         <i data-lucide="calendar-clock" style="width: 14px;"></i> {{ __('Gözden Geçirme Yaklaşan') }}
                     </label>
+
+                    <div style="display: inline-flex; align-items: center; gap: 6px; background: #f5f3ff; border: 1px solid #ddd6fe; padding: 4px 10px; border-radius: 8px;">
+                        <i data-lucide="user-check" style="width: 14px; color: #6d28d9; flex-shrink: 0;"></i>
+                        <select id="subjectUserFilter" name="subject_user_id" class="form-control"
+                            style="border: none; background: transparent; font-size: 0.82rem; font-weight: 600; color: #5b21b6; padding: 3px 4px; outline: none; max-width: 240px;">
+                            <option value="">{{ __('Tüm Personeller (Özlük)') }}</option>
+                            @foreach ($allEmployees ?? [] as $emp)
+                                <option value="{{ $emp->id }}" {{ (string) request('subject_user_id') === (string) $emp->id ? 'selected' : '' }}>
+                                    {{ $emp->display_label }}{{ !$emp->is_active ? ' [Pasif]' : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
 
                 <a href="{{ route('documents.index') }}" class="btn btn-outline-secondary" title="{{ __('Tüm Filtreleri Temizle') }}"
@@ -364,6 +377,7 @@
             const statusFilter = document.getElementById('statusFilter');
             const privacyFilter = document.getElementById('privacyFilter');
             const departmentFilter = document.getElementById('departmentFilter');
+            const subjectUserFilter = document.getElementById('subjectUserFilter');
             const folderFilter = document.getElementById('folderFilter');
             const includeSubfoldersFilter = document.getElementById('includeSubfoldersFilter');
             const docTypeFilter = document.getElementById('docTypeFilter');
@@ -382,6 +396,7 @@
             const customMetaTypeName = document.getElementById('customMetaFiltersTypeName');
             const clearCustomMetaBtn = document.getElementById('clearCustomMetaFiltersBtn');
             const docTypeFieldsMap = @json($docTypeFieldsMap ?? []);
+            const employeesForFilter = @json($employeesForJs ?? []);
             const initialMetaValues = @json(request()->query('meta', []));
             const initialMetaMinValues = @json(request()->query('meta_min', []));
             const initialMetaMaxValues = @json(request()->query('meta_max', []));
@@ -453,6 +468,38 @@
                                 name="meta[${escapeHtmlAttr(key)}]" value="${escapeHtmlAttr(val)}"
                                 style="width: 100%; height: 36px; padding: 5px 8px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">
                         </div>`;
+                    } else if (fType === 'select') {
+                        const val = useInitialValues ? (initialMetaValues[key] ?? '') : '';
+                        let optsHtml = '<option value="">Tümü</option>';
+                        (Array.isArray(f.options) ? f.options : []).forEach(opt => {
+                            const sel = String(opt) === String(val) ? ' selected' : '';
+                            optsHtml += `<option value="${escapeHtmlAttr(opt)}"${sel}>${escapeHtmlAttr(opt)}</option>`;
+                        });
+                        html += `<div>
+                            <label style="font-size: 0.74rem; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">
+                                ${escapeHtmlAttr(label)}
+                            </label>
+                            <select class="form-control dms-meta-filter-input"
+                                data-meta-kind="meta" data-meta-key="${escapeHtmlAttr(key)}"
+                                name="meta[${escapeHtmlAttr(key)}]"
+                                style="width: 100%; height: 36px; padding: 5px 8px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">${optsHtml}</select>
+                        </div>`;
+                    } else if (fType === 'user') {
+                        const val = useInitialValues ? (initialMetaValues[key] ?? '') : '';
+                        let uOptsHtml = '<option value="">Tüm Personeller</option>';
+                        employeesForFilter.forEach(emp => {
+                            const sel = String(emp.id) === String(val) ? ' selected' : '';
+                            uOptsHtml += `<option value="${escapeHtmlAttr(emp.id)}"${sel}>${escapeHtmlAttr(emp.label || emp.name)}</option>`;
+                        });
+                        html += `<div>
+                            <label style="font-size: 0.74rem; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">
+                                ${escapeHtmlAttr(label)}
+                            </label>
+                            <select class="form-control dms-meta-filter-input"
+                                data-meta-kind="meta" data-meta-key="${escapeHtmlAttr(key)}"
+                                name="meta[${escapeHtmlAttr(key)}]"
+                                style="width: 100%; height: 36px; padding: 5px 8px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 0.82rem; background: #fff;">${uOptsHtml}</select>
+                        </div>`;
                     } else {
                         const val = useInitialValues ? (initialMetaValues[key] ?? '') : '';
                         html += `<div>
@@ -473,7 +520,8 @@
                 if (typeof lucide !== 'undefined') lucide.createIcons();
 
                 customMetaGrid.querySelectorAll('.dms-meta-filter-input').forEach(inp => {
-                    inp.addEventListener(inp.type === 'date' ? 'change' : 'input', triggerSearch);
+                    const useChange = inp.tagName === 'SELECT' || inp.type === 'date';
+                    inp.addEventListener(useChange ? 'change' : 'input', triggerSearch);
                 });
             }
 
@@ -495,6 +543,7 @@
                     status: statusFilter ? statusFilter.value : '',
                     privacy: privacyFilter ? privacyFilter.value : '',
                     department_id: departmentFilter ? departmentFilter.value : '',
+                    subject_user_id: subjectUserFilter ? subjectUserFilter.value : '',
                     folder_id: folderVal,
                     include_subfolders: (folderVal && includeSubfoldersFilter && !includeSubfoldersFilter.checked) ? '0' : '',
                     document_type_id: docTypeFilter ? docTypeFilter.value : '',
@@ -576,6 +625,7 @@
                 statusFilter,
                 privacyFilter,
                 departmentFilter,
+                subjectUserFilter,
                 folderFilter,
                 includeSubfoldersFilter,
                 tagFilter,

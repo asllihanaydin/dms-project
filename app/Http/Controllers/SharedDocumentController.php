@@ -171,13 +171,14 @@ class SharedDocumentController extends Controller
             $versionToDownload = $document->currentVersion;
         }
 
-        if (!$versionToDownload || !Storage::disk('local')->exists($versionToDownload->file_path)) {
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if (!$versionToDownload || !$secureStorage->exists($versionToDownload->file_path)) {
             abort(404, 'Fiziksel dosya sunucuda bulunamadı.');
         }
 
-        $path = Storage::disk('local')->path($versionToDownload->file_path);
-        $extension = pathinfo($path, PATHINFO_EXTENSION);
-        $mimeType = Storage::disk('local')->mimeType($versionToDownload->file_path);
+        $relativePath = (string) $versionToDownload->file_path;
+        $extension = pathinfo($relativePath, PATHINFO_EXTENSION);
+        $mimeType = $secureStorage->resolveMimeType($relativePath, $versionToDownload->mime_type, $versionToDownload->original_file_name);
         $downloadName = $versionToDownload->original_file_name ?? ($document->document_number . '_v' . $versionToDownload->version_number . '.' . $extension);
 
         $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm'], true);
@@ -219,14 +220,18 @@ class SharedDocumentController extends Controller
         if ($isUdf) {
             if ($isDownload) {
                 $udfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.udf';
-                return response()->download($path, $udfName, [
+                return $secureStorage->downloadResponse($relativePath, $udfName, [
                     'X-Content-Type-Options' => 'nosniff',
                     'Content-Type' => \App\Services\UdfParserService::MIME_TYPE,
-                ]);
+                ], $request);
             }
 
             try {
-                $udfPdfBinary = $udfParser->renderAsPdf($path, $document);
+                $udfPdfBinary = $secureStorage->withDecryptedTempFile(
+                    $relativePath,
+                    fn (string $decryptedUdfPath) => $udfParser->renderAsPdf($decryptedUdfPath, $document),
+                    'udf'
+                );
                 $pdfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.pdf';
 
                 if ($document->privacy_level === 'strictly_confidential') {
@@ -269,14 +274,17 @@ class SharedDocumentController extends Controller
                 $tmpStampedPath = null;
                 try {
                     $watermarkText = sprintf("Dış Erişim: %s - IP: %s - Tarih: %s", $share->email, $request->ip(), now()->format('d.m.Y H:i'));
-                    $sourceForWatermark = $path;
                     if ($stampedPdfBinary !== null) {
                         $tmpStampedPath = tempnam(sys_get_temp_dir(), 'dms_ext_stamp_');
                         file_put_contents($tmpStampedPath, $stampedPdfBinary);
-                        $sourceForWatermark = $tmpStampedPath;
+                        $watermarkedContent = $watermarkService->applyWatermark($tmpStampedPath, $mimeType, $watermarkText);
+                    } else {
+                        $watermarkedContent = $secureStorage->withDecryptedTempFile(
+                            $relativePath,
+                            fn (string $decryptedPath) => $watermarkService->applyWatermark($decryptedPath, $mimeType, $watermarkText),
+                            $extension
+                        );
                     }
-
-                    $watermarkedContent = $watermarkService->applyWatermark($sourceForWatermark, $mimeType, $watermarkText);
 
                     return response($watermarkedContent)
                         ->header('Content-Type', $isHtml ? 'application/octet-stream' : $mimeType)
@@ -303,13 +311,14 @@ class SharedDocumentController extends Controller
 
         // 4. Diğer Dosyalar
         if ($isDownload) {
-            return Storage::disk('local')->download(
-                $versionToDownload->file_path,
+            return $secureStorage->downloadResponse(
+                $relativePath,
                 $downloadName,
                 [
                     'X-Content-Type-Options' => 'nosniff',
                     'Content-Type' => $isHtml ? 'application/octet-stream' : $streamMime,
-                ]
+                ],
+                $request
             );
         }
 
@@ -317,14 +326,13 @@ class SharedDocumentController extends Controller
             'Content-Type' => $streamMime,
             'Accept-Ranges' => 'bytes',
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => 'inline; filename="' . $downloadName . '"',
         ];
         if ($isVideo) {
             $inlineHeaders['Content-Security-Policy'] = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'";
             $inlineHeaders['Cross-Origin-Resource-Policy'] = 'same-origin';
         }
 
-        return response()->file($path, $inlineHeaders);
+        return $secureStorage->streamResponse($relativePath, $request, $inlineHeaders, false, $downloadName);
     }
 
     public function downloadAttachment(string $token, int $attachmentId, Request $request)
@@ -342,9 +350,10 @@ class SharedDocumentController extends Controller
             ->where('document_id', $share->document_id)
             ->firstOrFail();
 
+        $secureStorage = app(\App\Services\SecureStorageService::class);
         $currentVersion = $attachment->currentVersion;
 
-        if (!$currentVersion || !Storage::disk('local')->exists($currentVersion->file_path)) {
+        if (!$currentVersion || !$secureStorage->exists($currentVersion->file_path)) {
             abort(404, 'Ek belge dosyası sunucuda bulunamadı.');
         }
 
@@ -370,10 +379,16 @@ class SharedDocumentController extends Controller
             'user_agent' => $request->userAgent(),
         ]);
 
-        return Storage::disk('local')->download(
+        $attMime = $secureStorage->resolveMimeType($currentVersion->file_path, $currentVersion->mime_type, $currentVersion->original_name);
+
+        return $secureStorage->downloadResponse(
             $currentVersion->file_path,
             $currentVersion->original_name ?? $attachment->title,
-            ['X-Content-Type-Options' => 'nosniff']
+            [
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Type' => $attMime,
+            ],
+            $request
         );
     }
 }

@@ -104,6 +104,14 @@ class DocumentPolicy
         // Onaycı Kontrolü (Sürece Dahil Edilen Kullanıcı)
         if ($document->approvals()->whereIn('user_id', $allUserIds)->exists()) return true;
 
+        // Tebliğ / Okudum-Anladım Hedef Personel Kontrolü (Yalnızca Yayında/Onaylı Belgelerde)
+        if (
+            in_array($document->status, ['published', 'approved'], true) &&
+            $document->acknowledgments()->where('user_id', $user->id)->exists()
+        ) {
+            return true;
+        }
+
         // =========================================================
         // 3. KESİN DEPARTMAN İZOLASYONU (En Önemli Katman)
         // =========================================================

@@ -42,10 +42,13 @@ class TaskClosureController extends Controller
 
         $validated = $request->validate($rules);
 
-        // Zararlı betikleri önleyen güvenli dosya yükleme (Public olmayan klasöre)
+        // Zararlı betikleri önleyen güvenli ve şifreli dosya yükleme (Public olmayan klasöre)
         $path = $task->closure_document_path;
         if ($request->hasFile('closure_document')) {
-            $path = $request->file('closure_document')->store('documents/tasks', 'local');
+            $path = app(\App\Services\SecureStorageService::class)->storeUploadedFile(
+                $request->file('closure_document'),
+                'documents/tasks'
+            );
         }
 
         $task->update([
@@ -108,11 +111,17 @@ class TaskClosureController extends Controller
         // Yetki: İşi görebilenler indirebilir (Policy kalkanı)
         Gate::authorize('view', $task);
 
-        if (!$task->closure_document_path || !Storage::disk('local')->exists($task->closure_document_path)) {
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if (!$task->closure_document_path || !$secureStorage->exists($task->closure_document_path)) {
             abort(404, 'Belge sunucuda bulunamadı.');
         }
 
-        return Storage::disk('local')->download($task->closure_document_path);
+        $mime = $secureStorage->resolveMimeType($task->closure_document_path);
+        return $secureStorage->downloadResponse(
+            $task->closure_document_path,
+            basename($task->closure_document_path),
+            ['Content-Type' => $mime]
+        );
     }
 
     /**

@@ -159,10 +159,11 @@ class Iso10013ComplianceService
         ];
 
         // 8. Md. 4.3.3 — Dijital Dosya Bütünlüğü
+        $secureStorage = app(SecureStorageService::class);
         $fileExists = false;
         if ($currentVer && !empty($currentVer->file_path)) {
             $fileExists = $checkPhysicalFile
-                ? Storage::disk('local')->exists($currentVer->file_path)
+                ? $secureStorage->exists($currentVer->file_path)
                 : true;
         }
         $checks[] = [
@@ -254,20 +255,19 @@ class Iso10013ComplianceService
             'file_exists'  => false,
         ];
 
-        $filePath = ($currentVer && !empty($currentVer->file_path))
-            ? Storage::disk('local')->path($currentVer->file_path)
-            : null;
+        $secureStorage = app(SecureStorageService::class);
+        $hasFile = $currentVer && !empty($currentVer->file_path) && $secureStorage->exists($currentVer->file_path);
         $ext = '';
         $extractedText = '';
 
-        if ($filePath && file_exists($filePath)) {
+        if ($hasFile) {
             $fileSummary['file_exists'] = true;
-            $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+            $ext = strtolower(pathinfo((string) $currentVer->file_path, PATHINFO_EXTENSION));
             if ($ext === '' && !empty($currentVer?->original_file_name)) {
                 $ext = strtolower(pathinfo((string) $currentVer->original_file_name, PATHINFO_EXTENSION));
             }
             $fileSummary['extension'] = strtoupper($ext ?: 'BİLİNMİYOR');
-            $bytes = (int) (@filesize($filePath) ?: ($currentVer->file_size ?? 0));
+            $bytes = $secureStorage->plainSize((string) $currentVer->file_path) ?: (int) ($currentVer->file_size ?? 0);
             $fileSummary['size_human'] = $this->formatBytes($bytes);
 
             // 1. Md. 4.3.3 — Dosya Formatı & Dağıtım Uygunluğu
@@ -308,35 +308,54 @@ class Iso10013ComplianceService
                 ];
             }
 
-            // Metin ve PDF sayfa/antet analizi (yerel)
-            $extractedText = '';
-            $stampState = null;
+            // Metin ve PDF sayfa/antet analizi (yerel — şifreli dosyada RAM-disk geçici kopya üzerinden)
+            $analysis = $secureStorage->withDecryptedTempFile(
+                (string) $currentVer->file_path,
+                function (string $filePath) use ($isPdf, $ext, $bytes, $document): array {
+                    $localText = '';
+                    $localStampState = null;
+                    $localPageCount = null;
 
-            if ($isPdf) {
-                $stamper = app(DocumentStamperService::class);
-                $stampState = $stamper->detectStampState($filePath);
-                $fileSummary['stamp_state'] = $stampState;
+                    if ($isPdf) {
+                        $stamper = app(DocumentStamperService::class);
+                        $localStampState = $stamper->detectStampState($filePath);
 
-                try {
-                    if ($bytes <= 20 * 1024 * 1024 && class_exists(PdfParser::class)) {
-                        $parser = new PdfParser();
-                        $parsedPdf = $parser->parseFile($filePath);
-                        $pages = $parsedPdf->getPages();
-                        $fileSummary['page_count'] = count($pages);
-                        $extractedText = trim((string) $parsedPdf->getText());
+                        try {
+                            if ($bytes <= 20 * 1024 * 1024 && class_exists(PdfParser::class)) {
+                                $parser = new PdfParser();
+                                $parsedPdf = $parser->parseFile($filePath);
+                                $pages = $parsedPdf->getPages();
+                                $localPageCount = count($pages);
+                                $localText = trim((string) $parsedPdf->getText());
+                            }
+                        } catch (\Throwable) {
+                            $localText = trim((string) ($document->ocr_text ?? ''));
+                        }
+                    } elseif ($ext === 'docx') {
+                        $localText = $this->quickExtractDocxText($filePath);
+                    } elseif ($ext === 'udf') {
+                        $parsedUdf = app(UdfParserService::class)->parse($filePath);
+                        $localText = trim((string) ($parsedUdf['text'] ?? ''));
+                    } elseif ($ext === 'xlsx') {
+                        $localText = $this->quickExtractXlsxText($filePath);
+                    } elseif (in_array($ext, ['txt', 'csv', 'html', 'htm', 'md'], true)) {
+                        $localText = trim(strip_tags((string) @file_get_contents($filePath)));
                     }
-                } catch (\Throwable) {
-                    $extractedText = trim((string) ($document->ocr_text ?? ''));
-                }
-            } elseif ($ext === 'docx') {
-                $extractedText = $this->quickExtractDocxText($filePath);
-            } elseif ($ext === 'udf') {
-                $parsedUdf = app(UdfParserService::class)->parse($filePath);
-                $extractedText = trim((string) ($parsedUdf['text'] ?? ''));
-            } elseif ($ext === 'xlsx') {
-                $extractedText = $this->quickExtractXlsxText($filePath);
-            } elseif (in_array($ext, ['txt', 'csv', 'html', 'htm', 'md'], true)) {
-                $extractedText = trim(strip_tags((string) @file_get_contents($filePath)));
+
+                    return [
+                        'text' => $localText,
+                        'stamp_state' => $localStampState,
+                        'page_count' => $localPageCount,
+                    ];
+                },
+                $ext
+            );
+
+            $extractedText = (string) ($analysis['text'] ?? '');
+            $stampState = $analysis['stamp_state'];
+            $fileSummary['stamp_state'] = $stampState;
+            if ($analysis['page_count'] !== null) {
+                $fileSummary['page_count'] = $analysis['page_count'];
             }
 
             if ($extractedText === '' && !empty($document->ocr_text)) {

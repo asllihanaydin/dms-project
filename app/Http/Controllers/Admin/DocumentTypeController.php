@@ -195,16 +195,33 @@ class DocumentTypeController extends Controller
                 }
                 $seenKeys[$slugKey] = true;
 
-                $allowedTypes = ['text', 'number', 'date', 'textarea'];
+                $allowedTypes = ['text', 'number', 'date', 'textarea', 'select', 'user'];
                 $type = in_array($field['type'] ?? 'text', $allowedTypes, true) ? $field['type'] : 'text';
 
-                $fields[] = [
+                $fieldItem = [
                     'label'       => $label,
                     'name'        => $slugKey,
                     'type'        => $type,
                     'placeholder' => trim((string) ($field['placeholder'] ?? '')),
                     'required'    => !empty($field['required']),
                 ];
+
+                if ($type === 'select') {
+                    $rawOptions = $field['options'] ?? ($field['options_text'] ?? '');
+                    if (is_array($rawOptions)) {
+                        $parsedOptions = $rawOptions;
+                    } else {
+                        $parsedOptions = preg_split('/[\r\n,;]+/', (string) $rawOptions) ?: [];
+                    }
+                    $cleanOptions = array_values(array_unique(array_filter(array_map(
+                        static fn ($opt) => Str::limit(trim((string) $opt), 120, ''),
+                        $parsedOptions
+                    ), static fn ($opt) => $opt !== '')));
+
+                    $fieldItem['options'] = array_slice($cleanOptions, 0, 50);
+                }
+
+                $fields[] = $fieldItem;
             }
         }
         return $fields;

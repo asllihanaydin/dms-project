@@ -45,6 +45,19 @@
             </select>
         </div>
 
+        {{-- 2.5 İLGİLİ PERSONEL / ÖZLÜK SAHİBİ (Opsiyonel — İK & Personel) --}}
+        <div>
+            <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">
+                👤 {{ __('İlgili Personel / Özlük (Opsiyonel)') }}
+            </label>
+            <select id="bulkSubjectUserId" placeholder="{{ __('Personel adı veya sicil no ara...') }}">
+                <option value="">{{ __('-- Personel Bağlama (Kurumsal Belge) --') }}</option>
+                @foreach ($allEmployees ?? [] as $emp)
+                    <option value="{{ $emp->id }}">{{ $emp->display_label }}</option>
+                @endforeach
+            </select>
+        </div>
+
         {{-- 3. GEÇERLİLİK BİTİŞ TARİHİ & GÖZDEN GEÇİRME TARİHİ (Opsiyonel) --}}
         <div style="border-top: 1px dashed #cbd5e1; padding-top: 12px;">
             <label style="font-size: 0.82rem; font-weight: 600; color: #334155; display: block; margin-bottom: 5px;">

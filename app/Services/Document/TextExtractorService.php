@@ -36,21 +36,22 @@ class TextExtractorService
      */
     public function extract(string $filePath, string $mimeType): string
     {
-        // Kurumsal Güvenlik: Dosyalar public klasörde değil, storage/app altında korunuyor.
-        $absolutePath = Storage::path($filePath);
-
-        if (!file_exists($absolutePath)) {
-            throw new Exception("Dosya bulunamadı: {$absolutePath}");
+        // Kurumsal Güvenlik: Dosyalar public klasörde değil, şifreli özel depoda korunuyor.
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if (!$secureStorage->exists($filePath)) {
+            throw new Exception("Dosya bulunamadı: {$filePath}");
         }
 
-        return match ($mimeType) {
-            'application/pdf' => $this->extractFromPdf($absolutePath),
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
-            'application/msword' => $this->extractFromWord($absolutePath),
-            'text/plain' => (string) file_get_contents($absolutePath),
-            'text/html' => strip_tags((string) file_get_contents($absolutePath)),
-            default => '',
-        };
+        return $secureStorage->withDecryptedTempFile($filePath, function (string $absolutePath) use ($mimeType): string {
+            return match ($mimeType) {
+                'application/pdf' => $this->extractFromPdf($absolutePath),
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+                'application/msword' => $this->extractFromWord($absolutePath),
+                'text/plain' => (string) file_get_contents($absolutePath),
+                'text/html' => strip_tags((string) file_get_contents($absolutePath)),
+                default => '',
+            };
+        });
     }
 
     /**

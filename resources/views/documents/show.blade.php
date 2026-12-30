@@ -315,6 +315,16 @@
                         <strong>{{ __('Departman:') }}</strong> {{ $document->relatedDepartment->name }}
                     </span>
                 @endif
+                @if ($document->subjectUser)
+                    <span style="display: inline-flex; align-items: center; gap: 4px; background: #f5f3ff; color: #5b21b6; border: 1px solid #ddd6fe; padding: 1px 9px; border-radius: 999px; font-weight: 600;">
+                        <i data-lucide="user-check" style="width: 13px;"></i>
+                        <strong>{{ __('İlgili Personel:') }}</strong>
+                        <a href="{{ route('documents.index', ['subject_user_id' => $document->subjectUser->id]) }}"
+                            style="color: #5b21b6; text-decoration: underline;">
+                            {{ $document->subjectUser->display_label }}
+                        </a>
+                    </span>
+                @endif
                 <span style="display: inline-flex; align-items: center; gap: 4px;">
                     <i data-lucide="calendar-clock" style="width: 13px;"></i>
                     <strong>{{ __('Gözden Geçirme:') }}</strong>
@@ -534,20 +544,45 @@
         </div>
     </div>
 
-    {{-- ISO DAĞITIM ONAYI: "OKUDUM, ANLADIM" ŞERİDİ (YÜRÜRLÜKTEKİ BELGELERDE) --}}
+    {{-- ISO / İK TEBLİĞ VE DAĞITIM ONAYI: "OKUDUM, ANLADIM" ŞERİDİ (YÜRÜRLÜKTEKİ BELGELERDE) --}}
     @if (in_array($document->status, ['published', 'approved'], true) && !empty($ackSummary) && $document->currentVersion)
+        @php
+            $userAssignedAck = !empty($ackSummary['user_is_assigned']);
+            $userAckRec = $ackSummary['user_assignment'] ?? null;
+            $ackCampaignObj = $ackSummary['campaign'] ?? null;
+            $isUserAckOverdue = $userAckRec && method_exists($userAckRec, 'isOverdue') && $userAckRec->isOverdue();
+        @endphp
         @if (empty($ackSummary['user_acknowledged']))
             <div id="isoAcknowledgeStrip"
-                style="background: linear-gradient(135deg, #eff6ff, #f0fdf4); border: 1px solid #86efac; border-left: 4px solid #16a34a; border-radius: 10px; padding: 12px 18px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-                <div style="display: flex; align-items: center; gap: 10px; color: #14532d; font-size: 0.86rem;">
-                    <i data-lucide="clipboard-check" style="width: 20px; color: #16a34a; flex-shrink: 0;"></i>
+                style="background: {{ $isUserAckOverdue ? 'linear-gradient(135deg, #fef2f2, #fffbeb)' : ($userAssignedAck ? 'linear-gradient(135deg, #f5f3ff, #eff6ff)' : 'linear-gradient(135deg, #eff6ff, #f0fdf4)') }}; border: 1px solid {{ $isUserAckOverdue ? '#fca5a5' : ($userAssignedAck ? '#c4b5fd' : '#86efac') }}; border-left: 4px solid {{ $isUserAckOverdue ? '#dc2626' : ($userAssignedAck ? '#7c3aed' : '#16a34a') }}; border-radius: 10px; padding: 13px 18px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; align-items: flex-start; gap: 10px; color: {{ $isUserAckOverdue ? '#7f1d1d' : ($userAssignedAck ? '#4c1d95' : '#14532d') }}; font-size: 0.86rem; flex: 1; min-width: 260px;">
+                    <i data-lucide="clipboard-check" style="width: 20px; color: {{ $isUserAckOverdue ? '#dc2626' : ($userAssignedAck ? '#7c3aed' : '#16a34a') }}; flex-shrink: 0; margin-top: 2px;"></i>
                     <div>
-                        <strong>{{ __('ISO Dağıtım / Okudum Onayı (v:ver):', ['ver' => $ackSummary['version_number']]) }}</strong>
-                        {{ __('Bu belgenin güncel sürümünü incelediyseniz denetim izine kaydedilmek üzere onaylayın.', ) }}
+                        <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                            <strong>
+                                {{ $userAssignedAck ? __('Tebliğ / Zorunlu Okudum Onayı (v:ver):', ['ver' => $ackSummary['version_number']]) : __('ISO Dağıtım / Okudum Onayı (v:ver):', ['ver' => $ackSummary['version_number']]) }}
+                            </strong>
+                            @if ($userAckRec?->due_date)
+                                <span style="font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: {{ $isUserAckOverdue ? '#fee2e2' : '#fef3c7' }}; color: {{ $isUserAckOverdue ? '#991b1b' : '#92400e' }};">
+                                    {{ $isUserAckOverdue ? '⚠️ GECİKTİ · ' : '📅 ' }}{{ __('Son Tarih:') }} {{ $userAckRec->due_date->format('d.m.Y') }}
+                                </span>
+                            @endif
+                        </div>
+                        <div style="margin-top: 2px;">
+                            {{ __('Bu belgenin güncel sürümünü incelediyseniz resmi tebellüğ / denetim izine kaydedilmek üzere onaylayın.') }}
+                        </div>
+                        @if (!empty($ackCampaignObj?->note))
+                            <div style="margin-top: 5px; font-size: 0.79rem; background: rgba(255,255,255,0.75); border: 1px solid rgba(148,163,184,0.35); border-radius: 6px; padding: 5px 9px; color: #334155;">
+                                <strong>📝 {{ __('Tebliğ Notu:') }}</strong> {{ $ackCampaignObj->note }}
+                            </div>
+                        @endif
                     </div>
                 </div>
-                <form action="{{ route('documents.acknowledge', $document->id) }}" method="POST" style="margin: 0;">
+                <form action="{{ route('documents.acknowledge', $document->id) }}" method="POST" style="margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     @csrf
+                    <input type="text" name="acknowledgment_note" maxlength="500"
+                        placeholder="{{ __('İsteğe bağlı not / şerh...') }}"
+                        style="padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.8rem; width: 205px; background: #fff;">
                     <button type="submit" class="btn btn-sm btn-success"
                         style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700; padding: 7px 14px;">
                         <i data-lucide="check-circle" style="width: 15px;"></i> {{ __('Okudum, Anladım ve Kabul Ediyorum') }}
@@ -555,14 +590,17 @@
                 </form>
             </div>
         @else
-            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 8px 14px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; color: #166534;">
-                <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 9px 14px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; color: #166534;">
+                <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap;">
                     <i data-lucide="badge-check" style="width: 16px; color: #16a34a;"></i>
                     {{ __('Güncel v:ver sürümünü :date tarihinde okuyup anladığınızı onayladınız.', ['ver' => $ackSummary['version_number'], 'date' => $ackSummary['user_acknowledged_at']]) }}
+                    @if (!empty($ackSummary['user_acknowledgment_note']))
+                        <span style="font-weight: 500; color: #475569;">({{ __('Notunuz:') }} {{ $ackSummary['user_acknowledgment_note'] }})</span>
+                    @endif
                 </span>
                 @if ($ackSummary['target_total'] > 0)
                     <span style="font-size: 0.76rem; font-weight: 700; background: #fff; border: 1px solid #86efac; padding: 2px 9px; border-radius: 999px;">
-                        {{ __('Departman Onay Oranı:') }} %{{ $ackSummary['rate'] }} ({{ $ackSummary['dept_acknowledged'] ?? 0 }}/{{ $ackSummary['target_total'] }})
+                        {{ $ackSummary['scope_label'] ?? __('Hedef') }}: %{{ $ackSummary['rate'] }} ({{ $ackSummary['dept_acknowledged'] ?? 0 }}/{{ $ackSummary['target_total'] }})
                     </span>
                 @endif
             </div>
@@ -1525,56 +1563,113 @@
                     </div>
                 @endif
 
-                {{-- OKUDUM / ANLADIM DAĞITIM TAKİBİ KARTI (ISO 45001 / 22000 / 27001 / 10013 Md. 4.4.2) --}}
+                {{-- GELİŞMİŞ OKUDUM / ANLADIM & TEBLİĞ-TEBELLÜĞ TAKİBİ KARTI --}}
                 @if (!empty($ackSummary) && $document->currentVersion)
                     @php
-                        $canRemindAck = auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Direktör', 'Müdür'])
-                            || auth()->user()->can('update', $document)
-                            || $isOwner;
+                        $canRemindAck = !empty($canManageAck);
                         $ackBarClr = $ackSummary['rate'] >= 80 ? '#16a34a' : ($ackSummary['rate'] >= 40 ? '#d97706' : '#dc2626');
+                        $activeCampaign = $ackSummary['campaign'] ?? null;
                     @endphp
                     <div id="iso-ack-tracker-card"
                         style="margin-bottom: 24px; border: 1px solid var(--border-color); border-left: 4px solid {{ $ackBarClr }}; border-radius: 12px; background: #fff; overflow: hidden;">
-                        <div style="padding: 13px 18px; background: #f8fafc; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                        <div style="padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
                             <div>
-                                <div style="font-weight: 800; font-size: 0.92rem; color: #0f172a;">
-                                    📌 {{ __('Okudum / Anladım Dağıtım Takibi') }} (v{{ $ackSummary['version_number'] }})
+                                <div style="font-weight: 800; font-size: 0.94rem; color: #0f172a; display: flex; align-items: center; flex-wrap: wrap; gap: 7px;">
+                                    <span>📌 {{ __('Okudum / Anladım & Tebliğ–Tebellüğ Takibi') }} (v{{ $ackSummary['version_number'] }})</span>
+                                    <span style="font-size: 0.71rem; font-weight: 700; background: {{ !empty($ackSummary['has_campaign']) ? '#ede9fe' : '#e2e8f0' }}; color: {{ !empty($ackSummary['has_campaign']) ? '#5b21b6' : '#475569' }}; padding: 2px 8px; border-radius: 999px;">
+                                        🎯 {{ $ackSummary['scope_label'] ?? __('Departman Hedefi') }}
+                                    </span>
+                                    @if ($activeCampaign?->due_date)
+                                        <span style="font-size: 0.71rem; font-weight: 700; background: {{ ($ackSummary['overdue_count'] ?? 0) > 0 ? '#fee2e2' : '#fef3c7' }}; color: {{ ($ackSummary['overdue_count'] ?? 0) > 0 ? '#991b1b' : '#92400e' }}; padding: 2px 8px; border-radius: 999px;">
+                                            📅 {{ __('Son Tarih:') }} {{ $activeCampaign->due_date->format('d.m.Y') }}
+                                            @if (($ackSummary['overdue_count'] ?? 0) > 0)
+                                                · {{ $ackSummary['overdue_count'] }} {{ __('geciken') }}
+                                            @endif
+                                        </span>
+                                    @endif
+                                    @if ($activeCampaign?->auto_remind_days)
+                                        <span style="font-size: 0.7rem; font-weight: 600; background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 999px;">
+                                            🔄 {{ $activeCampaign->auto_remind_days }} {{ __('günde bir hatırlat') }}
+                                        </span>
+                                    @endif
+                                    @if ($activeCampaign?->escalate_to_manager)
+                                        <span style="font-size: 0.7rem; font-weight: 600; background: #fff7ed; color: #c2410c; padding: 2px 8px; border-radius: 999px;">
+                                            ⚡ {{ __('Yönetici Eskalasyonu Açık') }}
+                                        </span>
+                                    @endif
                                 </div>
-                                <div style="font-size: 0.77rem; color: #475569; margin-top: 2px;">
+                                <div style="font-size: 0.77rem; color: #475569; margin-top: 4px;">
                                     @if ($ackSummary['target_total'] > 0)
-                                        {{ __('Departman Hedefi:') }} <strong>{{ $ackSummary['dept_acknowledged'] ?? 0 }} / {{ $ackSummary['target_total'] }}</strong> (%{{ $ackSummary['rate'] }}) ·
+                                        {{ __('Hedef Tamamlanma:') }} <strong>{{ $ackSummary['dept_acknowledged'] ?? 0 }} / {{ $ackSummary['target_total'] }}</strong> (%{{ $ackSummary['rate'] }}) ·
                                         {{ __('Toplam Onaylayan:') }} <strong>{{ $ackSummary['acknowledged_count'] }}</strong>
                                     @else
                                         {{ __('Toplam Onaylayan Personel:') }} <strong>{{ $ackSummary['acknowledged_count'] }}</strong>
                                     @endif
                                 </div>
                             </div>
-                            @if ($canRemindAck && $ackSummary['unacknowledged_users']->isNotEmpty())
-                                <form action="{{ route('documents.acknowledge.remind', $document->id) }}" method="POST" style="margin: 0;"
-                                    onsubmit="return confirm('{{ __('Henüz onaylamayan :count personele hatırlatma bildirimi gönderilsin mi?', ['count' => $ackSummary['unacknowledged_users']->count()]) }}');">
-                                    @csrf
-                                    <button type="submit" class="btn btn-sm btn-outline-primary" style="background: #fff; font-size: 0.78rem; font-weight: 600;">
-                                        <i data-lucide="bell-ring" style="width: 13px;"></i>
-                                        {{ __('Okumayanlara Hatırlat') }} ({{ $ackSummary['unacknowledged_users']->count() }})
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                @if ($canRemindAck && in_array($document->status, ['published', 'approved'], true))
+                                    <button type="button" onclick="openAckCampaignModal()" class="btn btn-sm btn-primary"
+                                        style="font-size: 0.77rem; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">
+                                        <i data-lucide="users" style="width: 13px;"></i>
+                                        {{ !empty($ackSummary['has_campaign']) ? __('Hedef Kitleyi Düzenle') : __('Tebliğ / Hedef Ata') }}
                                     </button>
-                                </form>
-                            @endif
+                                @endif
+                                @if ($canRemindAck && $ackSummary['unacknowledged_users']->isNotEmpty())
+                                    <form action="{{ route('documents.acknowledge.remind', $document->id) }}" method="POST" style="margin: 0;"
+                                        onsubmit="return confirm('{{ __('Henüz onaylamayan :count personele hatırlatma bildirimi gönderilsin mi?', ['count' => $ackSummary['unacknowledged_users']->count()]) }}');">
+                                        @csrf
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" style="background: #fff; font-size: 0.77rem; font-weight: 600;">
+                                            <i data-lucide="bell-ring" style="width: 13px;"></i>
+                                            {{ __('Hatırlat') }} ({{ $ackSummary['unacknowledged_users']->count() }})
+                                        </button>
+                                    </form>
+                                @endif
+                                <a href="{{ route('documents.acknowledge.report', ['document' => $document->id, 'format' => 'pdf']) }}"
+                                    class="btn btn-sm btn-outline-danger" style="background: #fff; font-size: 0.76rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"
+                                    title="{{ __('Resmi Tebliğ–Tebellüğ Kanıt Raporunu PDF indir') }}">
+                                    <i data-lucide="file-text" style="width: 13px;"></i> {{ __('Kanıt PDF') }}
+                                </a>
+                                <a href="{{ route('documents.acknowledge.report', ['document' => $document->id, 'format' => 'csv']) }}"
+                                    class="btn btn-sm btn-outline-success" style="background: #fff; font-size: 0.76rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"
+                                    title="{{ __('Onay / Tebliğ Listesini Excel/CSV indir') }}">
+                                    <i data-lucide="file-spreadsheet" style="width: 13px;"></i> CSV
+                                </a>
+                            </div>
                         </div>
                         @if ($ackSummary['target_total'] > 0)
                             <div style="height: 5px; background: #e2e8f0;">
                                 <div style="height: 100%; width: {{ $ackSummary['rate'] }}%; background: {{ $ackBarClr }};"></div>
                             </div>
                         @endif
-                        <div style="padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+                        <div style="padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
                             <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px;">
                                 <div style="font-weight: 700; font-size: 0.8rem; color: #166534; margin-bottom: 6px;">
-                                    ✅ {{ __('Onaylayanlar') }} ({{ $ackSummary['acknowledged_entries']->count() }})
+                                    ✅ {{ __('Tebellüğ / Onay Verenler') }} ({{ $ackSummary['acknowledged_entries']->count() }})
                                 </div>
-                                <div style="max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem;">
+                                <div style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; font-size: 0.76rem;">
                                     @forelse ($ackSummary['acknowledged_entries'] as $ackLog)
-                                        <div style="display: flex; justify-content: space-between; gap: 8px; background: #fff; padding: 4px 8px; border-radius: 5px; border: 1px solid #dcfce7;">
-                                            <span style="font-weight: 600; color: #0f172a;">{{ $ackLog->user?->name ?? 'Kullanıcı' }}</span>
-                                            <span style="color: #64748b; white-space: nowrap;">{{ $ackLog->created_at?->format('d.m.Y H:i') }}</span>
+                                        <div style="background: #fff; padding: 5px 8px; border-radius: 6px; border: 1px solid #dcfce7;">
+                                            <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
+                                                <span style="font-weight: 700; color: #0f172a;">
+                                                    {{ $ackLog->user?->name ?? 'Kullanıcı' }}
+                                                    @if ($ackLog->user?->registration_no)
+                                                        <span style="font-weight: 500; color: #64748b;">({{ $ackLog->user->registration_no }})</span>
+                                                    @endif
+                                                </span>
+                                                <span style="color: #059669; font-weight: 600; white-space: nowrap;">{{ $ackLog->created_at?->format('d.m.Y H:i') }}</span>
+                                            </div>
+                                            <div style="font-size: 0.71rem; color: #64748b; display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;">
+                                                <span>{{ $ackLog->user?->department?->name ?? '' }}</span>
+                                                @if (!empty($ackLog->ip_address))
+                                                    <span style="font-family: monospace;">IP: {{ $ackLog->ip_address }}</span>
+                                                @endif
+                                            </div>
+                                            @if (!empty($ackLog->note))
+                                                <div style="font-size: 0.72rem; color: #334155; margin-top: 3px; padding-top: 3px; border-top: 1px dashed #e2e8f0;">
+                                                    💬 {{ $ackLog->note }}
+                                                </div>
+                                            @endif
                                         </div>
                                     @empty
                                         <span style="color: #64748b; font-style: italic;">{{ __('Bu sürüm için henüz onay veren personel yok.') }}</span>
@@ -1584,16 +1679,31 @@
 
                             <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px;">
                                 <div style="font-weight: 700; font-size: 0.8rem; color: #92400e; margin-bottom: 6px;">
-                                    ⏳ {{ __('Henüz Onaylamayanlar (Departman)') }} ({{ $ackSummary['unacknowledged_users']->count() }})
+                                    ⏳ {{ __('Henüz Onaylamayan Hedef Personel') }} ({{ $ackSummary['unacknowledged_users']->count() }})
                                 </div>
-                                <div style="max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem;">
+                                <div style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; font-size: 0.76rem;">
                                     @forelse ($ackSummary['unacknowledged_users'] as $unreadU)
-                                        <div style="display: flex; justify-content: space-between; gap: 8px; background: #fff; padding: 4px 8px; border-radius: 5px; border: 1px solid #fef3c7;">
-                                            <span style="font-weight: 600; color: #0f172a;">{{ $unreadU->name }}</span>
-                                            <span style="color: #64748b; font-size: 0.72rem;">{{ $unreadU->email }}</span>
+                                        <div style="background: #fff; padding: 5px 8px; border-radius: 6px; border: 1px solid {{ !empty($unreadU->is_overdue) ? '#fca5a5' : '#fef3c7' }};">
+                                            <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
+                                                <span style="font-weight: 700; color: #0f172a;">
+                                                    {{ $unreadU->name }}
+                                                    @if (!empty($unreadU->registration_no))
+                                                        <span style="font-weight: 500; color: #64748b;">({{ $unreadU->registration_no }})</span>
+                                                    @endif
+                                                </span>
+                                                @if (!empty($unreadU->is_overdue))
+                                                    <span style="font-size: 0.68rem; font-weight: 800; background: #fee2e2; color: #991b1b; padding: 1px 6px; border-radius: 999px;">GECİKTİ</span>
+                                                @elseif (($unreadU->reminder_count ?? 0) > 0)
+                                                    <span style="font-size: 0.68rem; font-weight: 700; background: #eff6ff; color: #1d4ed8; padding: 1px 6px; border-radius: 999px;">🔔 {{ $unreadU->reminder_count }}x</span>
+                                                @endif
+                                            </div>
+                                            <div style="font-size: 0.71rem; color: #64748b; display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;">
+                                                <span>{{ $unreadU->department_name ?? $unreadU->email }}</span>
+                                                <span>{{ $unreadU->email }}</span>
+                                            </div>
                                         </div>
                                     @empty
-                                        <span style="color: #166534; font-weight: 600;">{{ $ackSummary['target_total'] > 0 ? __('Tüm departman personeli onayladı!') : __('Belgeye bağlı departman personeli tanımlı değil.') }}</span>
+                                        <span style="color: #166534; font-weight: 600;">{{ $ackSummary['target_total'] > 0 ? __('Hedef kitledeki tüm personel onayladı!') : __('Henüz hedef kitle atanmamış. Yukarıdaki "Tebliğ / Hedef Ata" butonundan hedef belirleyebilirsiniz.') }}</span>
                                     @endforelse
                                 </div>
                             </div>
@@ -1677,6 +1787,17 @@
                                 <span
                                     style="font-size: 0.95rem;">{{ $document->relatedDepartment?->name ?? __('Genel (Tüm Şirket)') }}</span>
                             </div>
+                            @if ($document->subjectUser)
+                                <div
+                                    style="display: flex; justify-content: space-between; align-items: center; padding: 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 6px;">
+                                    <span
+                                        style="color: #5b21b6; font-size: 0.85rem; font-weight: 600;">👤 {{ __('İlgili Personel (Özlük)') }}</span>
+                                    <a href="{{ route('documents.index', ['subject_user_id' => $document->subjectUser->id]) }}"
+                                        style="font-size: 0.9rem; font-weight: 700; color: #5b21b6; text-decoration: none;">
+                                        {{ $document->subjectUser->display_label }} →
+                                    </a>
+                                </div>
+                            @endif
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; padding: 8px; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px;">
                                 <span
@@ -4123,6 +4244,222 @@
             </div>
         </div>
     </div>
+
+    {{-- TEBLİĞ / OKUDUM-ANLADIM HEDEF KİTLE ATAMA MODALI --}}
+    @if (!empty($canManageAck) && in_array($document->status, ['published', 'approved'], true) && $document->currentVersion)
+        @php
+            $existingCamp = $ackSummary['campaign'] ?? null;
+            $existingCfg = is_array($existingCamp?->target_config) ? $existingCamp->target_config : [];
+            $campAllCompany = !empty($existingCfg['all_company']);
+            $campDeptIds = array_map('intval', (array) ($existingCfg['department_ids'] ?? []));
+            $campGroupIds = array_map('intval', (array) ($existingCfg['group_ids'] ?? []));
+            $campUserIds = array_map('intval', (array) ($existingCfg['user_ids'] ?? []));
+        @endphp
+        <div id="ackCampaignModal"
+            style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(3px); z-index: 2200; align-items: center; justify-content: center; padding: 16px;"
+            onclick="if (event.target === this) closeAckCampaignModal();">
+            <div style="background: #fff; border-radius: 14px; width: 100%; max-width: 780px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 55px rgba(15, 23, 42, 0.28);">
+                <div style="padding: 16px 22px; background: linear-gradient(135deg, #f5f3ff, #eff6ff); border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <h3 style="margin: 0; font-size: 1.08rem; font-weight: 800; color: #1e3a8a; display: flex; align-items: center; gap: 8px;">
+                            🎯 {{ __('Tebliğ / Okudum–Anladım Hedef Kitlesi Tanımla') }}
+                        </h3>
+                        <div style="font-size: 0.77rem; color: #475569; margin-top: 2px;">
+                            <strong>{{ $document->document_number }}</strong> (v{{ $document->currentVersion->version_number }}) — {{ $document->title }}
+                        </div>
+                    </div>
+                    <button type="button" onclick="closeAckCampaignModal()" style="background: none; border: none; font-size: 1.5rem; color: #64748b; cursor: pointer; line-height: 1;">&times;</button>
+                </div>
+
+                <form method="POST" action="{{ route('documents.acknowledge.campaign', $document->id) }}" style="padding: 18px 22px; overflow-y: auto;">
+                    @csrf
+
+                    {{-- 1. TÜM ŞİRKET KISAYOLU --}}
+                    <div style="background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 10px; padding: 11px 14px; margin-bottom: 14px;">
+                        <label style="display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 0.86rem; color: #1e3a8a; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="all_company" id="ackAllCompanyCb" value="1" {{ $campAllCompany ? 'checked' : '' }}
+                                onchange="toggleAckGranularTargets()"
+                                style="width: 18px; height: 18px; accent-color: #2563eb;">
+                            🌍 {{ __('Tüm Şirket (Sistemdeki Tüm Aktif Personellere Tebliğ Et)') }}
+                        </label>
+                        <div style="font-size: 0.74rem; color: #475569; margin: 4px 0 0 27px;">
+                            {{ __('İK yönetmelikleri, KVKK politikaları ve genel şirket duyuruları için seçebilirsiniz.') }}
+                        </div>
+                    </div>
+
+                    {{-- 2. ÇOKLU DEPARTMAN / KULLANICI GRUBU / BİREYSEL PERSONEL --}}
+                    <div id="ackGranularTargetsWrap" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; {{ $campAllCompany ? 'opacity: 0.45; pointer-events: none;' : '' }}">
+                        {{-- Departmanlar --}}
+                        <div style="border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #f8fafc;">
+                            <div style="font-size: 0.78rem; font-weight: 800; color: #334155; margin-bottom: 6px;">
+                                🏢 {{ __('Hedef Departmanlar (Çoklu)') }}
+                            </div>
+                            <input type="text" placeholder="{{ __('Departman ara...') }}" oninput="filterAckList(this, 'ackDeptList')"
+                                style="width: 100%; padding: 5px 8px; font-size: 0.77rem; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 6px; background: #fff;">
+                            <div id="ackDeptList" style="max-height: 135px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;">
+                                @foreach ($ackDepartments ?? [] as $dept)
+                                    <label class="ack-filter-row" data-text="{{ mb_strtolower($dept->name, 'UTF-8') }}"
+                                        style="display: flex; align-items: center; gap: 6px; font-size: 0.78rem; padding: 3px 5px; background: #fff; border-radius: 5px; cursor: pointer; margin: 0;">
+                                        <input type="checkbox" name="department_ids[]" value="{{ $dept->id }}" {{ in_array((int) $dept->id, $campDeptIds, true) ? 'checked' : '' }}>
+                                        <span>{{ $dept->name }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        {{-- Kullanıcı Grupları --}}
+                        <div style="border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #f8fafc;">
+                            <div style="font-size: 0.78rem; font-weight: 800; color: #334155; margin-bottom: 6px;">
+                                👥 {{ __('Hedef Kullanıcı Grupları') }}
+                            </div>
+                            <input type="text" placeholder="{{ __('Grup ara...') }}" oninput="filterAckList(this, 'ackGroupList')"
+                                style="width: 100%; padding: 5px 8px; font-size: 0.77rem; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 6px; background: #fff;">
+                            <div id="ackGroupList" style="max-height: 135px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;">
+                                @forelse ($ackUserGroups ?? [] as $grp)
+                                    <label class="ack-filter-row" data-text="{{ mb_strtolower($grp->name, 'UTF-8') }}"
+                                        style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.78rem; padding: 3px 6px; background: #fff; border-radius: 5px; cursor: pointer; margin: 0;">
+                                        <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                            <input type="checkbox" name="group_ids[]" value="{{ $grp->id }}" {{ in_array((int) $grp->id, $campGroupIds, true) ? 'checked' : '' }}>
+                                            <span>{{ $grp->name }}</span>
+                                        </span>
+                                        <span style="font-size: 0.7rem; color: #64748b;">({{ $grp->members_count ?? 0 }})</span>
+                                    </label>
+                                @empty
+                                    <span style="font-size: 0.75rem; color: #64748b;">{{ __('Tanımlı aktif kullanıcı grubu yok.') }}</span>
+                                @endforelse
+                            </div>
+                        </div>
+
+                        {{-- Bireysel Personeller (Tam genişlik) --}}
+                        <div style="grid-column: 1 / -1; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #f8fafc;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+                                <span style="font-size: 0.78rem; font-weight: 800; color: #334155;">
+                                    👤 {{ __('Bireysel Hedef Personeller (Kişiye Özel Tebliğ)') }}
+                                </span>
+                                @if ($document->subjectUser)
+                                    <button type="button" class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; padding: 2px 8px; background: #fff;"
+                                        onclick="selectAckSubjectUser({{ $document->subjectUser->id }})">
+                                        ⚡ {{ __('İlgili Personeli Seç:') }} {{ $document->subjectUser->name }}
+                                    </button>
+                                @endif
+                            </div>
+                            <input type="text" placeholder="{{ __('Ad soyad, sicil no veya departman ile personel ara...') }}" oninput="filterAckList(this, 'ackUserList')"
+                                style="width: 100%; padding: 6px 9px; font-size: 0.78rem; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 6px; background: #fff;">
+                            <div id="ackUserList" style="max-height: 150px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 5px;">
+                                @foreach ($ackEmployees ?? [] as $emp)
+                                    <label class="ack-filter-row" data-text="{{ mb_strtolower($emp->display_label, 'UTF-8') }}"
+                                        style="display: flex; align-items: center; gap: 6px; font-size: 0.76rem; padding: 4px 7px; background: #fff; border: 1px solid #e2e8f0; border-radius: 5px; cursor: pointer; margin: 0;">
+                                        <input type="checkbox" name="user_ids[]" value="{{ $emp->id }}" class="ack-user-cb" {{ in_array((int) $emp->id, $campUserIds, true) ? 'checked' : '' }}>
+                                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ $emp->display_label }}">{{ $emp->display_label }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- 3. ZAMANLAMA, OTOMATİK HATIRLATMA VE ESKALASYON --}}
+                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+                        <div>
+                            <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+                                📅 {{ __('Son Onay Tarihi (Opsiyonel)') }}
+                            </label>
+                            <input type="date" name="due_date" class="form-control"
+                                value="{{ $existingCamp?->due_date?->format('Y-m-d') ?? now()->addDays(7)->format('Y-m-d') }}"
+                                style="width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.82rem;">
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+                                🔄 {{ __('Otomatik Hatırlatma') }}
+                            </label>
+                            <select name="auto_remind_days" class="form-control"
+                                style="width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.82rem; background: #fff;">
+                                @php $curRemind = (int) ($existingCamp?->auto_remind_days ?? 3); @endphp
+                                <option value="0" {{ $curRemind === 0 ? 'selected' : '' }}>{{ __('Kapalı (Sadece Manuel)') }}</option>
+                                <option value="2" {{ $curRemind === 2 ? 'selected' : '' }}>{{ __('2 Günde Bir') }}</option>
+                                <option value="3" {{ $curRemind === 3 ? 'selected' : '' }}>{{ __('3 Günde Bir (Önerilen)') }}</option>
+                                <option value="5" {{ $curRemind === 5 ? 'selected' : '' }}>{{ __('5 Günde Bir') }}</option>
+                                <option value="7" {{ $curRemind === 7 ? 'selected' : '' }}>{{ __('7 Günde Bir') }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+                                🏷️ {{ __('Tebliğ Başlığı (Opsiyonel)') }}
+                            </label>
+                            <input type="text" name="title" maxlength="255" class="form-control"
+                                value="{{ $existingCamp?->title ?? '' }}"
+                                placeholder="{{ __('Örn: 2026 Disiplin Yönetmeliği') }}"
+                                style="width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.82rem;">
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 12px;">
+                        <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+                            📝 {{ __('Personele Gösterilecek Tebliğ Notu / Açıklaması (Opsiyonel)') }}
+                        </label>
+                        <textarea name="note" rows="2" maxlength="1500" class="form-control"
+                            placeholder="{{ __('Örn: Lütfen güncellenen politikayı dikkatlice okuyup belirtilen tarihe kadar sistem üzerinden onaylayınız.') }}"
+                            style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 0.82rem;">{{ $existingCamp?->note ?? '' }}</textarea>
+                    </div>
+
+                    <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 10px 12px;">
+                        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 0.8rem; font-weight: 700; color: #9a3412; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="escalate_to_manager" value="1" {{ ($existingCamp?->escalate_to_manager ?? true) ? 'checked' : '' }} style="width: 16px; height: 16px; accent-color: #ea580c;">
+                            ⚡ {{ __('Son onay tarihi geçerse birim yöneticisine otomatik eskalasyon gönder') }}
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 0.8rem; font-weight: 700; color: #1e3a8a; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="send_notification" value="1" checked style="width: 16px; height: 16px; accent-color: #2563eb;">
+                            📧 {{ __('Kaydedince bekleyen personele anında bildirim ve e-posta gönder') }}
+                        </label>
+                    </div>
+
+                    <div style="display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid #e2e8f0; padding-top: 13px;">
+                        <button type="button" onclick="closeAckCampaignModal()" class="btn btn-outline-secondary">{{ __('Vazgeç') }}</button>
+                        <button type="submit" class="btn btn-primary" style="font-weight: 700;">
+                            🎯 {{ __('Tebliğ Hedefini Kaydet ve Yayınla') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script>
+            function openAckCampaignModal() {
+                const m = document.getElementById('ackCampaignModal');
+                if (m) m.style.display = 'flex';
+            }
+            function closeAckCampaignModal() {
+                const m = document.getElementById('ackCampaignModal');
+                if (m) m.style.display = 'none';
+            }
+            function toggleAckGranularTargets() {
+                const cb = document.getElementById('ackAllCompanyCb');
+                const wrap = document.getElementById('ackGranularTargetsWrap');
+                if (!cb || !wrap) return;
+                wrap.style.opacity = cb.checked ? '0.45' : '1';
+                wrap.style.pointerEvents = cb.checked ? 'none' : 'auto';
+            }
+            function filterAckList(inputEl, listId) {
+                const term = (inputEl.value || '').trim().toLocaleLowerCase('tr-TR');
+                const container = document.getElementById(listId);
+                if (!container) return;
+                container.querySelectorAll('.ack-filter-row').forEach(row => {
+                    const txt = row.getAttribute('data-text') || '';
+                    row.style.display = (!term || txt.includes(term)) ? 'flex' : 'none';
+                });
+            }
+            function selectAckSubjectUser(userId) {
+                const allCb = document.getElementById('ackAllCompanyCb');
+                if (allCb && allCb.checked) {
+                    allCb.checked = false;
+                    toggleAckGranularTargets();
+                }
+                const targetCb = document.querySelector(`#ackUserList input.ack-user-cb[value="${userId}"]`);
+                if (targetCb) {
+                    targetCb.checked = true;
+                    targetCb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+        </script>
+    @endif
 @endsection
 
 @push('scripts')

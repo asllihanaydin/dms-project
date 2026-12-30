@@ -74,6 +74,19 @@ class DashboardService
     }
 
     /**
+     * Kullanıcının "Okudum, Anladım" onayı bekleyen Tebliğ / Politika belgelerini getirir.
+     */
+    public function getPendingAcknowledgments(int $userId, int $limit = 8): Collection
+    {
+        return app(DocumentAcknowledgmentService::class)->getPendingForUser($userId, $limit);
+    }
+
+    public function getPendingAcknowledgmentsCount(int $userId): int
+    {
+        return app(DocumentAcknowledgmentService::class)->getPendingCountForUser($userId);
+    }
+
+    /**
      * Kullanıcı tarafından kilitlenmiş (Checkout) belgeleri getirir
      */
     public function getLockedDocuments(int $userId): Collection

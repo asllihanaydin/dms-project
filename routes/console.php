@@ -30,6 +30,9 @@ Schedule::command('dms:check-review-dates')->dailyAt('08:45');
 // 6. Son olarak BPM Görev / Süreç bitiş tarihlerini denetle
 Schedule::command('bpm:check-deadlines')->dailyAt('09:00');
 
+// 7. Tebliğ / Okudum-Anladım otomatik hatırlatma ve yönetici eskalasyonlarını çalıştır
+Schedule::command('dms:process-acknowledgments')->dailyAt('09:15');
+
 
 // =========================================================================
 // PERİYODİK RAPOR GÖNDERİMLERİ (HAFTALIK / AYLIK)

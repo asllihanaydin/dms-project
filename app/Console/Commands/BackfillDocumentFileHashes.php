@@ -17,16 +17,17 @@ class BackfillDocumentFileHashes extends Command
         $updated = 0;
         $missing = 0;
 
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+
         DocumentVersion::whereNull('file_hash')
-            ->chunkById(200, function ($versions) use (&$updated, &$missing) {
+            ->chunkById(200, function ($versions) use (&$updated, &$missing, $secureStorage) {
                 foreach ($versions as $version) {
-                    if (empty($version->file_path) || !Storage::disk('local')->exists($version->file_path)) {
+                    if (empty($version->file_path) || !$secureStorage->exists($version->file_path)) {
                         $missing++;
                         continue;
                     }
 
-                    $fullPath = Storage::disk('local')->path($version->file_path);
-                    $hash = @hash_file('sha256', $fullPath);
+                    $hash = $secureStorage->computePlainHash($version->file_path);
                     if (is_string($hash) && strlen($hash) === 64) {
                         $version->updateQuietly(['file_hash' => strtolower($hash)]);
                         $updated++;

@@ -272,13 +272,14 @@ class SharedFolderController extends Controller
             ? $document->versions()->where('id', $versionId)->firstOrFail()
             : $document->currentVersion;
 
-        if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+        $secureStorage = app(\App\Services\SecureStorageService::class);
+        if (!$version || !$secureStorage->exists($version->file_path)) {
             abort(404, 'Fiziksel dosya sunucuda bulunamadı.');
         }
 
-        $path = Storage::disk('local')->path($version->file_path);
-        $extension = pathinfo($path, PATHINFO_EXTENSION);
-        $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
+        $relativePath = (string) $version->file_path;
+        $extension = pathinfo($relativePath, PATHINFO_EXTENSION);
+        $mimeType = $secureStorage->resolveMimeType($relativePath, $version->mime_type, $version->original_file_name);
         $downloadName = $version->original_file_name ?? ($document->document_number . '_v' . $version->version_number . '.' . $extension);
 
         $isHtml = $mimeType === 'text/html' || in_array(strtolower($extension), ['html', 'htm'], true);
@@ -318,13 +319,17 @@ class SharedFolderController extends Controller
         if ($isUdf) {
             if ($isDownload) {
                 $udfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.udf';
-                return response()->download($path, $udfName, [
+                return $secureStorage->downloadResponse($relativePath, $udfName, [
                     'X-Content-Type-Options' => 'nosniff',
                     'Content-Type' => UdfParserService::MIME_TYPE,
-                ]);
+                ], $request);
             }
             try {
-                $udfPdfBinary = $udfParser->renderAsPdf($path, $document);
+                $udfPdfBinary = $secureStorage->withDecryptedTempFile(
+                    $relativePath,
+                    fn (string $decryptedUdfPath) => $udfParser->renderAsPdf($decryptedUdfPath, $document),
+                    'udf'
+                );
                 $pdfName = preg_replace('/\.[^.]+$/', '', $downloadName) . '.pdf';
 
                 if ($document->privacy_level === 'strictly_confidential') {
@@ -367,13 +372,17 @@ class SharedFolderController extends Controller
                 $tmpPath = null;
                 try {
                     $wm = sprintf('Dış Erişim: %s - IP: %s - Tarih: %s', $share->email, $request->ip(), now()->format('d.m.Y H:i'));
-                    $source = $path;
                     if ($stampedPdfBinary !== null) {
                         $tmpPath = tempnam(sys_get_temp_dir(), 'dms_fstamp_');
                         file_put_contents($tmpPath, $stampedPdfBinary);
-                        $source = $tmpPath;
+                        $content = $watermarkService->applyWatermark($tmpPath, $mimeType, $wm);
+                    } else {
+                        $content = $secureStorage->withDecryptedTempFile(
+                            $relativePath,
+                            fn (string $decryptedPath) => $watermarkService->applyWatermark($decryptedPath, $mimeType, $wm),
+                            $extension
+                        );
                     }
-                    $content = $watermarkService->applyWatermark($source, $mimeType, $wm);
 
                     return response($content)
                         ->header('Content-Type', $isHtml ? 'application/octet-stream' : $mimeType)
@@ -398,13 +407,14 @@ class SharedFolderController extends Controller
         }
 
         if ($isDownload) {
-            return Storage::disk('local')->download(
-                $version->file_path,
+            return $secureStorage->downloadResponse(
+                $relativePath,
                 $downloadName,
                 [
                     'X-Content-Type-Options' => 'nosniff',
                     'Content-Type' => $isHtml ? 'application/octet-stream' : $streamMime,
-                ]
+                ],
+                $request
             );
         }
 
@@ -412,14 +422,13 @@ class SharedFolderController extends Controller
             'Content-Type' => $streamMime,
             'Accept-Ranges' => 'bytes',
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => 'inline; filename="' . $downloadName . '"',
         ];
         if ($isVideo) {
             $inlineHeaders['Content-Security-Policy'] = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'";
             $inlineHeaders['Cross-Origin-Resource-Policy'] = 'same-origin';
         }
 
-        return response()->file($path, $inlineHeaders);
+        return $secureStorage->streamResponse($relativePath, $request, $inlineHeaders, false, $downloadName);
     }
 
     /**
@@ -447,8 +456,9 @@ class SharedFolderController extends Controller
             ->where('document_id', $document->id)
             ->firstOrFail();
 
+        $secureStorage = app(\App\Services\SecureStorageService::class);
         $currentVersion = $attachment->currentVersion;
-        if (!$currentVersion || !Storage::disk('local')->exists($currentVersion->file_path)) {
+        if (!$currentVersion || !$secureStorage->exists($currentVersion->file_path)) {
             abort(404, 'Ek belge dosyası sunucuda bulunamadı.');
         }
 
@@ -473,10 +483,16 @@ class SharedFolderController extends Controller
             'user_agent' => $request->userAgent(),
         ]);
 
-        return Storage::disk('local')->download(
+        $attMime = $secureStorage->resolveMimeType($currentVersion->file_path, $currentVersion->mime_type, $currentVersion->original_name);
+
+        return $secureStorage->downloadResponse(
             $currentVersion->file_path,
             $currentVersion->original_name ?? $attachment->title,
-            ['X-Content-Type-Options' => 'nosniff']
+            [
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Type' => $attMime,
+            ],
+            $request
         );
     }
 
@@ -539,19 +555,21 @@ class SharedFolderController extends Controller
             abort(500, 'ZIP arşivi oluşturulamadı.');
         }
 
+        $secureStorage = app(\App\Services\SecureStorageService::class);
         $addedCount = 0;
         $usedPaths = [];
+        $decryptedZipTemps = [];
 
         try {
             foreach ($documents as $doc) {
                 $version = $doc->currentVersion;
-                if (!$version || !Storage::disk('local')->exists($version->file_path)) {
+                if (!$version || !$secureStorage->exists($version->file_path)) {
                     continue;
                 }
 
-                $physicalPath = Storage::disk('local')->path($version->file_path);
-                $mimeType = Storage::disk('local')->mimeType($version->file_path) ?: ($version->mime_type ?? 'application/octet-stream');
-                $ext = pathinfo($physicalPath, PATHINFO_EXTENSION);
+                $relativePath = (string) $version->file_path;
+                $mimeType = $secureStorage->resolveMimeType($relativePath, $version->mime_type, $version->original_file_name);
+                $ext = pathinfo($relativePath, PATHINFO_EXTENSION);
                 $isUdf = $udfParser->isUdfFile($version->file_path, $version->original_file_name, $version->mime_type);
                 if ($isUdf) {
                     $ext = 'udf';
@@ -591,13 +609,17 @@ class SharedFolderController extends Controller
                         $tmp = null;
                         try {
                             $wm = sprintf('Dış Erişim: %s - IP: %s - Tarih: %s', $share->email, $request->ip(), now()->format('d.m.Y H:i'));
-                            $src = $physicalPath;
                             if ($binary !== null) {
                                 $tmp = tempnam(sys_get_temp_dir(), 'dms_fzip_dlp_');
                                 file_put_contents($tmp, $binary);
-                                $src = $tmp;
+                                $binary = $watermarkService->applyWatermark($tmp, $mimeType, $wm);
+                            } else {
+                                $binary = $secureStorage->withDecryptedTempFile(
+                                    $relativePath,
+                                    fn (string $decryptedPath) => $watermarkService->applyWatermark($decryptedPath, $mimeType, $wm),
+                                    $ext
+                                );
                             }
-                            $binary = $watermarkService->applyWatermark($src, $mimeType, $wm);
                         } catch (\Exception $e) {
                             Log::error('Klasör ZIP DLP Filigran Hatası (atlandı): ' . $e->getMessage(), ['document_id' => $doc->id]);
                             continue;
@@ -611,13 +633,23 @@ class SharedFolderController extends Controller
 
                 if ($binary !== null) {
                     $zip->addFromString($uniqueEntry, $binary);
+                } elseif ($secureStorage->isEncrypted($relativePath)) {
+                    $decTemp = $secureStorage->resolveTempDirectory() . DIRECTORY_SEPARATOR . 'dms_fzip_' . bin2hex(random_bytes(10)) . ($ext ? ('.' . $ext) : '.tmp');
+                    $secureStorage->decryptToPath($relativePath, $decTemp);
+                    $decryptedZipTemps[] = $decTemp;
+                    $zip->addFile($decTemp, $uniqueEntry);
                 } else {
-                    $zip->addFile($physicalPath, $uniqueEntry);
+                    $zip->addFile($secureStorage->absolutePath($relativePath), $uniqueEntry);
                 }
                 $addedCount++;
             }
         } finally {
             $zip->close();
+            foreach ($decryptedZipTemps as $decTmp) {
+                if (is_file($decTmp)) {
+                    @unlink($decTmp);
+                }
+            }
         }
 
         if ($addedCount === 0) {

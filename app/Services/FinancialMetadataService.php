@@ -25,6 +25,7 @@ class FinancialMetadataService
         'iso_origin',
         'iso_external_source',
         'iso_standards',
+        'iso_standards_excluded',
     ];
 
     /**
@@ -109,6 +110,19 @@ class FinancialMetadataService
     {
         $metaFilters = $request->query('meta', []);
         if (is_array($metaFilters)) {
+            $exactFieldKeys = [];
+            if ($request->filled('document_type_id')) {
+                $dt = DocumentType::find((int) $request->query('document_type_id'));
+                if ($dt && is_array($dt->custom_fields)) {
+                    foreach ($dt->custom_fields as $f) {
+                        $fType = strtolower((string) ($f['type'] ?? 'text'));
+                        if (in_array($fType, ['user', 'select'], true) && !empty($f['name'])) {
+                            $exactFieldKeys[(string) $f['name']] = $fType;
+                        }
+                    }
+                }
+            }
+
             foreach ($metaFilters as $rawKey => $rawValue) {
                 $key = $this->sanitizeKey((string) $rawKey);
                 $val = trim((string) $rawValue);
@@ -117,12 +131,18 @@ class FinancialMetadataService
                 }
 
                 $jsonPath = '$."' . $key . '"';
-                $likeVal = '%' . mb_strtolower($val, 'UTF-8') . '%';
-
-                $query->whereRaw(
-                    'JSON_VALID(metadata) AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(metadata, ?))) LIKE ?',
-                    [$jsonPath, $likeVal]
-                );
+                if (isset($exactFieldKeys[$key])) {
+                    $query->whereRaw(
+                        'JSON_VALID(metadata) AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(metadata, ?)))) = ?',
+                        [$jsonPath, mb_strtolower($val, 'UTF-8')]
+                    );
+                } else {
+                    $likeVal = '%' . mb_strtolower($val, 'UTF-8') . '%';
+                    $query->whereRaw(
+                        'JSON_VALID(metadata) AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(metadata, ?))) LIKE ?',
+                        [$jsonPath, $likeVal]
+                    );
+                }
             }
         }
 

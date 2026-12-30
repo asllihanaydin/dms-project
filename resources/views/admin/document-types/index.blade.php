@@ -332,24 +332,27 @@
             const nameValue = data ? (data.name || '') : '';
             const typeValue = data ? (data.type || 'text') : 'text';
             const placeholderValue = data ? (data.placeholder || '') : '';
+            const optionsValue = (data && Array.isArray(data.options)) ? data.options.join(', ') : '';
             const isRequired = (data && data.required) ? 'checked' : '';
             const autoSlug = data ? 'false' : 'true';
             const idx = fieldIndex++;
 
             row.innerHTML = `
-                <div style="display: grid; grid-template-columns: 1.5fr 1.3fr 1fr auto auto; gap: 8px; align-items: center;">
+                <div style="display: grid; grid-template-columns: 1.5fr 1.2fr 1.15fr auto auto; gap: 8px; align-items: center;">
                     <input type="text" name="custom_fields[${idx}][label]" class="form-control label-input"
-                        value="${escapeHtml(labelValue)}" placeholder="Görünen Ad (Örn: Tutar)" required
+                        value="${escapeHtml(labelValue)}" placeholder="Görünen Ad (Örn: Sözleşme Türü)" required
                         style="padding: 7px 9px; font-size: 0.82rem; border-radius: 6px; border: 1px solid #cbd5e1;">
                     <input type="text" name="custom_fields[${idx}][name]" class="form-control key-input"
                         value="${escapeHtml(nameValue)}" placeholder="sistem_anahtari" required data-auto="${autoSlug}"
                         style="padding: 7px 9px; font-size: 0.82rem; border-radius: 6px; border: 1px solid #cbd5e1; font-family: monospace; background: #f1f5f9;">
-                    <select name="custom_fields[${idx}][type]" class="form-control"
+                    <select name="custom_fields[${idx}][type]" class="form-control type-select"
                         style="padding: 7px 8px; font-size: 0.82rem; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff;">
                         <option value="text" ${typeValue === 'text' ? 'selected' : ''}>Kısa Metin</option>
                         <option value="number" ${typeValue === 'number' ? 'selected' : ''}>Sayısal</option>
                         <option value="date" ${typeValue === 'date' ? 'selected' : ''}>Tarih</option>
                         <option value="textarea" ${typeValue === 'textarea' ? 'selected' : ''}>Uzun Metin</option>
+                        <option value="select" ${typeValue === 'select' ? 'selected' : ''}>Açılır Liste (Seçenekli)</option>
+                        <option value="user" ${typeValue === 'user' ? 'selected' : ''}>Personel Seçici (MYS)</option>
                     </select>
                     <label title="Zorunlu Alan" style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.76rem; font-weight: 600; color: #334155; cursor: pointer; white-space: nowrap;">
                         <input type="checkbox" name="custom_fields[${idx}][required]" value="1" ${isRequired}
@@ -358,6 +361,12 @@
                     </label>
                     <button type="button" class="btn btn-sm btn-outline-danger remove-field-btn" title="Alanı Kaldır"
                         style="padding: 4px 8px; font-weight: 700;">&times;</button>
+                </div>
+                <div class="options-wrap" style="margin-top: 6px; display: ${typeValue === 'select' ? 'block' : 'none'};">
+                    <input type="text" name="custom_fields[${idx}][options_text]" class="form-control options-input"
+                        value="${escapeHtml(optionsValue)}"
+                        placeholder="Liste seçenekleri (virgülle ayırın — Örn: Belirsiz Süreli, Belirli Süreli, Kısmi Süreli, Stajyer)"
+                        style="width: 100%; padding: 6px 9px; font-size: 0.78rem; border-radius: 6px; border: 1px solid #93c5fd; background: #eff6ff;">
                 </div>
                 <div style="margin-top: 6px;">
                     <input type="text" name="custom_fields[${idx}][placeholder]" class="form-control"
@@ -370,6 +379,8 @@
 
             const currentLabel = row.querySelector('.label-input');
             const currentKey = row.querySelector('.key-input');
+            const currentType = row.querySelector('.type-select');
+            const optionsWrap = row.querySelector('.options-wrap');
 
             currentLabel.addEventListener('input', function () {
                 if (currentKey.getAttribute('data-auto') === 'true') {
@@ -377,6 +388,11 @@
                 }
             });
             currentKey.addEventListener('input', () => currentKey.setAttribute('data-auto', 'false'));
+            if (currentType && optionsWrap) {
+                currentType.addEventListener('change', function () {
+                    optionsWrap.style.display = this.value === 'select' ? 'block' : 'none';
+                });
+            }
             row.querySelector('.remove-field-btn').addEventListener('click', () => row.remove());
         };
 

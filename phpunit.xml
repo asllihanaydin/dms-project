@@ -31,5 +31,8 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="DMS_FILE_ENCRYPTION_ENABLED" value="true"/>
+        <env name="DMS_FILE_ENCRYPTION_KEY_ID" value="1"/>
+        <env name="DMS_FILE_ENCRYPTION_KEY" value="base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="/>
     </php>
 </phpunit>
