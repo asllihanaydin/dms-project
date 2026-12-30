@@ -39,8 +39,9 @@ class ApprovalCenterController extends Controller
         $isAdmin = $user->hasAnyRole(['Super Admin', 'Admin']);
         $scopeAll = $isAdmin && $request->boolean('all');
 
-        // 1. BENDEN ONAY BEKLEYENLER (Vekaletler Dahil, Gerçek Bekleme Süreli)
+        // 1. BENDEN ONAY BEKLEYENLER (Vekaletler Dahil, Kasa Kapsamı Sıkı Filtreli)
         $proxyForIds = $user->getActiveDelegatorIds() ?? [];
+        $vaultProxyForIds = $user->getActiveVaultDelegatorIds();
         $allIdsToCheck = array_values(array_unique(array_merge([$user->id], $proxyForIds)));
 
         $rawPending = DocumentApproval::with([
@@ -58,9 +59,16 @@ class ApprovalCenterController extends Controller
             })
             ->get();
 
-        // Yalnızca sırası gerçekten bu adıma gelmiş (önceki adımları onaylanmış) olanlar
-        $actionableAll = $rawPending->filter(function (DocumentApproval $approval) {
+        // Yalnızca sırası gerçekten bu adıma gelmiş VE vekalet kapsamı uygun (Kasa kalkanlı) olanlar
+        $actionableAll = $rawPending->filter(function (DocumentApproval $approval) use ($user, $vaultProxyForIds) {
             if (!$approval->document) {
+                return false;
+            }
+            if (
+                (int) $approval->user_id !== (int) $user->id
+                && $approval->document->requires_vault
+                && !in_array((int) $approval->user_id, $vaultProxyForIds, true)
+            ) {
                 return false;
             }
             return $approval->document->approvals
@@ -116,20 +124,74 @@ class ApprovalCenterController extends Controller
             })->values();
         }
 
-        // 2. BAŞLATTIĞIM / TAKİP ETTİĞİM ONAYLAR
-        $startedDocIds = AuditLog::where('user_id', $user->id)
+        // 2. BAŞLATTIĞIM / TAKİP ETTİĞİM ONAYLAR (Vekalet Kapsamı ve Kasa Kalkanı Dahil)
+        $ownStartedDocIds = AuditLog::where('user_id', $user->id)
             ->where('event', 'workflow_started')
             ->where('auditable_type', Document::class)
             ->pluck('auditable_id')
             ->unique()
             ->all();
 
+        $nonVaultProxyStartedDocIds = !empty($proxyForIds)
+            ? AuditLog::whereIn('user_id', $proxyForIds)
+                ->where('event', 'workflow_started')
+                ->where('auditable_type', Document::class)
+                ->pluck('auditable_id')
+                ->unique()
+                ->all()
+            : [];
+
+        $vaultProxyStartedDocIds = !empty($vaultProxyForIds)
+            ? AuditLog::whereIn('user_id', $vaultProxyForIds)
+                ->where('event', 'workflow_started')
+                ->where('auditable_type', Document::class)
+                ->pluck('auditable_id')
+                ->unique()
+                ->all()
+            : [];
+
         $baseInitiatedQuery = Document::query()->whereHas('approvals');
         if (!$scopeAll) {
-            $baseInitiatedQuery->where(function ($sub) use ($user, $startedDocIds) {
+            $vaultLevels = Document::VAULT_PRIVACY_LEVELS;
+            $baseInitiatedQuery->where(function ($sub) use (
+                $user,
+                $proxyForIds,
+                $vaultProxyForIds,
+                $ownStartedDocIds,
+                $nonVaultProxyStartedDocIds,
+                $vaultProxyStartedDocIds,
+                $vaultLevels
+            ) {
+                // Kullanıcının kendi yüklediği / başlattığı tüm belgeler
                 $sub->whereHas('versions', fn ($v) => $v->where('created_by', $user->id));
-                if (!empty($startedDocIds)) {
-                    $sub->orWhereIn('id', $startedDocIds);
+                if (!empty($ownStartedDocIds)) {
+                    $sub->orWhereIn('id', $ownStartedDocIds);
+                }
+
+                // Standart vekalet verenlerin kasa-dışı belgeleri
+                if (!empty($proxyForIds)) {
+                    $sub->orWhere(function ($nvQ) use ($proxyForIds, $nonVaultProxyStartedDocIds, $vaultLevels) {
+                        $nvQ->whereNotIn('privacy_level', $vaultLevels)
+                            ->where(function ($inner) use ($proxyForIds, $nonVaultProxyStartedDocIds) {
+                                $inner->whereHas('versions', fn ($v) => $v->whereIn('created_by', $proxyForIds));
+                                if (!empty($nonVaultProxyStartedDocIds)) {
+                                    $inner->orWhereIn('id', $nonVaultProxyStartedDocIds);
+                                }
+                            });
+                    });
+                }
+
+                // Kasa dahil vekalet verenlerin Çok Gizli belgeleri
+                if (!empty($vaultProxyForIds)) {
+                    $sub->orWhere(function ($vQ) use ($vaultProxyForIds, $vaultProxyStartedDocIds, $vaultLevels) {
+                        $vQ->whereIn('privacy_level', $vaultLevels)
+                            ->where(function ($inner) use ($vaultProxyForIds, $vaultProxyStartedDocIds) {
+                                $inner->whereHas('versions', fn ($v) => $v->whereIn('created_by', $vaultProxyForIds));
+                                if (!empty($vaultProxyStartedDocIds)) {
+                                    $inner->orWhereIn('id', $vaultProxyStartedDocIds);
+                                }
+                            });
+                    });
                 }
             });
         }
@@ -287,12 +349,17 @@ class ApprovalCenterController extends Controller
         $userId = (int) Auth::id();
         $ip = $request->ip() ?? '0.0.0.0';
         $ua = $request->userAgent() ?? 'Unknown';
+        $vaultUnlocked = app(\App\Services\VaultService::class)->isVaultUnlocked();
 
         $successCount = 0;
         $errors = [];
 
         $documents = Document::whereIn('id', $validated['document_ids'])->get();
         foreach ($documents as $doc) {
+            if ($doc->requires_vault && !$vaultUnlocked) {
+                $errors[] = "{$doc->document_number}: Çok Gizli belge — toplu onay için önce Kasa şifrenizi doğrulamanız gerekir.";
+                continue;
+            }
             try {
                 $this->approvalService->approveDocument($doc, $userId, $ip, $ua);
                 $successCount++;
@@ -327,9 +394,10 @@ class ApprovalCenterController extends Controller
             return back()->with('warning', 'Bu belge şu anda onay bekleyen durumda değil.');
         }
 
-        // Yetki kontrolü: belgeyi yükleyen, akışı başlatan veya Admin/Super Admin
-        $isUploader = $document->versions()->where('created_by', $sender->id)->exists();
-        $isStarter = AuditLog::where('user_id', $sender->id)
+        // Yetki kontrolü: belgeyi yükleyen, akışı başlatan (veya bu belge kapsamındaki aktif vekilleri) ya da Admin/Super Admin
+        $remindActorIds = array_merge([$sender->id], $sender->getActiveDelegatorIdsForDocument($document));
+        $isUploader = $document->versions()->whereIn('created_by', $remindActorIds)->exists();
+        $isStarter = AuditLog::whereIn('user_id', $remindActorIds)
             ->where('event', 'workflow_started')
             ->where('auditable_type', Document::class)
             ->where('auditable_id', $document->id)
@@ -366,10 +434,11 @@ class ApprovalCenterController extends Controller
             if ($app->user && $app->user->is_active) {
                 $recipients->push($app->user);
             }
-            // Asıl onaycının aktif vekili varsa ona da hatırlatma ilet
+            // Asıl onaycının aktif vekili varsa (Kasa belgesi ise yalnızca include_strictly_confidential=true olanlara) hatırlatma ilet
             $activeProxies = UserDelegation::with('proxy')
                 ->where('delegator_id', $app->user_id)
                 ->where('is_active', true)
+                ->when($document->requires_vault, fn ($q) => $q->where('include_strictly_confidential', true))
                 ->where('start_date', '<=', now())
                 ->where('end_date', '>=', now())
                 ->get();

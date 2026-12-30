@@ -6,12 +6,53 @@ use App\Models\Document;
 use App\Models\DocumentApproval;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Models\UserDelegation;
 use App\Notifications\WorkflowActionRequired; // Bildirim sınıfımızı import ettik
 use Illuminate\Support\Facades\DB;
 use Exception;
 
 class DocumentApprovalService
 {
+    /**
+     * Asıl onaycılara VE onların aktif (belge kasa kapsamına uygun) vekillerine tekilleştirilmiş bildirim gönderir.
+     *
+     * @param iterable<int, User> $approvers
+     */
+    public function notifyApproversWithActiveProxies(Document $document, iterable $approvers, string $type = 'pending_your_approval'): void
+    {
+        $recipients = collect();
+
+        foreach ($approvers as $approver) {
+            if ($approver instanceof User && $approver->is_active) {
+                $recipients->push($approver);
+            }
+        }
+
+        if ($recipients->isEmpty()) {
+            return;
+        }
+
+        $delegatorIds = $recipients->pluck('id')->unique()->values()->all();
+
+        $activeDelegations = UserDelegation::with('proxy')
+            ->whereIn('delegator_id', $delegatorIds)
+            ->where('is_active', true)
+            ->when($document->requires_vault, fn ($q) => $q->where('include_strictly_confidential', true))
+            ->where('start_date', '<=', now())
+            ->where('end_date', '>=', now())
+            ->get();
+
+        foreach ($activeDelegations as $delegation) {
+            if ($delegation->proxy && $delegation->proxy->is_active) {
+                $recipients->push($delegation->proxy);
+            }
+        }
+
+        foreach ($recipients->unique('id') as $recipient) {
+            /** @var User $recipient */
+            $recipient->notify(new WorkflowActionRequired($document, $type));
+        }
+    }
     /**
      * 1. AKIŞI BAŞLAT: Belge için sıralı ve paralel onaycıları (Kontrol Eden / Onaylayan) atar.
      */
@@ -60,11 +101,8 @@ class DocumentApprovalService
             $firstStepUsers = User::whereIn('id', $firstStepUserIds)->get();
         });
 
-        // TRANSACTION BİTTİKTEN SONRA BİLDİRİM FIRLAT:
-        foreach ($firstStepUsers as $user) {
-            /** @var User $user */
-            $user->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
-        }
+        // TRANSACTION BİTTİKTEN SONRA BİLDİRİM FIRLAT (Asıl onaycılar + aktif vekilleri):
+        $this->notifyApproversWithActiveProxies($document, $firstStepUsers, 'pending_your_approval');
     }
 
     /**
@@ -77,15 +115,18 @@ class DocumentApprovalService
         $nextStepUsers = [];
 
         DB::transaction(function () use ($document, $userId, $ip, $userAgent, &$isFullyApproved, &$nextStepUsers) {
-            // --- VEKALET ZIRHI BAŞLANGICI ---
+            // --- VEKALET ZIRHI BAŞLANGICI (Kasa Korumalı Belgelerde Yalnızca Vault-Yetkili Vekalet) ---
             $user = User::find($userId);
-            $proxyForIds = $user->getActiveDelegatorIds();
-            $allIdsToCheck = array_merge([$userId], $proxyForIds); // Kendi ID'm + Vekili Olduğum Kişilerin ID'leri
+            $proxyForIds = $user->getActiveDelegatorIdsForDocument($document);
+            $allIdsToCheck = array_merge([$userId], $proxyForIds); // Kendi ID'm + Bu belgede yetkili vekaletlerim
 
-            // where yerine whereIn kullanıyoruz ki vekalet edilen kişilerin belgelerini de yakalasın
+            // En küçük step_order'dan başla; aynı adımda hem kendi hem vekalet varsa önce kendi onayını işle
             $approval = DocumentApproval::where('document_id', $document->id)
                 ->whereIn('user_id', $allIdsToCheck)
                 ->where('status', 'pending')
+                ->orderBy('step_order', 'asc')
+                ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$userId])
+                ->orderBy('id', 'asc')
                 ->first();
 
             if (!$approval) {
@@ -102,10 +143,13 @@ class DocumentApprovalService
             }
 
             $comment = null;
-            if ($approval->user_id !== $userId) {
+            $isDelegated = (int) $approval->user_id !== (int) $userId;
+            $delegator = null;
+            if ($isDelegated) {
                 // Eğer onayı bekleyen asıl kişi ben değilsem, demek ki vekilim!
-                $delegator = User::find($approval->user_id);
-                $comment = "[VEKALETEN ONAY] {$user->name}, bu işlemi izinde olan {$delegator->name} adına gerçekleştirmiştir.";
+                $delegator = User::withTrashed()->find($approval->user_id);
+                $delegatorName = $delegator?->name ?? ('Kullanıcı #' . $approval->user_id);
+                $comment = "[VEKALETEN ONAY] {$user->name}, bu işlemi izinde olan {$delegatorName} adına gerçekleştirmiştir.";
             }
 
             $approval->update([
@@ -114,12 +158,21 @@ class DocumentApprovalService
                 'action_date' => now()
             ]);
 
+            $auditPayload = [
+                'step' => $approval->step_order,
+                'is_delegated' => $isDelegated,
+            ];
+            if ($isDelegated) {
+                $auditPayload['delegated_for_user_id'] = (int) $approval->user_id;
+                $auditPayload['delegated_for_user_name'] = $delegator?->name;
+            }
+
             AuditLog::create([
                 'user_id' => $userId,
                 'event' => 'document_approved',
                 'auditable_type' => Document::class,
                 'auditable_id' => $document->id,
-                'new_values' => ['step' => $approval->step_order],
+                'new_values' => $auditPayload,
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,
             ]);
@@ -147,12 +200,20 @@ class DocumentApprovalService
                 }
 
                 if ($autoPublish) {
+                    $publishPayload = [
+                        'version' => $latestVersion?->version_number ?? '1.0',
+                        'is_delegated' => $isDelegated,
+                    ];
+                    if ($isDelegated) {
+                        $publishPayload['delegated_for_user_id'] = (int) $approval->user_id;
+                        $publishPayload['delegated_for_user_name'] = $delegator?->name;
+                    }
                     AuditLog::create([
                         'user_id' => $userId,
                         'event' => 'document_published',
                         'auditable_type' => Document::class,
                         'auditable_id' => $document->id,
-                        'new_values' => ['version' => $latestVersion?->version_number ?? '1.0'],
+                        'new_values' => $publishPayload,
                         'ip_address' => $ip,
                         'user_agent' => $userAgent,
                     ]);
@@ -192,16 +253,14 @@ class DocumentApprovalService
             if ($owner) {
                 $owner->notify(new WorkflowActionRequired($document, 'approved'));
             }
-            // Belge tamamen onaylandı ve 'published' statüsüne geçti. 
+            // Belge tamamen onaylandı ve 'published' statüsüne geçti.
             // Artık yapay zeka bu belgeyi okuyup "kurumsal hafızasına" alabilir.
             if ($document->currentVersion) {
                 \Illuminate\Support\Facades\Log::emergency("TETİKLEYİCİ KONTROLÜ: Belge onaylandı, Job şimdi kuyruğa gönderilecek. Document ID: " . $document->id);
                 \App\Jobs\ProcessDocumentForRAGJob::dispatch($document->currentVersion);
             }
         } elseif (count($nextStepUsers) > 0) {
-            foreach ($nextStepUsers as $nextUser) {
-                $nextUser->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
-            }
+            $this->notifyApproversWithActiveProxies($document, $nextStepUsers, 'pending_your_approval');
         }
     }
 
@@ -214,18 +273,24 @@ class DocumentApprovalService
 
         DB::transaction(function () use ($document, $userId, $comment, $ip, $userAgent, &$owner) {
             $user = User::find($userId);
-            $proxyForIds = $user->getActiveDelegatorIds();
+            $proxyForIds = $user->getActiveDelegatorIdsForDocument($document);
             $allIdsToCheck = array_merge([$userId], $proxyForIds);
 
             $approval = DocumentApproval::where('document_id', $document->id)
                 ->whereIn('user_id', $allIdsToCheck)
                 ->where('status', 'pending')
+                ->orderBy('step_order', 'asc')
+                ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$userId])
+                ->orderBy('id', 'asc')
                 ->firstOrFail();
 
-            // --- VEKALET NOTUNU YORUMA EKLE ---
-            if ($approval->user_id !== $userId) {
-                $delegator = User::find($approval->user_id);
-                $comment = "[VEKALETEN RED] {$user->name}, bu işlemi {$delegator->name} adına reddetti.\nSebep: " . $comment;
+            // --- VEKALET NOTUNU YORUMA VE AUDIT LOG'A EKLE ---
+            $isDelegated = (int) $approval->user_id !== (int) $userId;
+            $delegator = null;
+            if ($isDelegated) {
+                $delegator = User::withTrashed()->find($approval->user_id);
+                $delegatorName = $delegator?->name ?? ('Kullanıcı #' . $approval->user_id);
+                $comment = "[VEKALETEN RED] {$user->name}, bu işlemi {$delegatorName} adına reddetti.\nSebep: " . $comment;
             }
 
             $approval->update([
@@ -236,12 +301,22 @@ class DocumentApprovalService
 
             $document->updateQuietly(['status' => 'rejected']);
 
+            $rejectAuditPayload = [
+                'step' => $approval->step_order,
+                'comment' => $comment,
+                'is_delegated' => $isDelegated,
+            ];
+            if ($isDelegated) {
+                $rejectAuditPayload['delegated_for_user_id'] = (int) $approval->user_id;
+                $rejectAuditPayload['delegated_for_user_name'] = $delegator?->name;
+            }
+
             AuditLog::create([
                 'user_id' => $userId,
                 'event' => 'document_rejected',
                 'auditable_type' => Document::class,
                 'auditable_id' => $document->id,
-                'new_values' => ['comment' => $comment],
+                'new_values' => $rejectAuditPayload,
                 'ip_address' => $ip,
                 'user_agent' => $userAgent,
             ]);

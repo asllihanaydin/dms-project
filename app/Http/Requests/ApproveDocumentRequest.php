@@ -13,8 +13,8 @@ class ApproveDocumentRequest extends FormRequest
         $document = $this->route('document');
         $user = Auth::user();
 
-        // 1. Genişletilmiş Kimlik: Kendi ID'm + Vekili olduğum kişilerin ID'leri
-        $allIdsToCheck = array_merge([$user->id], $user->getActiveDelegatorIds());
+        // 1. Genişletilmiş Kimlik: Kendi ID'm + bu belge kapsamındaki aktif vekalet veren ID'leri
+        $allIdsToCheck = array_merge([$user->id], $user->getActiveDelegatorIdsForDocument($document));
 
         // 2. Bu belgede, bu kullanıcılardan birinin "bekleyen" bir onayı var mı?
         return DocumentApproval::where('document_id', $document->id)

@@ -27,6 +27,7 @@ class FolderPolicy
     {
         // 0. VEKALET KİMLİK KARTLARI VE RAM HAZIRLIĞI
         $delegatorIds = $user->getActiveDelegatorIds();
+        $allUserIds = array_values(array_unique(array_merge([$user->id], $delegatorIds)));
         $delegators = collect(); // Standartta boş koleksiyon
 
         if (!empty($delegatorIds)) {
@@ -35,27 +36,29 @@ class FolderPolicy
 
             // =========================================================================
             // PIPELINE HALKASI 0: VEKALET MİRASI (DELEGATOR GLOBAL BYPASS)
+            // GÜVENLİK ZIRHI: Admin/Super Admin vekaleti klasör silme/yönetme (can_manage)
+            // yetkisini miras vermez; yalnızca görüntüleme, yükleme ve alt klasör açmayı açar.
             // =========================================================================
-            $hasAdminOrGodDelegator = $delegators->contains(function (User $d) use ($permissionColumn) {
-                $hasGlobalView = false;
+            if ($permissionColumn !== 'can_manage') {
+                $hasAdminOrGodDelegator = $delegators->contains(function (User $d) use ($permissionColumn) {
+                    $hasGlobalView = false;
 
-                // Sadece görüntüleme (view) isteği varsa, vekalet verenin view_all yetkisine bak
-                if ($permissionColumn === 'can_view') {
-                    try {
-                        $hasGlobalView = $d->hasPermissionTo('document.view_all');
-                    } catch (\Exception $e) {
-                        // Spatie izni henüz oluşturulmamışsa sessizce yut
+                    // Sadece görüntüleme (view) isteği varsa, vekalet verenin view_all yetkisine bak
+                    if ($permissionColumn === 'can_view') {
+                        try {
+                            $hasGlobalView = $d->hasPermissionTo('document.view_all');
+                        } catch (\Exception $e) {
+                            // Spatie izni henüz oluşturulmamışsa sessizce yut
+                        }
                     }
+
+                    // Vekalet veren kişi Admin ise (veya klasör görüntüleme için view_all varsa) TRUE dön
+                    return $d->hasAnyRole(['Super Admin', 'Admin']) || $hasGlobalView;
+                });
+
+                if ($hasAdminOrGodDelegator) {
+                    return true;
                 }
-
-                // Vekalet veren kişi Admin ise (veya klasör görüntüleme için view_all varsa) TRUE dön
-                return $d->hasAnyRole(['Super Admin', 'Admin']) || $hasGlobalView;
-            });
-
-            // Eğer vekalet veren kişi Tanrı/Admin modundaysa, aşağıdaki matris/departman
-            // kontrolleriyle sunucuyu hiç yormadan DOĞRUDAN kapıları aç!
-            if ($hasAdminOrGodDelegator) {
-                return true;
             }
         }
 
@@ -68,6 +71,7 @@ class FolderPolicy
 
         // =========================================================================
         // PIPELINE HALKASI 1: İSTİSNA KULLANICI (GRANULAR ACL) DOĞRULAMASI
+        // can_manage yalnızca kullanıcının kendi istisna iznine, diğerleri vekalet verene de bakar.
         // =========================================================================
         $accessLevelMap = [
             'can_view' => ['read', 'upload', 'manage'],
@@ -76,11 +80,14 @@ class FolderPolicy
             'can_manage' => ['manage']
         ];
 
-        $specificPermission = $folder->specificUsers()->where('user_id', $user->id)->first();
-        if ($specificPermission) {
+        $aclUserIds = $permissionColumn === 'can_manage' ? [$user->id] : $allUserIds;
+        $specificPermissions = $folder->specificUsers()->whereIn('user_id', $aclUserIds)->get();
+        if ($specificPermissions->isNotEmpty()) {
             $allowedLevels = $accessLevelMap[$permissionColumn] ?? [];
-            if (in_array($specificPermission->pivot->access_level, $allowedLevels)) {
-                return true; // İstisna Kullanıcı tanımlanmış. Tüm kuralları ezer!
+            foreach ($specificPermissions as $specificPermission) {
+                if (in_array($specificPermission->pivot->access_level, $allowedLevels, true)) {
+                    return true; // İstisna Kullanıcı tanımlanmış. Tüm kuralları ezer!
+                }
             }
         }
 

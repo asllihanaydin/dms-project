@@ -108,6 +108,22 @@
                         </div>
                     </div>
 
+                    <div style="margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa;">
+                        <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="include_strictly_confidential" value="1"
+                                {{ old('include_strictly_confidential') ? 'checked' : '' }}
+                                style="margin-top: 3px; width: 16px; height: 16px; accent-color: #b91c1c; flex-shrink: 0;">
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.88rem; color: #9a3412;">
+                                    🔐 {{ __('Çok Gizli (Kasa Korumalı) belgelere erişim ve onay yetkisini de dahil et') }}
+                                </div>
+                                <div style="font-size: 0.78rem; color: #7c2d12; margin-top: 3px; line-height: 1.45;">
+                                    {{ __('Varsayılan olarak kapalıdır. İşaretlenmezse vekiliniz Çok Gizli / Yönetim Kurulu belgelerinizi göremez ve onaylayamaz. İşaretlerseniz vekiliniz kendi kasa şifresiyle bu belgelere erişebilir (tüm erişimler vekilin kendi adıyla loglanır ve filigranlanır; kendi kasa şifreniz asla paylaşılmaz).') }}
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+
                     <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
                         <button type="submit" class="btn btn-primary" style="font-weight: 700; padding: 10px 20px;">
                             ➕ {{ __('Vekaleti Başlat') }}
@@ -123,6 +139,7 @@
                                 <th>{{ __('Vekil Personel') }}</th>
                                 <th>{{ __('Tarih Aralığı') }}</th>
                                 <th>{{ __('Sebep') }}</th>
+                                <th>{{ __('Kapsam') }}</th>
                                 <th>{{ __('Durum') }}</th>
                                 <th style="text-align: right;">{{ __('İşlem') }}</th>
                             </tr>
@@ -147,6 +164,13 @@
                                         <div style="color: #64748b; font-size: 0.76rem;">→ {{ $del->end_date->format('d.m.Y H:i') }}</div>
                                     </td>
                                     <td>{{ $del->reason ?: '-' }}</td>
+                                    <td style="white-space: nowrap;">
+                                        @if ($del->include_strictly_confidential)
+                                            <span class="badge" style="background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;">🔐 {{ __('Çok Gizli Dahil') }}</span>
+                                        @else
+                                            <span class="badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;">🛡️ {{ __('Standart (Kasa Hariç)') }}</span>
+                                        @endif
+                                    </td>
                                     <td>
                                         @if ($isCancelled)
                                             <span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;">⛔ {{ __('İptal Edildi') }}</span>
@@ -174,7 +198,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="5" style="text-align: center; color: #64748b; padding: 28px;">
+                                    <td colspan="6" style="text-align: center; color: #64748b; padding: 28px;">
                                         {{ __('Henüz kimseye vekalet vermediniz.') }}
                                     </td>
                                 </tr>
@@ -199,6 +223,7 @@
                                 <th>{{ __('Yetkiyi Devreden (Asıl Sahip)') }}</th>
                                 <th>{{ __('Tarih Aralığı') }}</th>
                                 <th>{{ __('Sebep') }}</th>
+                                <th>{{ __('Kapsam') }}</th>
                                 <th>{{ __('Durum') }}</th>
                             </tr>
                         </thead>
@@ -221,6 +246,13 @@
                                         <div style="color: #64748b; font-size: 0.76rem;">→ {{ $rec->end_date->format('d.m.Y H:i') }}</div>
                                     </td>
                                     <td>{{ $rec->reason ?: '-' }}</td>
+                                    <td style="white-space: nowrap;">
+                                        @if ($rec->include_strictly_confidential)
+                                            <span class="badge" style="background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;">🔐 {{ __('Çok Gizli Dahil') }}</span>
+                                        @else
+                                            <span class="badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;">🛡️ {{ __('Standart (Kasa Hariç)') }}</span>
+                                        @endif
+                                    </td>
                                     <td>
                                         @if ($recCancelled)
                                             <span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;">⛔ {{ __('İptal Edildi') }}</span>
@@ -235,7 +267,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="4" style="text-align: center; color: #64748b; padding: 28px;">
+                                    <td colspan="5" style="text-align: center; color: #64748b; padding: 28px;">
                                         {{ __('Şu anda kimsenin vekili değilsiniz.') }}
                                     </td>
                                 </tr>
@@ -261,6 +293,7 @@
                                     <th>{{ __('Vekil Personel') }}</th>
                                     <th>{{ __('Tarih Aralığı') }}</th>
                                     <th>{{ __('Sebep') }}</th>
+                                    <th>{{ __('Kapsam') }}</th>
                                     <th>{{ __('Durum') }}</th>
                                     <th style="text-align: right;">{{ __('İşlem') }}</th>
                                 </tr>
@@ -285,6 +318,13 @@
                                             <div style="color: #64748b; font-size: 0.76rem;">→ {{ $admDel->end_date->format('d.m.Y H:i') }}</div>
                                         </td>
                                         <td>{{ $admDel->reason ?: '-' }}</td>
+                                        <td style="white-space: nowrap;">
+                                            @if ($admDel->include_strictly_confidential)
+                                                <span class="badge" style="background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;">🔐 {{ __('Çok Gizli Dahil') }}</span>
+                                            @else
+                                                <span class="badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;">🛡️ {{ __('Standart (Kasa Hariç)') }}</span>
+                                            @endif
+                                        </td>
                                         <td>
                                             @if ($now->gte($admDel->start_date))
                                                 <span class="badge badge-success">🟢 {{ __('Aktif') }}</span>
@@ -293,18 +333,22 @@
                                             @endif
                                         </td>
                                         <td style="text-align: right;">
-                                            <form action="{{ route('profile.delegations.destroy', $admDel->id) }}" method="POST" style="margin: 0;"
-                                                onsubmit="return confirm('{{ __('Bu kullanıcıya ait vekaleti yönetici yetkisiyle sonlandırmak istediğinize emin misiniz?') }}');">
-                                                @csrf
-                                                @method('DELETE')
-                                                <input type="hidden" name="active_tab" value="tab-admin-all">
-                                                <button type="submit" class="btn btn-sm btn-danger">{{ __('Sonlandır') }}</button>
-                                            </form>
+                                            @if (!$admDel->delegator?->hasRole('Super Admin') || auth()->user()->hasRole('Super Admin'))
+                                                <form action="{{ route('profile.delegations.destroy', $admDel->id) }}" method="POST" style="margin: 0;"
+                                                    onsubmit="return confirm('{{ __('Bu kullanıcıya ait vekaleti yönetici yetkisiyle sonlandırmak istediğinize emin misiniz?') }}');">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <input type="hidden" name="active_tab" value="tab-admin-all">
+                                                    <button type="submit" class="btn btn-sm btn-danger">{{ __('Sonlandır') }}</button>
+                                                </form>
+                                            @else
+                                                <span style="font-size: 0.76rem; color: #64748b; font-weight: 600;">🔒 {{ __('Super Admin Korumalı') }}</span>
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" style="text-align: center; color: #64748b; padding: 28px;">
+                                        <td colspan="7" style="text-align: center; color: #64748b; padding: 28px;">
                                             {{ __('Sistemde aktif veya ileri tarihli vekalet bulunmuyor.') }}
                                         </td>
                                     </tr>

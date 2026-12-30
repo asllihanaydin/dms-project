@@ -65,6 +65,20 @@ class Task extends Model
     {
         return $this->users()->wherePivot('role', 'manager');
     }
+
+    /**
+     * Verilen kullanıcı bu görevin yöneticisi mi (Super Admin, doğrudan manager veya aktif vekil)?
+     */
+    public function isManagedBy(User $user): bool
+    {
+        if ($user->hasRole('Super Admin')) {
+            return true;
+        }
+
+        $actorIds = array_values(array_unique(array_merge([$user->id], $user->getActiveDelegatorIds())));
+
+        return $this->managers()->whereIn('user_id', $actorIds)->exists();
+    }
     public function logs()
     {
         return $this->hasMany(TaskLog::class);
@@ -118,35 +132,52 @@ class Task extends Model
      */
     public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, \App\Models\User $user): \Illuminate\Database\Eloquent\Builder
     {
-        // Global Kalkanı Bypass: Super Admin veya tüm işleri görme yetkisi olanlar filtresiz görür
-        if ($user->hasRole('Super Admin') || $user->can('task.view_all')) {
+        $delegatorIds = $user->getActiveDelegatorIds();
+        $delegators = !empty($delegatorIds)
+            ? User::with('roles', 'permissions')->whereIn('id', $delegatorIds)->get()
+            : collect();
+
+        $hasGlobalView = $user->hasRole('Super Admin')
+            || $user->can('task.view_all')
+            || $delegators->contains(fn (User $d) => $d->hasRole('Super Admin') || $d->can('task.view_all'));
+
+        // Global Kalkanı Bypass: Super Admin veya tüm işleri görme yetkisi olanlar (ve aktif vekilleri) filtresiz görür
+        if ($hasGlobalView) {
             return $query;
         }
 
-        // ABAC Koşullu OR Mantığı: Sorguyu güvenli bir alt paranteze alıyoruz (where closure)
-        return $query->where(function (\Illuminate\Database\Eloquent\Builder $q) use ($user) {
-            $q->where('creator_id', $user->id) // a) Süreci başlatan kişiyse görsün
+        $allUserIds = array_values(array_unique(array_merge([$user->id], $delegatorIds)));
+        $allDeptIds = array_values(array_unique(array_filter(array_map(
+            'intval',
+            array_merge([$user->department_id], $delegators->pluck('department_id')->toArray())
+        ))));
 
-                // b) Task'ın şablon departmanı ile kullanıcının departmanı aynıysa görsün
-                ->orWhereHas('template', function (\Illuminate\Database\Eloquent\Builder $t) use ($user) {
-                    $t->where('department_id', $user->department_id);
+        // ABAC Koşullu OR Mantığı (Vekalet destekli): Sorguyu güvenli bir alt paranteze alıyoruz
+        return $query->where(function (\Illuminate\Database\Eloquent\Builder $q) use ($allUserIds, $allDeptIds) {
+            $q->whereIn('creator_id', $allUserIds) // a) Süreci başlatan kişi veya aktif vekili
+
+                // c) Ad-Hoc Proje Ekibinde (users ilişkisinde) kullanıcı veya vekalet vereni varsa görsün
+                ->orWhereHas('users', function (\Illuminate\Database\Eloquent\Builder $u) use ($allUserIds) {
+                    $u->whereIn('users.id', $allUserIds);
                 })
 
-                // c) Ad-Hoc Proje Ekibinde (users ilişkisinde) kullanıcının ID'si varsa görsün
-                ->orWhereHas('users', function (\Illuminate\Database\Eloquent\Builder $u) use ($user) {
-                    $u->where('users.id', $user->id);
-                })
-
-                // d) Şablona atanmış Zorunlu Grupların üyeleri arasında kullanıcı varsa görsün
-                ->orWhereHas('template.mandatoryGroup.members', function (\Illuminate\Database\Eloquent\Builder $m) use ($user) {
-                    $m->where('users.id', $user->id);
+                // d) Şablona atanmış Zorunlu Grupların üyeleri arasında kullanıcı veya vekalet vereni varsa görsün
+                ->orWhereHas('template.mandatoryGroup.members', function (\Illuminate\Database\Eloquent\Builder $m) use ($allUserIds) {
+                    $m->whereIn('users.id', $allUserIds);
                 });
+
+            // b) Task'ın şablon departmanı ile kullanıcının veya vekalet vereninin departmanı aynıysa görsün
+            if (!empty($allDeptIds)) {
+                $q->orWhereHas('template', function (\Illuminate\Database\Eloquent\Builder $t) use ($allDeptIds) {
+                    $t->whereIn('department_id', $allDeptIds);
+                });
+            }
 
             // Opsiyonel Ek Kalkan: Eğer Task modeline direkt bağlı bir 'groups' ilişkisi de tanımlandıysa:
             if (method_exists($this, 'groups')) {
-                $q->orWhereHas('groups', function (\Illuminate\Database\Eloquent\Builder $g) use ($user) {
-                    $g->whereHas('members', function (\Illuminate\Database\Eloquent\Builder $m) use ($user) {
-                        $m->where('users.id', $user->id);
+                $q->orWhereHas('groups', function (\Illuminate\Database\Eloquent\Builder $g) use ($allUserIds) {
+                    $g->whereHas('members', function (\Illuminate\Database\Eloquent\Builder $m) use ($allUserIds) {
+                        $m->whereIn('users.id', $allUserIds);
                     });
                 });
             }

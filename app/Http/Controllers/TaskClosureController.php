@@ -61,7 +61,21 @@ class TaskClosureController extends Controller
             /** @var \App\Models\User $user */
             $user = $request->user();
 
-            \Illuminate\Support\Facades\Notification::send($managers, new \App\Notifications\TaskClosureRequested($task, $user));
+            $recipients = collect($managers);
+            $activeDelegations = \App\Models\UserDelegation::with('proxy')
+                ->whereIn('delegator_id', $managers->pluck('id')->all())
+                ->where('is_active', true)
+                ->where('start_date', '<=', now())
+                ->where('end_date', '>=', now())
+                ->get();
+
+            foreach ($activeDelegations as $del) {
+                if ($del->proxy && $del->proxy->is_active) {
+                    $recipients->push($del->proxy);
+                }
+            }
+
+            \Illuminate\Support\Facades\Notification::send($recipients->unique('id')->values(), new \App\Notifications\TaskClosureRequested($task, $user));
         }
 
         return back()->with('success', '✅ Kapatma talebiniz başarıyla oluşturuldu ve yönetici onayına sunuldu.');
@@ -72,9 +86,9 @@ class TaskClosureController extends Controller
      */
     public function approveClosure(Task $task)
     {
-        $this->authorizeManager($task);
+        $delegatedManager = $this->authorizeManager($task);
 
-        $lastStage = $task->template->stages()->orderBy('sort_order', 'desc')->first();
+        $lastStage = $task->template->stages()->reorder('sort_order', 'desc')->first();
 
         $updateData = ['status' => 'completed'];
 
@@ -85,6 +99,17 @@ class TaskClosureController extends Controller
 
         $task->update($updateData);
 
+        if ($delegatedManager) {
+            $actorName = e(Auth::user()->name);
+            $mgrName = e($delegatedManager->name);
+            \App\Models\TaskLog::create([
+                'task_id'     => $task->id,
+                'user_id'     => Auth::id(),
+                'action'      => 'closure_approved_delegated',
+                'description' => "<strong>[VEKALETEN KAPANIŞ ONAYI]</strong> {$actorName}, bu görevin kapanışını izinde olan proje yöneticisi <strong>{$mgrName}</strong> adına onayladı.",
+            ]);
+        }
+
         return back()->with('success', '🏆 Süreç onaylandı, son sütuna taşındı ve başarıyla arşive kaldırıldı.');
     }
 
@@ -93,12 +118,23 @@ class TaskClosureController extends Controller
      */
     public function rejectClosure(Task $task)
     {
-        $this->authorizeManager($task);
+        $delegatedManager = $this->authorizeManager($task);
 
         $task->update([
             'status' => 'active',
             // İsteğe bağlı: Kapanış evraklarını sıfırlayabilirsin -> 'closure_document_path' => null
         ]);
+
+        if ($delegatedManager) {
+            $actorName = e(Auth::user()->name);
+            $mgrName = e($delegatedManager->name);
+            \App\Models\TaskLog::create([
+                'task_id'     => $task->id,
+                'user_id'     => Auth::id(),
+                'action'      => 'closure_rejected_delegated',
+                'description' => "<strong>[VEKALETEN KAPANIŞ REDDİ]</strong> {$actorName}, bu görevin kapanış talebini izinde olan proje yöneticisi <strong>{$mgrName}</strong> adına reddetti.",
+            ]);
+        }
 
         return back()->with('success', '⛔ Kapatma talebi reddedildi. Süreç tekrar Kanban tahtasına (Aktif) alındı.');
     }
@@ -125,15 +161,27 @@ class TaskClosureController extends Controller
     }
 
     /**
-     * Helper: İşlemi yapan kişi bu Ad-Hoc ekibin Yöneticisi (Manager) mi?
+     * Helper: İşlemi yapan kişi bu Ad-Hoc ekibin Yöneticisi (Manager) veya aktif vekili mi?
+     * Vekaleten işlem yapılıyorsa asıl yönetici User modelini döner, aksi halde null.
      */
-    private function authorizeManager(Task $task)
+    private function authorizeManager(Task $task): ?\App\Models\User
     {
-        $isManager = $task->managers()->where('user_id', Auth::id())->exists();
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
 
-        if (!$isManager && !Auth::user()->hasRole('Super Admin')) {
-            abort(403, 'Güvenlik İhlali: Bu işi sadece projenin atanan Yöneticisi onaylayabilir veya reddedebilir.');
+        if ($user->hasRole('Super Admin') || $task->managers()->where('user_id', $user->id)->exists()) {
+            return null;
         }
+
+        $delegatorIds = $user->getActiveDelegatorIds();
+        if (!empty($delegatorIds)) {
+            $delegatedManager = $task->managers()->whereIn('user_id', $delegatorIds)->first();
+            if ($delegatedManager) {
+                return $delegatedManager;
+            }
+        }
+
+        abort(403, 'Güvenlik İhlali: Bu işi sadece projenin atanan Yöneticisi (veya aktif vekili) onaylayabilir veya reddedebilir.');
     }
     /**
      * GÖREVİ YENİDEN AÇMA (RE-OPEN) MEKANİZMASI

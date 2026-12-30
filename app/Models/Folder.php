@@ -60,11 +60,16 @@ class Folder extends Model
             return $query;
         }
 
-        // 3. "Tüm Belgeleri Gör" yetkisi
-        $hasViewAll = $user->hasPermissionTo('document.view_all') ||
-            $delegators->contains(function (\App\Models\User $d) {
-                return $d->hasPermissionTo('document.view_all');
-            });
+        // 3. "Tüm Belgeleri Gör" yetkisi (Defansif: Spatie izni yoksa 500 fırlatmaz)
+        $safeHasViewAll = static function (\App\Models\User $u): bool {
+            try {
+                return $u->hasPermissionTo('document.view_all');
+            } catch (\Throwable) {
+                return false;
+            }
+        };
+
+        $hasViewAll = $safeHasViewAll($user) || $delegators->contains($safeHasViewAll);
 
         if ($hasViewAll) {
             return $query;

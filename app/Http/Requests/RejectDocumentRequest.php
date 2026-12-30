@@ -16,8 +16,8 @@ class RejectDocumentRequest extends FormRequest
         $document = $this->route('document');
         $user = Auth::user();
 
-        // 1. Genişletilmiş Kimlik (Vekalet Kalkanı)
-        $allIdsToCheck = array_merge([$user->id], $user->getActiveDelegatorIds());
+        // 1. Genişletilmiş Kimlik (Belge gizlilik kapsamlı Vekalet Kalkanı)
+        $allIdsToCheck = array_merge([$user->id], $user->getActiveDelegatorIdsForDocument($document));
 
         // 2. Bu belgede, bu kullanıcılardan birinin "bekleyen" bir onayı var mı?
         return DocumentApproval::where('document_id', $document->id)

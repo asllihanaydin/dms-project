@@ -313,6 +313,56 @@
                 </div>
             </div>
         </form>
+
+        {{-- 4. BÖLÜM: ÖZEL KASA ŞİFRESİ YÖNETİMİ (YALNIZCA SUPER ADMIN / ADMIN) --}}
+        @if (auth()->user()->hasAnyRole(['Super Admin', 'Admin']) && (!$user->hasRole('Super Admin') || auth()->user()->hasRole('Super Admin')))
+            <div class="dms-user-section-card" style="margin-top: 18px; border-color: #fecaca;">
+                <div class="dms-user-section-head">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <h2 class="dms-user-section-title" style="color: #b91c1c;">
+                            <i data-lucide="key-round" style="width: 18px; height: 18px; color: #b91c1c;"></i>
+                            {{ __('Özel Kasa Şifresi Yönetimi') }}
+                        </h2>
+                        @if ($user->vault_password)
+                            <span class="badge" style="background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; font-size: 0.74rem; font-weight: 800; padding: 3px 10px; border-radius: 999px;">
+                                🔐 {{ __('Özel Kasa Şifresi Aktif') }}
+                            </span>
+                        @else
+                            <span class="badge" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; font-size: 0.74rem; font-weight: 700; padding: 3px 10px; border-radius: 999px;">
+                                ⚪ {{ __('Tanımlı Değil') }}
+                            </span>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="dms-user-section-body" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+                    <div style="flex: 1; min-width: 240px;">
+                        <div style="font-size: 0.88rem; font-weight: 700; color: var(--text-color);">
+                            {{ __('Unutulan Kasa Şifresini Yönetici Yetkisiyle Sıfırla') }}
+                        </div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; line-height: 1.45;">
+                            {{ __('Kullanıcı kasa şifresini unuttuysa ve kurumsal e-postasına erişemiyorsa buradan sıfırlayabilirsiniz. Sıfırlama sonrası kullanıcı /profile/vault-security sayfasından mevcut şifre sorulmadan yeni kasa şifresi oluşturabilir (işlem Audit Log\'a kaydedilir).') }}
+                        </div>
+                    </div>
+
+                    @if ($user->vault_password)
+                        <form action="{{ route('users.vault-password.reset', $user->id) }}" method="POST" style="margin: 0;"
+                            onsubmit="return confirm('{{ __(':name kullanıcısının özel kasa şifresi sıfırlanacak. Emin misiniz?', ['name' => $user->name]) }}');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="btn btn-danger"
+                                style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap;">
+                                🗑️ {{ __('Kasa Şifresini Sıfırla') }}
+                            </button>
+                        </form>
+                    @else
+                        <span style="font-size: 0.8rem; color: #64748b; font-weight: 600;">
+                            {{ __('Sıfırlanacak kasa şifresi yok') }}
+                        </span>
+                    @endif
+                </div>
+            </div>
+        @endif
     </div>
 
     @push('scripts')

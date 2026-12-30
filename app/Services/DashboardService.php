@@ -15,8 +15,10 @@ class DashboardService
     /**
      * Kullanıcının ve vekalet ettiklerinin bekleyen onay/kontrol işlemlerini getirir (N+1 Sorgusuz)
      */
-    public function getPendingApprovals(array $userIds): Collection
+    public function getPendingApprovals(array $userIds, ?User $actingUser = null): Collection
     {
+        $vaultDelegatorIds = $actingUser ? $actingUser->getActiveVaultDelegatorIds() : [];
+
         $allPending = DocumentApproval::with(['document.currentVersion.createdBy', 'document.approvals', 'user'])
             ->whereIn('user_id', $userIds)
             ->where('status', 'pending')
@@ -25,9 +27,17 @@ class DashboardService
             })
             ->get();
 
-        // Sadece sırası gelmiş (önceki adımları onaylanmış) olanları bellek içi (in-memory) filtrele
-        return $allPending->filter(function ($approval) {
+        // Sadece sırası gelmiş ve vekalet kasa kapsamına uygun olanları bellek içi filtrele
+        return $allPending->filter(function ($approval) use ($actingUser, $vaultDelegatorIds) {
             if (!$approval->document) {
+                return false;
+            }
+            if (
+                $actingUser !== null
+                && (int) $approval->user_id !== (int) $actingUser->id
+                && $approval->document->requires_vault
+                && !in_array((int) $approval->user_id, $vaultDelegatorIds, true)
+            ) {
                 return false;
             }
             return $approval->document->approvals
@@ -38,21 +48,29 @@ class DashboardService
     }
 
     /**
-     * Yan menü rozeti için hafifletilmiş bekleyen onay (vekaletler dahil) sayacı.
+     * Yan menü rozeti için hafifletilmiş bekleyen onay (vekaletler dahil, kasa kalkanlı) sayacı.
      */
     public function getActionablePendingApprovalCount(User $user): int
     {
         $userIds = array_values(array_unique(array_merge([$user->id], $user->getActiveDelegatorIds() ?? [])));
+        $vaultDelegatorIds = $user->getActiveVaultDelegatorIds();
 
-        $pending = DocumentApproval::select(['id', 'document_id', 'step_order'])
-            ->with(['document' => fn ($q) => $q->select(['id', 'status'])->with('approvals:id,document_id,step_order,status')])
+        $pending = DocumentApproval::select(['id', 'document_id', 'user_id', 'step_order'])
+            ->with(['document' => fn ($q) => $q->select(['id', 'status', 'privacy_level'])->with('approvals:id,document_id,step_order,status')])
             ->whereIn('user_id', $userIds)
             ->where('status', 'pending')
             ->whereHas('document', fn ($q) => $q->whereNotIn('status', ['archived', 'rejected']))
             ->get();
 
-        return $pending->filter(function (DocumentApproval $approval) {
+        return $pending->filter(function (DocumentApproval $approval) use ($user, $vaultDelegatorIds) {
             if (!$approval->document) {
+                return false;
+            }
+            if (
+                (int) $approval->user_id !== (int) $user->id
+                && $approval->document->requires_vault
+                && !in_array((int) $approval->user_id, $vaultDelegatorIds, true)
+            ) {
                 return false;
             }
             return $approval->document->approvals

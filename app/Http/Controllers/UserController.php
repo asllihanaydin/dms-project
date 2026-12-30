@@ -182,4 +182,50 @@ class UserController extends Controller
                 ->with('error', 'Başvuru reddedilirken hata oluştu: ' . $e->getMessage());
         }
     }
+
+    /**
+     * YÖNETİCİ KASA ŞİFRESİ SIFIRLAMA (Super Admin / Admin)
+     * Kurumsal e-postasına erişemeyen veya kasa şifresini unutan personelin vault_password alanını sıfırlar.
+     */
+    public function resetVaultPassword(Request $request, User $user): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = Auth::user();
+
+        if (!$actor->hasAnyRole(['Super Admin', 'Admin'])) {
+            abort(403, 'Bu işlem için yalnızca Super Admin veya Admin yetkilidir.');
+        }
+
+        // Hiyerarşi Kalkanı: Normal Admin bir Super Admin'in kasa şifresini sıfırlayamaz
+        if ($user->hasRole('Super Admin') && !$actor->hasRole('Super Admin')) {
+            abort(403, 'Güvenlik İhlali: Bir Super Admin hesabının kasa şifresini yalnızca Super Admin sıfırlayabilir.');
+        }
+
+        if (empty($user->vault_password)) {
+            return back()->with('info', "{$user->name} kullanıcısının zaten tanımlı bir özel kasa şifresi bulunmuyor.");
+        }
+
+        $user->update(['vault_password' => null]);
+
+        if ((int) $user->id === (int) $actor->id) {
+            $request->session()->forget('vault_unlocked_until');
+        }
+
+        \App\Models\AuditLog::create([
+            'user_id'        => $actor->id,
+            'event'          => 'vault_password_reset_by_admin',
+            'auditable_type' => User::class,
+            'auditable_id'   => $user->id,
+            'new_values'     => [
+                'target_user_id'    => $user->id,
+                'target_user_name'  => $user->name,
+                'target_user_email' => $user->email,
+                'reset_by'          => $actor->name,
+            ],
+            'ip_address'     => $request->ip(),
+            'user_agent'     => $request->userAgent(),
+        ]);
+
+        return back()->with('success', "🔐 {$user->name} kullanıcısının özel kasa şifresi sıfırlandı. Kullanıcı bir sonraki girişinde /profile/vault-security sayfasından yeni şifresini belirleyebilir.");
+    }
 }

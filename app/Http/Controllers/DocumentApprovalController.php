@@ -54,6 +54,12 @@ class DocumentApprovalController extends Controller
      */
     public function approve(ApproveDocumentRequest $request, Document $document): RedirectResponse
     {
+        if ($document->requires_vault && !app(\App\Services\VaultService::class)->isVaultUnlocked()) {
+            $request->session()->put('url.intended', route('documents.show', $document->id));
+            return redirect()->route('documents.vault', $document->id)
+                ->with('warning', 'Bu belge Çok Gizli (Kasa Korumalı) seviyesindedir. Onay işlemi yapmadan önce kasa şifrenizi doğrulamanız gerekir.');
+        }
+
         try {
             $this->approvalService->approveDocument(
                 $document,
@@ -74,6 +80,12 @@ class DocumentApprovalController extends Controller
      */
     public function reject(RejectDocumentRequest $request, Document $document): RedirectResponse
     {
+        if ($document->requires_vault && !app(\App\Services\VaultService::class)->isVaultUnlocked()) {
+            $request->session()->put('url.intended', route('documents.show', $document->id));
+            return redirect()->route('documents.vault', $document->id)
+                ->with('warning', 'Bu belge Çok Gizli (Kasa Korumalı) seviyesindedir. Red işlemi yapmadan önce kasa şifrenizi doğrulamanız gerekir.');
+        }
+
         try {
             $this->approvalService->rejectDocument(
                 $document,

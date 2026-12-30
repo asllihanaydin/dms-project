@@ -93,7 +93,7 @@ class User extends Authenticatable
         return $this->hasMany(UserDelegation::class, 'proxy_id');
     }
 
-    // ŞU ANDA KİMLERİN YERİNE İMZA ATABİLİRİM? 
+    // ŞU ANDA KİMLERİN YERİNE İMZA ATABİLİRİM?
     public function getActiveDelegatorIds(): array
     {
         return $this->receivedDelegations()
@@ -105,6 +105,40 @@ class User extends Authenticatable
             })
             ->pluck('delegator_id')
             ->toArray();
+    }
+
+    /**
+     * Yalnızca "Çok Gizli / Kasa Korumalı" belgeleri de açıkça vekalet kapsamına
+     * dahil etmiş aktif vekalet veren kullanıcıların ID'lerini döner.
+     *
+     * @return int[]
+     */
+    public function getActiveVaultDelegatorIds(): array
+    {
+        return $this->receivedDelegations()
+            ->where('is_active', true)
+            ->where('include_strictly_confidential', true)
+            ->where('start_date', '<=', now())
+            ->where('end_date', '>=', now())
+            ->whereHas('delegator', function ($query) {
+                $query->where('is_active', true)->whereNull('deleted_at');
+            })
+            ->pluck('delegator_id')
+            ->map(fn ($id) => (int) $id)
+            ->toArray();
+    }
+
+    /**
+     * Verilen belgenin gizlilik seviyesine göre geçerli aktif vekalet veren ID'lerini döner.
+     * Kasa korumalı belgelerde yalnızca include_strictly_confidential=true olan vekaletler geçerlidir.
+     *
+     * @return int[]
+     */
+    public function getActiveDelegatorIdsForDocument(\App\Models\Document $document): array
+    {
+        return $document->requires_vault
+            ? $this->getActiveVaultDelegatorIds()
+            : $this->getActiveDelegatorIds();
     }
     /**
      * Şifre sıfırlama bildirimini ezer (Override) ve kendi Türkçe şablonumuzu yollar.

@@ -153,6 +153,12 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/show/{id?}', [ProfileController::class, 'show'])->name('show');
         Route::get('/vault-security', [ProfileController::class, 'edit'])->name('vault.security');
         Route::put('/vault-password', [ProfileController::class, 'updateVaultPassword'])->name('vault-password.update');
+        Route::post('/vault-password/send-code', [ProfileController::class, 'sendVaultResetCode'])
+            ->name('vault-password.send-code')
+            ->middleware('throttle:3,5');
+        Route::post('/vault-password/reset-with-code', [ProfileController::class, 'resetVaultPasswordWithCode'])
+            ->name('vault-password.reset-with-code')
+            ->middleware('throttle:10,5');
         Route::delete('/vault-password', [ProfileController::class, 'resetVaultPassword'])->name('vault-password.destroy');
 
         Route::get('/notifications', [ProfileController::class, 'notificationSettings'])->name('notifications');
@@ -382,6 +388,9 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/users/{id}/reddet', [UserController::class, 'basvuruReddet'])
         ->name('r_yonetim_basvuru_reddet')
         ->middleware(['can:user.manage', 'can:menu.users']);
+    Route::delete('/users/{user}/vault-password', [UserController::class, 'resetVaultPassword'])
+        ->name('users.vault-password.reset')
+        ->middleware(['role:Super Admin|Admin', 'can:user.manage', 'can:menu.users']);
     Route::resource('users', UserController::class)->middleware(['can:user.manage', 'can:menu.users']);
 
     // ==========================================================================

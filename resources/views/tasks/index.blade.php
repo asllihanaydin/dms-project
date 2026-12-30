@@ -287,14 +287,7 @@
                                             @endif
 
                                             @php
-                                                $currentUserIsManager =
-                                                    \Illuminate\Support\Facades\DB::table('task_user')
-                                                        ->where('task_id', $task->id)
-                                                        ->where('user_id', auth()->id())
-                                                        ->where('role', 'manager')
-                                                        ->exists() ||
-                                                    auth()->user()->hasRole('Super Admin') ||
-                                                    auth()->user()->hasRole('Admin');
+                                                $currentUserIsManager = $task->isManagedBy(auth()->user());
                                             @endphp
 
                                             @if ($currentUserIsManager)

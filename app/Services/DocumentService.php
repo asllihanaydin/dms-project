@@ -432,9 +432,8 @@ class DocumentService
             }
         }
 
-        /** @var User $approverUser */
-        foreach ($firstStepUsersToNotify as $approverUser) {
-            $approverUser->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
+        if (!empty($firstStepUsersToNotify)) {
+            app(DocumentApprovalService::class)->notifyApproversWithActiveProxies($document, $firstStepUsersToNotify, 'pending_your_approval');
         }
         ProcessDocumentOcr::dispatch($document)->afterCommit();
     }
@@ -642,9 +641,8 @@ class DocumentService
             }
         }
 
-        /** @var User $approverUser */
-        foreach ($firstStepUsersToNotify as $approverUser) {
-            $approverUser->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
+        if (!empty($firstStepUsersToNotify)) {
+            app(DocumentApprovalService::class)->notifyApproversWithActiveProxies($document, $firstStepUsersToNotify, 'pending_your_approval');
         }
 
         ProcessDocumentOcr::dispatch($document)->afterCommit();
@@ -1465,8 +1463,8 @@ class DocumentService
                 }
             }
 
-            foreach ($firstStepUsersToNotify as $approverUser) {
-                $approverUser->notify(new WorkflowActionRequired($document, 'pending_your_approval'));
+            if ($firstStepUsersToNotify->isNotEmpty()) {
+                app(DocumentApprovalService::class)->notifyApproversWithActiveProxies($document, $firstStepUsersToNotify, 'pending_your_approval');
             }
 
             if (!empty($notifiedUserIds)) {

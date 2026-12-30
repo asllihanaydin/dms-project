@@ -51,10 +51,15 @@ class FolderController extends Controller
                 return $d->id === 1 || $d->hasAnyRole(['Super Admin', 'Admin']);
             });
 
-        $hasViewAll = $user->hasPermissionTo('document.view_all') ||
-            $delegators->contains(function (\App\Models\User $d) {
-                return $d->hasPermissionTo('document.view_all');
-            });
+        $safeHasViewAll = static function (\App\Models\User $u): bool {
+            try {
+                return $u->hasPermissionTo('document.view_all');
+            } catch (\Throwable) {
+                return false;
+            }
+        };
+
+        $hasViewAll = $safeHasViewAll($user) || $delegators->contains($safeHasViewAll);
 
         $isGlobalFolder = $folder->departments->isEmpty();
         $isMyDepartment = $folder->departments->whereIn('id', $allDeptIds)->isNotEmpty();

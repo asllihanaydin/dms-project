@@ -59,7 +59,9 @@ class DocumentPolicy
     public function view(User $user, Document $document): bool
     {
         /** @var User $user */
-        $delegatorIds = $user->getActiveDelegatorIds();
+        // Kasa korumalı (Çok Gizli / Yönetim Kurulu) belgelerde yalnızca
+        // include_strictly_confidential=true olarak yetkilendirilmiş vekaletler geçerlidir!
+        $delegatorIds = $user->getActiveDelegatorIdsForDocument($document);
         $allUserIds = array_merge([$user->id], $delegatorIds);
 
         // =========================================================
@@ -226,6 +228,14 @@ class DocumentPolicy
         if ($document->document_type_id && $document->documentType) {
             if ($this->hasMatrixPermission($user, $document->documentType->name, 'can_view')) {
                 return true;
+            }
+            if (!empty($delegatorIds)) {
+                $delegatorList = $delegators ?? User::with('roles')->whereIn('id', $delegatorIds)->get();
+                foreach ($delegatorList as $delegatorUser) {
+                    if ($this->hasMatrixPermission($delegatorUser, $document->documentType->name, 'can_view')) {
+                        return true;
+                    }
+                }
             }
         } elseif (!$document->document_type_id) {
             return true;
@@ -583,7 +593,7 @@ class DocumentPolicy
         } catch (PermissionDoesNotExist $e) {
         }
 
-        $allUserIds = array_merge([$user->id], $user->getActiveDelegatorIds());
+        $allUserIds = array_merge([$user->id], $user->getActiveDelegatorIdsForDocument($document));
 
         if ($document->versions()->whereIn('created_by', $allUserIds)->exists()) {
             return true;

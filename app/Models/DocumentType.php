@@ -100,9 +100,17 @@ class DocumentType extends Model
             if (method_exists($user, 'getActiveDelegatorIds')) {
                 $delegatorIds = $user->getActiveDelegatorIds();
                 if (!empty($delegatorIds)) {
-                    $delegatorDeptIds = User::whereIn('id', $delegatorIds)
-                        ->whereNotNull('department_id')
+                    $delegators = User::with('roles')->whereIn('id', $delegatorIds)->get();
+
+                    // Admin / Super Admin vekaleti alan kullanıcı, yükleme yapabileceği tüm klasörlerin şablonlarını görebilmeli
+                    if ($delegators->contains(fn (User $d) => $d->id === 1 || $d->hasAnyRole(['Super Admin', 'Admin']))) {
+                        return $query;
+                    }
+
+                    $delegatorDeptIds = $delegators
                         ->pluck('department_id')
+                        ->filter()
+                        ->values()
                         ->toArray();
                     $deptIds = array_values(array_unique(array_merge($deptIds, $delegatorDeptIds)));
                 }

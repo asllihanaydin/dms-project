@@ -54,7 +54,7 @@ class DashboardController extends Controller
         $allIdsToCheck = array_merge([$user->id], $proxyForIds);
 
         // Servisten verileri çekiyoruz (Tüm belge sorguları authorizedForUser kapsamındadır)
-        $pendingApprovals = $this->dashboardService->getPendingApprovals($allIdsToCheck);
+        $pendingApprovals = $this->dashboardService->getPendingApprovals($allIdsToCheck, $user);
         $pendingPhysicalReceipts = $this->dashboardService->getPendingPhysicalReceipts($user->id);
         $pendingAcknowledgments = $this->dashboardService->getPendingAcknowledgments($user->id, 8);
         $totalPendingAcknowledgments = $this->dashboardService->getPendingAcknowledgmentsCount($user->id);

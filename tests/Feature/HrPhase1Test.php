@@ -122,6 +122,8 @@ class HrPhase1Test extends TestCase
             $t->timestamp('start_date')->nullable();
             $t->timestamp('end_date')->nullable();
             $t->boolean('is_active')->default(true);
+            $t->string('reason')->nullable();
+            $t->boolean('include_strictly_confidential')->default(false);
             $t->timestamps();
         });
 

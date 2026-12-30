@@ -210,6 +210,7 @@ class CheckExpiringDocuments extends Command
             $activeDelegations = UserDelegation::with('proxy')
                 ->whereIn('delegator_id', $baseIds)
                 ->where('is_active', true)
+                ->when($document->requires_vault, fn ($q) => $q->where('include_strictly_confidential', true))
                 ->where('start_date', '<=', now())
                 ->where('end_date', '>=', now())
                 ->get();

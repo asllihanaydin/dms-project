@@ -15,28 +15,44 @@ class TaskPolicy
      */
     public function view(User $user, Task $task): bool
     {
-        // Global Yetki Kontrolü
-        if ($user->hasRole('Super Admin') || $user->can('task.view_all')) {
+        $delegatorIds = $user->getActiveDelegatorIds();
+        $delegators = !empty($delegatorIds)
+            ? User::with('roles', 'permissions')->whereIn('id', $delegatorIds)->get()
+            : collect();
+
+        // Global Yetki Kontrolü (kendi yetkisi veya aktif vekalet verenin yetkisi)
+        if (
+            $user->hasRole('Super Admin')
+            || $user->can('task.view_all')
+            || $delegators->contains(fn (User $d) => $d->hasRole('Super Admin') || $d->can('task.view_all'))
+        ) {
             return true;
         }
 
-        // ABAC Bellek İçi Karar Doğrulama Mekanizması
-        // N+1 kalkanı için ilişkileri eksikse yükle
+        $allUserIds = array_values(array_unique(array_merge([$user->id], $delegatorIds)));
+        $allDeptIds = array_values(array_unique(array_filter(array_map(
+            'intval',
+            array_merge([$user->department_id], $delegators->pluck('department_id')->toArray())
+        ))));
+
+        // ABAC Bellek İçi Karar Doğrulama Mekanizması (Vekalet destekli)
         $task->loadMissing(['template.mandatoryGroup', 'users']);
 
-        // a) Süreci başlatan kişi mi?
-        $isCreator = $task->creator_id === $user->id;
+        // a) Süreci başlatan kişi veya aktif vekili mi?
+        $isCreator = in_array((int) $task->creator_id, array_map('intval', $allUserIds), true);
 
-        // b) Kullanıcı ile sürecin departmanı eşleşiyor mu?
-        $isSameDepartment = $task->template && $task->template->department_id === $user->department_id;
+        // b) Kullanıcı (veya vekalet vereni) ile sürecin departmanı eşleşiyor mu?
+        $isSameDepartment = $task->template
+            && $task->template->department_id
+            && in_array((int) $task->template->department_id, $allDeptIds, true);
 
-        // c) Ad-Hoc proje ekibinde yer alıyor mu?
-        $isAdHocMember = $task->users->contains($user->id);
+        // c) Ad-Hoc proje ekibinde yer alıyor mu (kendi veya vekalet vereni)?
+        $isAdHocMember = $task->users->whereIn('id', $allUserIds)->isNotEmpty();
 
         // d) Şablonun zorunlu çekirdek ekibinde / grubunda mı?
         $isInMandatoryGroup = false;
         if ($task->template && $task->template->mandatoryGroup) {
-            $isInMandatoryGroup = $task->template->mandatoryGroup->members->contains($user->id);
+            $isInMandatoryGroup = $task->template->mandatoryGroup->members->whereIn('id', $allUserIds)->isNotEmpty();
         }
 
         // Karar Ağacı Doğrulaması
@@ -51,7 +67,7 @@ class TaskPolicy
     }
 
     /**
-     * Süreci (Görev Formunu) Düzenleme Yetkisi
+     * Süreci (Görev Formunu) Düzenleme Yetkisi (Vekalet destekli)
      */
     public function update(User $user, Task $task): bool
     {
@@ -65,15 +81,17 @@ class TaskPolicy
             return true;
         }
 
-        // 3. İşi başlatan düzenleyebilir
-        if ($task->creator_id === $user->id) {
+        $allUserIds = array_values(array_unique(array_merge([$user->id], $user->getActiveDelegatorIds())));
+
+        // 3. İşi başlatan veya aktif vekili düzenleyebilir
+        if (in_array((int) $task->creator_id, array_map('intval', $allUserIds), true)) {
             return true;
         }
 
-        // 4. Proje Yöneticisi ('manager' rolüyle atanan ekip üyesi) düzenleyebilir
+        // 4. Proje Yöneticisi ('manager' rolüyle atanan ekip üyesi veya aktif vekili) düzenleyebilir
         $isManager = \Illuminate\Support\Facades\DB::table('task_user')
             ->where('task_id', $task->id)
-            ->where('user_id', $user->id)
+            ->whereIn('user_id', $allUserIds)
             ->where('role', 'manager')
             ->exists();
 

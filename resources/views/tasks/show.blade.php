@@ -181,19 +181,16 @@
         <div style="display: flex; flex-direction: column; gap: 25px;">
 
             @php
-                // YETKİ VE DURUM KONTROLLERİ
-                $isManager =
-                    $task->users
-                        ->where('id', auth()->id())
-                        ->where('pivot.role', 'manager')
-                        ->isNotEmpty() || auth()->user()->hasRole('Super Admin');
-                $isAssigned = $task->users->where('id', auth()->id())->isNotEmpty();
+                // YETKİ VE DURUM KONTROLLERİ (Vekalet destekli)
+                $taskActorIds = array_merge([auth()->id()], auth()->user()->getActiveDelegatorIds());
+                $isManager = $task->isManagedBy(auth()->user());
+                $isAssigned = $task->users->whereIn('id', $taskActorIds)->isNotEmpty();
 
                 $needsAction = false;
                 if ($task->status === 'active' && $isAssigned) {
-                    $needsAction = true; // Üye işi kapatabilir
+                    $needsAction = true; // Üye (veya aktif vekili) işi kapatabilir
                 } elseif ($task->status === 'pending_closure_approval' && $isManager) {
-                    $needsAction = true; // Yönetici onaylayabilir
+                    $needsAction = true; // Yönetici (veya aktif vekili) onaylayabilir
                 }
             @endphp
 
@@ -289,17 +286,9 @@
                             <i data-lucide="check-circle" style="width: 16px;"></i> {{ __('Tamamlandı / Arşivlendi') }}
                         </span>
 
-                        {{-- YÖNETİCİLER İÇİN "RE-OPEN" BUTONU --}}
+                        {{-- YÖNETİCİLER (VE AKTİF VEKİLLERİ) İÇİN "RE-OPEN" BUTONU --}}
                         @php
-                            // Projenin yöneticisi mi kontrolü
-                            $currentUserIsManager =
-                                \Illuminate\Support\Facades\DB::table('task_user')
-                                    ->where('task_id', $task->id)
-                                    ->where('user_id', auth()->id())
-                                    ->where('role', 'manager')
-                                    ->exists() ||
-                                auth()->user()->hasRole('Super Admin') ||
-                                auth()->user()->hasRole('Admin');
+                            $currentUserIsManager = $task->isManagedBy(auth()->user());
                         @endphp
 
                         @if ($currentUserIsManager)

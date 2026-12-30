@@ -45,6 +45,10 @@ class NewDelegationAssigned extends Notification implements ShouldQueue
         $endDate = Carbon::parse($this->delegation->end_date)->format('d.m.Y H:i');
         $reason = $this->delegation->reason ?? 'Belirtilmedi';
 
+        $scopeText = $this->delegation->include_strictly_confidential
+            ? 'Tam Kapsam (Çok Gizli / Kasa Korumalı Belgeler Dahil)'
+            : 'Standart Kapsam (Çok Gizli / Kasa Korumalı Belgeler Hariç)';
+
         return (new MailMessage)
             ->subject("KÖKSAN DMS - Yeni Vekalet Ataması: {$delegatorName}")
             ->greeting("Merhaba {$notifiable->name},")
@@ -52,7 +56,8 @@ class NewDelegationAssigned extends Notification implements ShouldQueue
             ->line("**Başlangıç:** {$startDate}")
             ->line("**Bitiş:** {$endDate}")
             ->line("**Sebep / Açıklama:** {$reason}")
-            ->line("Bu tarihler arasında, vekalet verenin onayında bekleyen tüm iş akışlarına ve belgelere kendi profiliniz üzerinden erişebilir ve vekaleten işlem yapabilirsiniz.")
+            ->line("**Erişim Kapsamı:** {$scopeText}")
+            ->line("Bu tarihler arasında, tanımlanan kapsam dahilindeki iş akışlarına ve belgelere kendi profiliniz üzerinden erişebilir ve vekaleten işlem yapabilirsiniz.")
             ->action('Vekaletlerimi Görüntüle', route('profile.delegations'))
             ->line('İyi çalışmalar.');
     }
@@ -66,10 +71,14 @@ class NewDelegationAssigned extends Notification implements ShouldQueue
         $startDate = Carbon::parse($this->delegation->start_date)->format('d.m.Y');
         $endDate = Carbon::parse($this->delegation->end_date)->format('d.m.Y');
 
+        $scopeTag = $this->delegation->include_strictly_confidential
+            ? ' (Çok Gizli Belgeler Dahil)'
+            : ' (Standart Kapsam — Kasa Hariç)';
+
         return [
             'delegation_id' => $this->delegation->id,
             'title' => 'Yeni Vekalet Ataması',
-            'message' => "📝 {$delegatorName} size {$startDate} - {$endDate} tarihleri arasında vekalet vermiştir.",
+            'message' => "📝 {$delegatorName} size {$startDate} - {$endDate} tarihleri arasında vekalet vermiştir.{$scopeTag}",
             'icon' => '🤝',
             'url' => route('profile.delegations')
         ];

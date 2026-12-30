@@ -2,14 +2,17 @@
 
 @php
     $user = auth()->user();
-    // Kendi ID'si ve Vekili olduğu kişilerin ID'lerini birleştir
-    $allIdsToCheck = array_merge([$user->id], $user->getActiveDelegatorIds());
+    // Kendi ID'si ve bu belgenin gizlilik kapsamına uygun aktif vekalet veren ID'leri
+    $allIdsToCheck = array_merge([$user->id], $user->getActiveDelegatorIdsForDocument($document));
 
     $canApprove = false;
     $pendingApproval = $document
         ->approvals()
         ->whereIn('user_id', $allIdsToCheck) // Vekalet yetkisiyle ara
         ->where('status', 'pending')
+        ->orderBy('step_order', 'asc')
+        ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$user->id])
+        ->orderBy('id', 'asc')
         ->first();
 
     if ($pendingApproval) {
